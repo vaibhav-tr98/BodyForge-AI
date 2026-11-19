@@ -107,7 +107,7 @@ export const ChatInputBox: React.FC<ChatInputBoxProps> = ({
           placeholder={placeholder}
           rows={1}
           aria-label="Message BodyForge AI Coach"
-          className="w-full resize-none rounded-2xl bg-transparent px-4 py-3 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-hidden disabled:cursor-not-allowed disabled:text-gray-500 min-h-[48px] max-h-[180px] leading-relaxed"
+          className="w-full resize-none rounded-2xl bg-transparent px-4 py-3 text-base sm:text-sm text-gray-900 placeholder:text-gray-400 focus:outline-hidden disabled:cursor-not-allowed disabled:text-gray-500 min-h-[48px] max-h-[180px] leading-relaxed"
         />
 
         {/* Action Toolbar */}
@@ -136,7 +136,7 @@ export const ChatInputBox: React.FC<ChatInputBoxProps> = ({
                 type="button"
                 onClick={onStop}
                 aria-label="Stop generating response"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-red-500"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] sm:min-h-[36px] sm:py-1.5 sm:px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-red-500"
               >
                 <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                 <span>Stop</span>
@@ -148,7 +148,7 @@ export const ChatInputBox: React.FC<ChatInputBoxProps> = ({
                 onClick={handleSend}
                 disabled={!canSend}
                 aria-label="Send message"
-                className="w-8 h-8 rounded-lg bg-cyan-600 hover:bg-cyan-700 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed text-white flex items-center justify-center shadow-2xs transition-colors cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-cyan-500"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed text-white flex items-center justify-center shadow-2xs transition-colors cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-cyan-500"
               >
                 <ArrowUp className="w-4 h-4" aria-hidden="true" />
               </button>

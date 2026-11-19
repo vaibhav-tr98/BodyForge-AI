@@ -48,8 +48,8 @@ export default function WorkoutEditPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <div>
-        <h1 className="text-3xl font-bold text-white">Edit Workout</h1>
-        <p className="mt-2 text-slate-400">
+        <h1 className="text-2xl sm:text-3xl font-bold text-[#111827]">Edit Workout</h1>
+        <p className="mt-1 sm:mt-2 text-sm sm:text-base text-[#6B7280]">
           Make changes to your routine.
         </p>
       </div>

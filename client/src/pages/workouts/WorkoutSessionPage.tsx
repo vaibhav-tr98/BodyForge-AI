@@ -546,7 +546,7 @@ export default function WorkoutSessionPage() {
                               e.target.value = e.target.value.replace(/^0+(?=\d)/, '');
                               handleUpdateSet(idx, "weight", parseFloat(e.target.value) || 0);
                             }}
-                            className={`w-full bg-[#F1F3F5] rounded-xl h-[44px] text-center text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
+                            className={`w-full bg-[#F1F3F5] rounded-xl h-[44px] text-center text-base sm:text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
                             disabled={isCompleted}
                           />
                         </div>
@@ -562,7 +562,7 @@ export default function WorkoutSessionPage() {
                               const val = e.target.value;
                               handleUpdateSet(idx, "reps", val === "" ? 0 : parseInt(val) || 0);
                             }}
-                            className={`w-full bg-[#F1F3F5] rounded-xl h-[44px] text-center text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
+                            className={`w-full bg-[#F1F3F5] rounded-xl h-[44px] text-center text-base sm:text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
                             disabled={isCompleted}
                           />
                         </div>
@@ -571,7 +571,7 @@ export default function WorkoutSessionPage() {
                             onClick={() => handleToggleComplete(idx)}
                             disabled={updateMutation.isPending}
                             aria-label={`Mark set ${idx + 1} as ${isCompleted ? 'incomplete' : 'complete'}`}
-                            className={`flex h-[36px] w-[36px] items-center justify-center rounded-xl transition shadow-sm border ${isCompleted ? "bg-emerald-500 border-emerald-600 text-white" : "bg-[#F7F8FA] border-[#E5E7EB] text-[#9CA3AF] hover:bg-[#F1F3F5]"} ${updateMutation.isPending && updatingSetIdx === idx ? "opacity-50 cursor-not-allowed" : ""}`}
+                            className={`flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition shadow-sm border ${isCompleted ? "bg-emerald-500 border-emerald-600 text-white" : "bg-[#F7F8FA] border-[#E5E7EB] text-[#9CA3AF] hover:bg-[#F1F3F5]"} ${updateMutation.isPending && updatingSetIdx === idx ? "opacity-50 cursor-not-allowed" : ""}`}
                           >
                             {updateMutation.isPending && updatingSetIdx === idx ? (
                               <Loader2 className="h-5 w-5 animate-spin" />

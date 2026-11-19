@@ -168,7 +168,7 @@ export const AICoachPage: React.FC = () => {
 
   return (
     <div
-      className="flex flex-col h-[calc(100dvh-9rem)] md:h-[calc(100vh-6.5rem)] rounded-2xl border border-gray-200 bg-white shadow-xs overflow-hidden"
+      className="flex flex-col h-[calc(100dvh-8rem)] md:h-[calc(100vh-6.5rem)] rounded-2xl border border-gray-200 bg-white shadow-xs overflow-hidden"
       role="main"
       aria-label="AI Coach Conversation"
     >

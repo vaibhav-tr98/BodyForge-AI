@@ -49,20 +49,19 @@ export default function WorkoutSessionDetailPage() {
   const dateFormatted = new Date(session.startedAt).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#111827] pb-32 font-sans">
-      <header className="bg-[#FFFFFF] border-b border-[#E5E7EB] px-4 py-3 sticky top-0 z-10 flex items-center shadow-sm">
+    <div className="mx-auto max-w-5xl space-y-6 font-sans">
+      <div className="flex items-center gap-2">
         <Link
           to="/workouts/history"
-          aria-label="Go back"
-          className="text-[#6B7280] p-2 -ml-2 hover:bg-[#F7F8FA] rounded-full transition"
+          aria-label="Back to History"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-[#6B7280] hover:text-[#111827] transition"
         >
-          <ArrowLeft size={24} />
+          <ArrowLeft size={18} />
+          <span>Back to History</span>
         </Link>
-        <h1 className="text-base font-bold truncate flex-1 ml-2">Workout Details</h1>
-      </header>
+      </div>
 
-      <div className="mx-auto max-w-5xl px-4 md:px-6 pt-6">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-8 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-8 items-start">
           
           {/* MAIN COLUMN */}
           <div className="md:col-span-8 space-y-6">
@@ -236,6 +235,5 @@ export default function WorkoutSessionDetailPage() {
 
         </div>
       </div>
-    </div>
   );
 }

@@ -1,7 +1,7 @@
 import { Navigate, Outlet, useLocation, Link, useMatch } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import FullScreenLoader from "../ui/FullScreenLoader";
-import { Home, Dumbbell, History, LineChart, Utensils, User, LogOut } from "lucide-react";
+import { Home, Dumbbell, History, LineChart, Utensils, User, LogOut, Sparkles } from "lucide-react";
 import SyncIndicator from "../ui/SyncIndicator";
 
 /**
@@ -12,6 +12,7 @@ export default function ProtectedLayout() {
   const { isAuthenticated, isLoading, user, logout } = useAuth();
   const location = useLocation();
   const isWorkoutSession = useMatch("/workouts/session/:id");
+  const isAICoach = location.pathname.startsWith("/coach") || location.pathname.startsWith("/ai-coach");
 
   if (isLoading) {
     return <FullScreenLoader />;
@@ -23,6 +24,9 @@ export default function ProtectedLayout() {
 
   const isActive = (path: string) => {
     if (path === "/dashboard") return location.pathname === "/dashboard";
+    if (path === "/coach") {
+      return location.pathname.startsWith("/coach") || location.pathname.startsWith("/ai-coach");
+    }
     if (path === "/workouts") {
       // Must not match /workouts/history or /workouts/session
       return location.pathname === "/workouts" ||
@@ -35,6 +39,7 @@ export default function ProtectedLayout() {
   const navItems = [
     { name: "Home", path: "/dashboard", icon: Home },
     { name: "Workouts", path: "/workouts", icon: Dumbbell },
+    { name: "Coach", path: "/coach", icon: Sparkles },
     { name: "History", path: "/workouts/history", icon: History },
     { name: "Nutrition", path: "/nutrition", icon: Utensils },
     { name: "Progress", path: "/progress", icon: LineChart },
@@ -106,7 +111,15 @@ export default function ProtectedLayout() {
       )}
 
       {/* Main content area */}
-      <main className={`mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:pb-8 ${isWorkoutSession ? 'pb-8 pt-4' : 'pb-24'}`}>
+      <main
+        className={`mx-auto max-w-7xl ${
+          isWorkoutSession
+            ? "px-4 pt-4 pb-8 sm:px-6"
+            : isAICoach
+            ? "px-2 pt-2 pb-0 sm:px-6 sm:py-4 sm:pb-6"
+            : "px-4 py-6 pb-24 sm:px-6 sm:pb-8"
+        }`}
+      >
         <Outlet />
       </main>
 

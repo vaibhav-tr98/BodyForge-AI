@@ -1,6 +1,7 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { useAICoaching } from '../../hooks/useAICoaching';
-import { Sparkles, Target } from 'lucide-react';
+import { Sparkles, Target, ArrowRight } from 'lucide-react';
 
 interface BodyForgeCoachSectionProps {
   date?: Date;
@@ -33,9 +34,16 @@ export const BodyForgeCoachSection: React.FC<BodyForgeCoachSectionProps> = ({ da
           BodyForge Coach
         </h2>
         <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm text-center">
-          <p className="text-sm font-medium text-[#6B7280]">
+          <p className="text-sm font-medium text-[#6B7280] mb-3">
             Coach is resting. Keep training to generate insights!
           </p>
+          <Link
+            to="/coach"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-600 hover:text-cyan-700 transition"
+          >
+            <span>Ask AI Coach</span>
+            <ArrowRight size={14} />
+          </Link>
         </div>
       </section>
     );
@@ -58,6 +66,17 @@ export const BodyForgeCoachSection: React.FC<BodyForgeCoachSectionProps> = ({ da
             <p className="text-xs font-semibold text-[#111827] uppercase tracking-wider mb-0.5">Priority</p>
             <p className="text-xs text-[#6B7280]">{data.primaryAction}</p>
           </div>
+        </div>
+
+        <div className="mt-3 pt-3 border-t border-[#E5E7EB] flex items-center justify-between">
+          <span className="text-xs font-medium text-[#6B7280]">Want in-depth advice?</span>
+          <Link
+            to="/coach"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-600 hover:text-cyan-700 transition"
+          >
+            Chat with Coach
+            <ArrowRight size={14} />
+          </Link>
         </div>
       </div>
     </section>

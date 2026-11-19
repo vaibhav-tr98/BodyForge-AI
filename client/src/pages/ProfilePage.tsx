@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
-import { ChevronRight, Calendar, LineChart, Utensils, LogOut, User as UserIcon } from "lucide-react";
+import { ChevronRight, Calendar, LineChart, Utensils, LogOut, User as UserIcon, Sparkles } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
 import { updateProfile } from "../services/user.service";
@@ -327,6 +327,7 @@ export default function ProfilePage() {
               Application
             </h3>
             <div className="divide-y divide-[#E5E7EB]">
+              <LinkRow to="/coach" icon={Sparkles} label="AI Coach" />
               <LinkRow to="/programs" icon={Calendar} label="Programs" />
               <LinkRow to="/progress" icon={LineChart} label="Progress" />
               <LinkRow to="/nutrition" icon={Utensils} label="Nutrition" />

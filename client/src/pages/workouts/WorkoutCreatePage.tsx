@@ -69,8 +69,8 @@ export default function WorkoutCreatePage() {
     <div className="mx-auto max-w-3xl space-y-8">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-white">Create Workout</h1>
-          <p className="mt-2 text-slate-400">
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#111827]">Create Workout</h1>
+          <p className="mt-1 sm:mt-2 text-sm sm:text-base text-[#6B7280]">
             Design a new routine by adding exercises, sets, and reps.
           </p>
         </div>
