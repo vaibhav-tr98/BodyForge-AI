@@ -96,19 +96,68 @@ export function classifyGeminiError(error: unknown): {
   return result;
 }
 
+function createRetryAbortError(abortSignal: AbortSignal): Error {
+  const reason = abortSignal.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const error = new Error(
+    typeof reason === "string" && reason.trim()
+      ? reason
+      : "Operation cancelled via AbortSignal."
+  );
+  error.name = "AbortError";
+  return error;
+}
+
+function sleepWithAbort(delayMs: number, abortSignal?: AbortSignal): Promise<void> {
+  if (!abortSignal) {
+    return new Promise(resolve => setTimeout(resolve, delayMs));
+  }
+
+  if (abortSignal.aborted) {
+    return Promise.reject(createRetryAbortError(abortSignal));
+  }
+
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      abortSignal.removeEventListener("abort", onAbort);
+      reject(createRetryAbortError(abortSignal));
+    };
+
+    const timer = setTimeout(() => {
+      abortSignal.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+
+    abortSignal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /**
  * Executes a Gemini API call with exponential backoff for rate limits and server errors.
+ * Honors an optional AbortSignal to stop retries and cancel pending backoff timers.
  */
 export async function withGeminiRetry<T>(
   operation: string,
   fn: () => Promise<T>,
-  maxAttempts: number = 3
+  maxAttempts: number = 3,
+  abortSignal?: AbortSignal
 ): Promise<T> {
   let attempt = 1;
   while (true) {
+    if (abortSignal?.aborted) {
+      throw createRetryAbortError(abortSignal);
+    }
+
     try {
       return await fn();
     } catch (error: unknown) {
+      if (abortSignal?.aborted) {
+        throw error;
+      }
+
       const classified = classifyGeminiError(error);
 
       if (!classified.isRetryable || attempt >= maxAttempts) {
@@ -126,7 +175,7 @@ export async function withGeminiRetry<T>(
         errorMessage: error instanceof Error ? error.message : String(error)
       });
 
-      await new Promise(resolve => setTimeout(resolve, retryDelay));
+      await sleepWithAbort(retryDelay, abortSignal);
       attempt++;
     }
   }
@@ -137,6 +186,10 @@ export async function withGeminiRetry<T>(
 // ---------------------------------------------------------------------------
 
 const inFlightRequests = new Map<string, Promise<any>>();
+
+export function getInFlightRequestCount(): number {
+  return inFlightRequests.size;
+}
 
 export function withSingleFlight<T>(key: string, fn: () => Promise<T>): Promise<T> {
   if (inFlightRequests.has(key)) {

@@ -154,6 +154,67 @@ describe("AIProvider Service Tests", () => {
       expect(result).toBe("success");
       expect(mockFn).toHaveBeenCalledTimes(2);
     });
+
+    it("aborts immediately before invoking fn if abortSignal is pre-aborted", async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const mockFn = jest.fn().mockResolvedValue("ok");
+
+      await expect(
+        withGeminiRetry("testOp", mockFn, 3, controller.signal)
+      ).rejects.toThrow();
+
+      expect(mockFn).not.toHaveBeenCalled();
+      expect(setTimeout).not.toHaveBeenCalled();
+    });
+
+    it("stops retrying and clears backoff timer when abortSignal aborts during backoff", async () => {
+      const controller = new AbortController();
+      const removeListenerSpy = jest.spyOn(controller.signal, "removeEventListener");
+      jest.spyOn(global, "clearTimeout");
+
+      const error503 = new Error("503 Service Unavailable");
+      const mockFn = jest.fn().mockRejectedValueOnce(error503);
+      const promise = withGeminiRetry("testOp", mockFn, 3, controller.signal);
+
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(mockFn).toHaveBeenCalledTimes(1);
+      expect(setTimeout).toHaveBeenCalledWith(expect.any(Function), 5000);
+
+      controller.abort();
+
+      await expect(promise).rejects.toThrow();
+      expect(mockFn).toHaveBeenCalledTimes(1);
+      expect(clearTimeout).toHaveBeenCalled();
+      expect(removeListenerSpy).toHaveBeenCalledWith("abort", expect.any(Function));
+    });
+
+    it("removes abort listener after backoff timer completes normally", async () => {
+      const controller = new AbortController();
+      const removeListenerSpy = jest.spyOn(controller.signal, "removeEventListener");
+
+      const error503 = new Error("503 Service Unavailable");
+      const mockFn = jest
+        .fn()
+        .mockRejectedValueOnce(error503)
+        .mockResolvedValueOnce("recovered");
+
+      const promise = withGeminiRetry("testOp", mockFn, 3, controller.signal);
+
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      jest.advanceTimersByTime(5000);
+
+      const result = await promise;
+      expect(result).toBe("recovered");
+      expect(mockFn).toHaveBeenCalledTimes(2);
+      expect(removeListenerSpy).toHaveBeenCalledWith("abort", expect.any(Function));
+    });
   });
 
   describe("withSingleFlight", () => {

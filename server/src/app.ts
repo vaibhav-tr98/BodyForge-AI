@@ -14,6 +14,7 @@ import nutritionRoutes from "./routes/nutrition.routes";
 import progressRoutes from "./routes/progress.routes";
 import programRoutes from "./routes/program.routes";
 import conversationRoutes from "./routes/conversation.routes";
+import uploadRoutes from "./routes/upload.routes";
 import { errorMiddleware } from "./middleware/error.middleware";
 import mongoose from "mongoose";
 const app = express();
@@ -94,6 +95,7 @@ app.use("/api/nutrition", nutritionRoutes);
 app.use("/api/progress", progressRoutes);
 app.use("/api/programs", programRoutes);
 app.use("/api/conversations", conversationRoutes);
+app.use("/api/upload", uploadRoutes);
 
 // Health Check Route
 app.get("/ready", (req, res) => {

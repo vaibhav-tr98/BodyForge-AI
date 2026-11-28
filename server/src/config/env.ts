@@ -7,6 +7,13 @@ type RequiredEnvKey = "MONGO_URI" | "JWT_SECRET" | "CLIENT_URL" | "GEMINI_API_KE
 export type LogLevel = "debug" | "info" | "warn" | "error";
 export type NodeEnv = "development" | "production" | "test";
 
+export const DEFAULT_AI_VISION_MODEL = "gemini-3.6-flash";
+export const ALLOWED_AI_VISION_MODELS = [
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
+] as const;
+export type AllowedAiVisionModel = (typeof ALLOWED_AI_VISION_MODELS)[number];
+
 export interface AppEnv {
   port: number;
   mongoUri: string;
@@ -15,12 +22,18 @@ export interface AppEnv {
   logLevel: LogLevel;
   geminiApiKey: string;
   aiModel: string;
+  aiVisionModel: AllowedAiVisionModel;
   embeddingModel: string;
   nodeEnv: NodeEnv;
   rateLimitApiMax: number;
   rateLimitAuthMax: number;
   rateLimitAnalyticsMax: number;
   vercelPreviewOriginPattern: string;
+  cloudinaryCloudName: string;
+  cloudinaryApiKey: string;
+  cloudinaryApiSecret: string;
+  maxInputPixels: number;
+  maxConcurrentUploads: number;
 }
 
 const getRequiredEnv = (key: RequiredEnvKey): string => {
@@ -66,6 +79,22 @@ const parseInteger = (value: string | undefined, defaultValue: number): number =
   return Number.isInteger(parsed) ? parsed : defaultValue;
 };
 
+const parseBoundedInteger = (
+  value: string | undefined,
+  defaultValue: number,
+  min: number,
+  max: number
+): number => {
+  if (!value || !value.trim()) {
+    return defaultValue;
+  }
+  const parsed = Number(value.trim());
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    return defaultValue;
+  }
+  return parsed;
+};
+
 const parseLogLevel = (value: string | undefined): LogLevel => {
   if (!value) {
     return "info";
@@ -94,6 +123,21 @@ const parseNodeEnv = (value: string | undefined): NodeEnv => {
   return "development";
 };
 
+export const parseAiVisionModel = (value: string | undefined): AllowedAiVisionModel => {
+  if (!value || !value.trim()) {
+    return DEFAULT_AI_VISION_MODEL;
+  }
+
+  const normalized = value.trim();
+  if ((ALLOWED_AI_VISION_MODELS as readonly string[]).includes(normalized)) {
+    return normalized as AllowedAiVisionModel;
+  }
+
+  throw new Error(
+    `Invalid AI_VISION_MODEL "${normalized}". Allowed models: ${ALLOWED_AI_VISION_MODELS.join(", ")}`
+  );
+};
+
 export const env: AppEnv = {
   port: parsePort(process.env.PORT),
   mongoUri: getRequiredEnv("MONGO_URI"),
@@ -102,10 +146,16 @@ export const env: AppEnv = {
   logLevel: parseLogLevel(process.env.LOG_LEVEL),
   geminiApiKey: getRequiredEnv("GEMINI_API_KEY"),
   aiModel: getOptionalEnv("AI_MODEL", "gemini-3.6-flash"),
+  aiVisionModel: parseAiVisionModel(process.env.AI_VISION_MODEL),
   embeddingModel: getOptionalEnv("EMBEDDING_MODEL", "text-embedding-004"),
   nodeEnv: parseNodeEnv(process.env.NODE_ENV),
   rateLimitApiMax: parseInteger(process.env.RATE_LIMIT_API_MAX, 100),
   rateLimitAuthMax: parseInteger(process.env.RATE_LIMIT_AUTH_MAX, 20),
   rateLimitAnalyticsMax: parseInteger(process.env.RATE_LIMIT_ANALYTICS_MAX, 30),
   vercelPreviewOriginPattern: getOptionalEnv("VERCEL_PREVIEW_ORIGIN_PATTERN", "^https:\\/\\/body-forge-[a-zA-Z0-9-]+-vaibhav-tripathi-s-projects\\.vercel\\.app$"),
+  cloudinaryCloudName: getOptionalEnv("CLOUDINARY_CLOUD_NAME", process.env.NODE_ENV === "test" ? "test-cloud" : ""),
+  cloudinaryApiKey: getOptionalEnv("CLOUDINARY_API_KEY", process.env.NODE_ENV === "test" ? "test-api-key" : ""),
+  cloudinaryApiSecret: getOptionalEnv("CLOUDINARY_API_SECRET", process.env.NODE_ENV === "test" ? "test-api-secret" : ""),
+  maxInputPixels: parseBoundedInteger(process.env.MAX_INPUT_PIXELS, 25_000_000, 1_000_000, 100_000_000),
+  maxConcurrentUploads: parseBoundedInteger(process.env.MAX_CONCURRENT_UPLOADS, 2, 1, 10),
 };

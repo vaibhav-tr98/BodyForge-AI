@@ -6,7 +6,8 @@ export type AICacheType =
   | "readiness"
   | "daily-summary"
   | "progress"
-  | "coaching";
+  | "coaching"
+  | "vision";
 
 export interface IAIAnalysisCache extends Document {
   userId: Types.ObjectId;
@@ -33,7 +34,7 @@ const aiAnalysisCacheSchema = new Schema<IAIAnalysisCache>(
     },
     type: {
       type: String,
-      enum: ["nutrition", "workout", "readiness", "daily-summary", "progress", "coaching"],
+      enum: ["nutrition", "workout", "readiness", "daily-summary", "progress", "coaching", "vision"],
       required: true,
     },
     inputHash: {

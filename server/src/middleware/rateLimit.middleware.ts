@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { Request } from 'express';
 
 // Standardized response message
@@ -8,9 +8,12 @@ const rateLimitMessage = {
   code: 'ERR_RATE_LIMITED'
 };
 
-// Helper to get user ID or IP
+// Helper to get authenticated user ID or normalized IPv4/IPv6 client IP
 const keyGenerator = (req: Request) => {
-  return req.authenticatedUserId ? `user:${req.authenticatedUserId}` : `ip:${req.ip}`;
+  if (req.authenticatedUserId) {
+    return `user:${req.authenticatedUserId}`;
+  }
+  return req.ip ? `ip:${ipKeyGenerator(req.ip)}` : 'ip:unknown';
 };
 
 // Skip OPTIONS requests
@@ -82,6 +85,17 @@ export const nutritionNlpLimiter = rateLimit({
   message: {
     ...rateLimitMessage,
     message: 'Nutrition parsing limit reached'
+  }
+});
+
+export const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  skip,
+  keyGenerator,
+  message: {
+    ...rateLimitMessage,
+    message: 'Upload limit reached. Please wait before uploading more images.'
   }
 });
 
