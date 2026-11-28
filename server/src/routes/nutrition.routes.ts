@@ -7,17 +7,35 @@ import {
   updateNutritionEntrySchema,
   getNutritionByDateSchema,
   getNutritionHistorySchema,
+  searchFoodsSchema,
   analyzeLogSchema
 } from "../validation/nutrition.validation";
-import { nutritionNlpLimiter } from "../middleware/rateLimit.middleware";
+import {
+  nutritionNlpLimiter,
+  uploadLimiter,
+} from "../middleware/rateLimit.middleware";
+import { uploadConcurrencyLimiter } from "../middleware/uploadConcurrency.middleware";
+import {
+  uploadSingleImage,
+  handleImageSanitization,
+} from "../middleware/upload.middleware";
 
 const router = Router();
 
 // All routes require authentication
 router.use(authenticate);
 
-router.get("/foods/search", nutritionController.searchFoods);
+router.get("/foods/search", validateRequest(searchFoodsSchema), nutritionController.searchFoods);
 router.post("/analyze-log", nutritionNlpLimiter, validateRequest(analyzeLogSchema), nutritionController.analyzeLog);
+router.post(
+  "/analyze-meal-image",
+  uploadLimiter,
+  nutritionNlpLimiter,
+  uploadConcurrencyLimiter,
+  uploadSingleImage,
+  handleImageSanitization,
+  nutritionController.analyzeMealImage
+);
 router.post("/", validateRequest(createNutritionEntrySchema), nutritionController.addEntry);
 router.get("/today-overview", validateRequest(getNutritionByDateSchema), nutritionController.getTodayOverview);
 router.get("/history", validateRequest(getNutritionHistorySchema), nutritionController.getHistory);

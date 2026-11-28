@@ -8,6 +8,12 @@ import { foodService } from "./food.service";
 import { nutritionTargetService } from "./nutritionTarget.service";
 import { AIProvider, classifyGeminiError } from "./aiProvider.service";
 import { DateEngine } from "../utils/dateEngine";
+import { ProcessedImage } from "../middleware/upload.middleware";
+import { visionService } from "./vision/vision.service";
+import { VisionCancelledError, VisionInternalError } from "./vision/vision.errors";
+import { createFoodRecognitionTask } from "./prompts/foodRecognition.prompt";
+import { foodRecognitionMatchingService } from "./foodRecognitionMatching.service";
+import { MealImageAnalysisResponseDTO } from "../types/foodRecognition.types";
 
 class NutritionService {
   async addEntry(userId: string, data: Partial<INutritionEntry>): Promise<INutritionEntry> {
@@ -379,6 +385,53 @@ class NutritionService {
     }
 
     return { proposals };
+  }
+
+  /**
+   * Analyzes a sanitized meal image for an authenticated user and maps recognized items
+   * to deterministic food database matches and calculated nutrition previews.
+   * Does NOT persist any nutrition log entry or store raw image bytes.
+   */
+  async analyzeMealImage(
+    userId: string,
+    processedImage: ProcessedImage,
+    abortSignal?: AbortSignal
+  ): Promise<MealImageAnalysisResponseDTO> {
+    if (!userId || typeof userId !== "string" || !userId.trim()) {
+      throw new AppError("Authentication required.", 401);
+    }
+
+    if (!processedImage || !processedImage.buffer) {
+      throw new AppError("No sanitized image data found.", 400);
+    }
+
+    const task = createFoodRecognitionTask(userId.trim(), abortSignal);
+
+    let visionResult;
+    try {
+      visionResult = await visionService.analyze(processedImage, task);
+    } catch (error: unknown) {
+      if (
+        error instanceof VisionInternalError &&
+        error.message.includes("not configured")
+      ) {
+        throw new AppError(
+          "AI meal image recognition is not configured. Please log food manually.",
+          503
+        );
+      }
+      throw error;
+    }
+
+    if (abortSignal?.aborted) {
+      throw new VisionCancelledError("Meal image analysis request was cancelled.");
+    }
+
+    return foodRecognitionMatchingService.buildMealAnalysisResponse(
+      visionResult.data,
+      visionResult.metadata,
+      abortSignal
+    );
   }
 }
 

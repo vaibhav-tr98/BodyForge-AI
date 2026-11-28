@@ -2,9 +2,9 @@ import { z } from "zod";
 
 export const nutritionEntrySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format. Expected YYYY-MM-DD"),
-  foodName: z.string().min(1).max(100),
+  foodName: z.string().trim().min(1).max(200),
   quantity: z.number().positive().max(10000),
-  unit: z.string().min(1).max(20),
+  unit: z.string().trim().min(1).max(20),
 });
 
 export const createNutritionEntrySchema = {
@@ -30,6 +30,24 @@ export const getNutritionHistorySchema = {
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid endDate format. Expected YYYY-MM-DD").optional(),
     days: z.coerce.number().int().min(1).max(90).optional(),
     timezone: z.string().max(100).optional(),
+  }),
+};
+
+export const MAX_FOOD_SEARCH_QUERY_LENGTH = 120;
+
+export const searchFoodsSchema = {
+  query: z.object({
+    q: z
+      .string({
+        error: "Search query parameter 'q' must be a string",
+      })
+      .trim()
+      .max(
+        MAX_FOOD_SEARCH_QUERY_LENGTH,
+        `Search query must be at most ${MAX_FOOD_SEARCH_QUERY_LENGTH} characters`
+      )
+      .optional()
+      .default(""),
   }),
 };
 

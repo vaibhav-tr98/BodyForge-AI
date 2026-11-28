@@ -14,7 +14,14 @@ const getAuthenticatedUserId = (req: Request, res: Response): string | undefined
 class NutritionController {
   public searchFoods = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const query = req.query.q as string || "";
+      const rawQuery = req.query.q;
+      if (rawQuery !== undefined && typeof rawQuery !== "string") {
+        throw new AppError("Search query parameter 'q' must be a string", 400);
+      }
+      const query = (rawQuery ?? "").trim();
+      if (query.length > 120) {
+        throw new AppError("Search query must be at most 120 characters", 400);
+      }
       const foods = await foodService.searchFoods(query);
       
       res.status(200).json({
@@ -161,6 +168,72 @@ class NutritionController {
       });
     } catch (error) {
       next(error);
+    }
+  };
+
+  /**
+   * Analyzes an uploaded, sanitized meal image without automatically creating a nutrition log.
+   * Enforces authenticated user identity and propagates HTTP disconnect cancellation.
+   */
+  public analyzeMealImage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const abortController = new AbortController();
+    const onDisconnect = () => {
+      if (!res.writableEnded && !res.writableFinished) {
+        abortController.abort();
+      }
+    };
+    const onReqAborted = () => {
+      if (!res.writableEnded && !res.writableFinished) {
+        abortController.abort();
+      }
+    };
+    res.on("close", onDisconnect);
+    req.on("aborted", onReqAborted);
+
+    try {
+      const userId = getAuthenticatedUserId(req, res);
+      if (!userId) return;
+
+      if ((req as any).isAborted || abortController.signal.aborted) {
+        throw new AppError("Upload aborted by client.", 499);
+      }
+
+      const processedImage = req.processedImage;
+      if (!processedImage || !processedImage.buffer) {
+        throw new AppError("No sanitized image data found.", 400);
+      }
+
+      const result = await nutritionService.analyzeMealImage(
+        userId,
+        processedImage,
+        abortController.signal
+      );
+
+      if (
+        abortController.signal.aborted ||
+        (req as any).isAborted ||
+        res.writableEnded ||
+        res.destroyed
+      ) {
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      if (abortController.signal.aborted || res.writableEnded || res.destroyed) {
+        return;
+      }
+      next(error);
+    } finally {
+      res.removeListener("close", onDisconnect);
+      req.removeListener("aborted", onReqAborted);
+      if (req.file) {
+        (req.file as any).buffer = undefined;
+      }
+      (req as any).processedImage = undefined;
     }
   };
 

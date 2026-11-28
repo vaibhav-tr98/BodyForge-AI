@@ -31,7 +31,7 @@ const nutritionEntrySchema = new Schema<INutritionEntry>(
       required: true,
       trim: true,
       minlength: 1,
-      maxlength: 100,
+      maxlength: 200,
     },
     quantity: {
       type: Number,
