@@ -278,8 +278,10 @@ export interface NutritionFoodServing {
 }
 
 export interface NutritionFood {
+  _id?: string;
   name: string;
   aliases?: string[];
+  category?: string;
   baseQuantity: number;
   baseUnit: string;
   calories: number;
@@ -287,6 +289,92 @@ export interface NutritionFood {
   carbs: number;
   fat: number;
   servings?: NutritionFoodServing[];
+}
+
+export type FoodConfidenceLevel = "high" | "medium" | "low" | "uncertain" | "unavailable";
+export type ImageSuitabilityStatus = "suitable" | "ambiguous" | "no_food" | "unsuitable";
+export type PortionEstimationStatus = "estimated" | "uncertain" | "unavailable";
+
+export interface DeterministicMacroPreview {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+export interface MealImageFoodCandidate {
+  food: {
+    _id: string;
+    name: string;
+    aliases?: string[];
+    category?: string;
+    baseQuantity: number;
+    baseUnit: string;
+    servings: NutritionFoodServing[];
+    perBaseNutrition: DeterministicMacroPreview;
+  };
+  matchScore: number;
+  matchConfidence: "high" | "medium" | "low";
+  effectiveQuantity: number | null;
+  effectiveUnit: string | null;
+  preview: DeterministicMacroPreview | null;
+}
+
+export interface MealImageProposalItem {
+  id: string;
+  extractedFood: string;
+  description: string;
+  preparationMethod: string;
+  isMixedDish: boolean;
+  visibleIngredients: string[];
+  quantity: number | null;
+  unit: string;
+  estimatedGrams: number | null;
+  portionConfidence: FoodConfidenceLevel;
+  recognitionConfidence: FoodConfidenceLevel;
+  uncertaintyIndicators: string[];
+  portionStatus: PortionEstimationStatus;
+  candidates: MealImageFoodCandidate[];
+  selectedCandidateId: string | null;
+  requiresReview: boolean;
+  status: "matched" | "ambiguous" | "not_found";
+}
+
+export interface MealImageAnalysisResponse {
+  status: "matched" | "needs_review" | "ambiguous" | "no_food" | "unsuitable";
+  imageAssessment: {
+    status: ImageSuitabilityStatus;
+    isFoodImage: boolean;
+    isAmbiguous: boolean;
+    isObscured: boolean;
+    overallConfidence: FoodConfidenceLevel;
+    notes: string;
+    uncertaintyReasons: string[];
+  };
+  proposals: MealImageProposalItem[];
+  summary: {
+    totalCalories: number;
+    totalProtein: number;
+    totalCarbs: number;
+    totalFat: number;
+    confirmedTotals?: DeterministicMacroPreview;
+    estimatedTotals?: DeterministicMacroPreview;
+    itemCount: number;
+    matchedCount: number;
+    confirmedCount?: number;
+    estimatedCount?: number;
+    unresolvedCount?: number;
+    reviewRequiredCount: number;
+    isPartial?: boolean;
+  };
+  disclaimer: string;
+  metadata: {
+    taskId: string;
+    taskVersion: string;
+    modelName: string;
+    cached: boolean;
+    latencyMs: number;
+  };
 }
 
 export interface NutritionEntry {
@@ -396,3 +484,6 @@ export interface ProgressSummary {
 
 // ── AI Coach ────────────────────────────────────────────────────────────────────
 export * from "./coach.types";
+
+// ── Image Upload ────────────────────────────────────────────────────────────────
+export type { UploadedImage } from "../services/upload.service";

@@ -7,11 +7,14 @@ import type {
   NutritionHistoryResponse,
   NutritionOverview,
   ApiResponse,
-  NutritionFood
+  NutritionFood,
+  MealImageAnalysisResponse
 } from "../types";
 
 export const searchFoods = async (query: string): Promise<NutritionFood[]> => {
-  const response = await api.get<ApiResponse<NutritionFood[]>>(`/api/nutrition/foods/search?q=${query}`);
+  const response = await api.get<ApiResponse<NutritionFood[]>>(
+    `/api/nutrition/foods/search?q=${encodeURIComponent(query)}`
+  );
   return response.data.data || [];
 };
 
@@ -69,4 +72,31 @@ export const getTodayOverview = async (date?: string): Promise<NutritionOverview
 export const analyzeLog = async (text: string): Promise<any> => {
   const response = await api.post<ApiResponse<any>>(`/api/nutrition/analyze-log`, { text });
   return response.data.data!;
+};
+
+export const analyzeMealImage = async (
+  file: File | Blob,
+  options: { signal?: AbortSignal } = {}
+): Promise<MealImageAnalysisResponse> => {
+  const formData = new FormData();
+  const filename = file instanceof File ? file.name : "meal.jpg";
+  formData.append("image", file, filename);
+
+  const response = await api.post<ApiResponse<MealImageAnalysisResponse>>(
+    "/api/nutrition/analyze-meal-image",
+    formData,
+    {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+      signal: options.signal,
+      timeout: 45000,
+    }
+  );
+
+  if (!response.data.success || !response.data.data) {
+    throw new Error(response.data.message || "Meal image analysis failed");
+  }
+
+  return response.data.data;
 };

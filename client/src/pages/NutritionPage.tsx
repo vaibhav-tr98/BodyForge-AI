@@ -10,6 +10,7 @@ import {
   searchFoods
 } from "../services/nutrition.service";
 import NaturalLanguageLogger from "../components/nutrition/NaturalLanguageLogger";
+import MealImageLogger from "../components/nutrition/MealImageLogger";
 import NutritionTrendsChart from "../components/nutrition/NutritionTrendsChart";
 import { NutritionAnalysisSection } from "../components/dashboard/NutritionAnalysisSection";
 import type { NutritionEntry, NutritionFood, UpdateNutritionEntryRequest } from "../types";
@@ -481,6 +482,7 @@ export default function NutritionPage() {
           {/* Right Column - Quick Log & Goals */}
         <div className="md:col-span-5 lg:col-span-4 space-y-6 md:sticky md:top-6">
           <NaturalLanguageLogger date={date} />
+          <MealImageLogger date={date} />
 
           {!isFormOpen && (
             <button
