@@ -1,0 +1,191 @@
+# BodyForge AI — System Architecture & Technical Specifications
+
+This document outlines the architecture, data flow, AI subsystems, and integration contracts for BodyForge AI.
+
+---
+
+## 1. System Overview
+
+BodyForge AI is an AI-powered personal fitness and health intelligence platform built on the MERN stack with strict TypeScript typing, deterministic domain engines, and multimodal intelligence.
+
+```
+┌───────────────────────────────────────────────────────────┐
+│                     Client (React 18 + PWA)               │
+│         Vite · Tailwind CSS 4 · React Query · Zod         │
+└─────────────────────────────┬─────────────────────────────┘
+                              │ HTTPS / REST / SSE
+┌─────────────────────────────▼─────────────────────────────┐
+│                 Express 5 API Gateway                     │
+│    Helmet · Rate Limiting · JWT Auth · Error Middleware   │
+└──────┬──────────────────────┬──────────────────────┬──────┘
+       │                      │                      │
+┌──────▼──────┐       ┌───────▼───────┐       ┌──────▼──────┐
+│ Deterministic│       │ Knowledge RAG │       │ AI Vision   │
+│ Engines     │       │ Retrieval     │       │ Service     │
+│ (BMR, TDEE, │       │ Atlas Vector  │       │ Multimodal  │
+│ Fatigue)    │       │ Search        │       │ Gemini Flash│
+└──────┬──────┘       └───────┬───────┘       └──────┬──────┘
+       │                      │                      │
+┌──────▼──────────────────────▼──────────────────────▼──────┐
+│                    MongoDB Atlas Datastore                │
+│       Users · Workouts · Nutrition · Progress · Cache     │
+└───────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 2. AI Multimodal Vision Architecture (M4.2.3)
+
+The Vision Subsystem provides a provider-independent, highly resilient multimodal inference pipeline for personal fitness image intelligence.
+
+### Core Capabilities Powered by Vision Subsystem
+1. **Food Image Recognition & Macro Estimation** (M4.2.4)
+2. **Nutrition Label OCR & Ingredient Extraction** (M4.2.5)
+3. **Body Progress Visual Analysis** (M4.2.6)
+4. **Exercise Posture & Form Assessment** (Future)
+5. **Multimodal AI Coach Attachments** (Future)
+
+---
+
+### Component Architecture
+
+```
+server/src/
+  services/
+    vision/
+      visionProvider.interface.ts   # Provider abstraction contract
+      geminiVision.provider.ts      # Google Gemini multimodal implementation
+      vision.service.ts             # Orchestrator, caching, single-flight & validation
+      vision.types.ts               # Core contracts, options, and metadata types
+      vision.schemas.ts             # Reusable Zod numeric/confidence helpers & diagnostic schemas
+      vision.prompts.ts             # Base prompts and diagnostic task
+      vision.errors.ts              # Normalized AppError hierarchy
+      index.ts                      # Clean public barrel exports
+  utils/
+    vision/
+      imagePayload.util.ts          # Buffer validation, SHA-256 hashing, inline data prep
+```
+
+---
+
+### 3. Image Input Contract & Security Boundaries
+
+The Vision Service **never** accepts raw client-supplied base64 strings or arbitrary external image URLs. It strictly consumes server-sanitized image buffers produced by M4.2.2.2 sanitization.
+
+```typescript
+export interface SanitizedImageInput {
+  buffer: Buffer;
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  width: number;
+  height: number;
+  sizeBytes: number;
+}
+```
+
+#### Validation Invariants:
+- **Buffer Integrity**: Must be a non-empty `Buffer` instance (`length > 0`) with at least 12 bytes.
+- **Defense-in-Depth Signature & MIME Consistency**: Re-verifies binary magic bytes (JPEG, PNG, WebP) and confirms exact match with `mimeType` and optional `format`.
+- **File Size**: Bounded to `10 MB` (`MAX_VISION_FILE_SIZE_BYTES`).
+- **Dimensions**: Both width and height must be positive, finite numbers `1..1920px` (`MAX_VISION_DIMENSION`).
+- **Formats**: Restricted to `image/jpeg`, `image/png`, and `image/webp`.
+- **Privacy & SSRF Protection**: No external URL fetching. No dependency on Cloudinary public delivery URLs. Sensitive image buffers are never written to disk, logged, or serialized into application logs.
+
+---
+
+### 4. Vision Task Contract & Schema Validation
+
+To implement a new computer vision feature, domain modules declare a typed `VisionTask<TOutput>` defining system instructions, user prompts, execution options, and a strict Zod schema:
+
+```typescript
+export interface VisionTask<TOutput> {
+  id: string;
+  version: string;
+  systemInstruction: string;
+  userPrompt: string;
+  schema: z.ZodType<TOutput>;
+  options?: VisionTaskOptions;
+}
+```
+
+#### Output Validation Rules:
+- **No Unchecked Model Outputs**: All model responses pass through `cleanJsonString` to strip markdown fences, followed by `JSON.parse` and `task.schema.safeParse()`.
+- **Finite Numbers**: Numerical fields reject `NaN` and `Infinity` via `boundedNumber(min, max)`.
+- **Explicit Uncertainty**: Models are instructed never to invent or hallucinate data; ambiguous attributes use `ConfidenceLevelEnum` (`"high" | "medium" | "low" | "uncertain" | "unavailable"`).
+
+---
+
+### 5. Reliability, Deduplication & Caching
+
+The Vision Service integrates with BodyForge AI's existing reliability infrastructure:
+
+1. **Single-Flight Request Coalescing**:
+   Concurrent requests targeting the same image and task coalesce into a single execution via `withSingleFlight()`, preventing duplicate AI billing.
+2. **Exponential Backoff & Rate Limit Handling**:
+   Integrates with `withGeminiRetry()` and `classifyGeminiError()`. Automatically honors Gemini `retryDelay` headers on HTTP 429 and applies exponential backoff on HTTP 503 errors.
+3. **Multi-Tiered Result Caching & Tenant Isolation**:
+   - **Explicit Cache Scope**: Tasks default fail-closed to `cacheScope: "user"` (requiring a valid authenticated `userId`). `"global"` is permitted only for explicitly public, context-free tasks without `userId`, `userContextHash`, or `date`.
+   - **Deterministic Cache Identity**: SHA-256 digest (`hashContext`) over `{ imageHash, taskId, taskVersion, schemaSignature, systemInstruction, userPrompt, modelId, cacheScope, userContextHash }`. Single-flight keys include the same scope and identity digest.
+   - **Database Cache**: User-scoped tasks persist strictly in tenant-scoped `AIAnalysisCache` (`type: "vision"`) with automatic MongoDB TTL expiration; failures never fall back to in-memory cache.
+   - **In-Memory Cache**: Strictly restricted to explicit `cacheScope: "global"` context-free tasks.
+   - **Zero Raw Byte Persistence**: Only the SHA-256 hash and normalized analysis result are cached. Image bytes are never persisted in the cache collection.
+   - **Explicit Opt-Out**: Sensitive tasks can disable caching by setting `enableCache: false`.
+4. **AbortSignal Timeout & Cancellation**:
+   - Propagates `AbortSignal` through `VisionService`, `GeminiVisionProvider`, `withGeminiRetry`, and `@google/genai`'s `generateContent({ config: { abortSignal } })` so client HTTP requests and retry backoffs abort cleanly on timeout or caller cancellation.
+
+---
+
+### 6. Guide for Implementing Future Vision Tasks (M4.2.5+)
+
+Future milestones do not need to implement custom Gemini clients or error handling. To add a new vision capability:
+
+1. **Define Domain Schema & DTO** in `src/types/<feature>.types.ts` using strict Zod objects (`.strict()` + `boundedNumber`):
+   - Keep visual extraction strictly separate from authoritative database calculations (e.g., never let the model invent database macros or persistence IDs).
+2. **Define a Versioned `VisionTask`** in `src/services/prompts/<feature>.prompt.ts`:
+   - Explicitly set `cacheScope: "user"` (or `"global"` only for strictly public, context-free tasks) and choose a deliberate `cacheTtlSeconds`.
+3. **Invoke via `visionService.analyze()`** in your domain service with `userId: authenticatedUserId` and optional `abortSignal` for request cancellation.
+
+---
+
+## 3. M4.2.4: Food Image Recognition & Deterministic Nutrition Matching
+
+M4.2.4 connects the multimodal `VisionService` to BodyForge AI's deterministic `Food` database and nutrition logging pipeline.
+
+### End-to-End Architecture
+
+```
+Mobile Camera / File Picker (ImageUpload, autoUpload={false})
+   │  Client EXIF-strip & resize (compressAndStripClientImage)
+   ▼
+POST /api/nutrition/analyze-meal-image
+   │  authenticate → uploadLimiter → nutritionNlpLimiter → uploadConcurrencyLimiter
+   │  uploadSingleImage (10MB memoryStorage) → handleImageSanitization (Sharp + magic-byte validation)
+   ▼
+NutritionController.analyzeMealImage
+   │  Attaches HTTP disconnect AbortSignal (`res.on("close")`)
+   │  Clears multer & sanitized buffers in `finally`
+   ▼
+NutritionService.analyzeMealImage
+   │  createFoodRecognitionTask(userId, abortSignal)
+   │  (`cacheScope: "user"`, `version: "1.0.0"`, `cacheTtlSeconds: 900`)
+   ▼
+VisionService.analyze → GeminiVisionProvider (gemini-3.6-flash)
+   │  Validates strict `FoodRecognitionOutputSchema` (rejects extra keys incl. model calories/macros)
+   ▼
+FoodRecognitionMatchingService
+   │  Normalizes candidate food names & units
+   │  Searches `foodService.searchFoods` & ranks candidates deterministically
+   │  Preserves user choice (`selectedCandidateId = null`, status = "ambiguous") on close ties
+   │  Computes macros exclusively via `foodService.calculateMacros`
+   ▼
+Client Review UI (`MealImageLogger`)
+   │  Shows approximate visual portions, confidence & uncertainty indicators
+   │  Allows selecting DB candidates, searching `Food` DB, editing quantity/unit, or removing items
+   │  Recomputes deterministic macro preview (`utils/nutritionPreview.ts`)
+   │  Explicit confirmation only → `createNutritionEntry` (`POST /api/nutrition`)
+```
+
+### Key Architectural Guarantees
+
+1. **Strict Separation of Recognition vs. Nutrition Calculation:** `FoodRecognitionOutputSchema` (`.strict()`) explicitly forbids calorie and macronutrient keys from Gemini. All displayed calories, protein, carbs, and fats come deterministically from `Food` records via `FoodService.calculateMacros`.
+2. **Honest Portion Uncertainty & Ambiguity:** Images without food (`no_food`), obscured/blurry photos (`unsuitable`), mixed dishes, and uncertain portion weights return `null` quantities/grams and `requiresReview: true`. Multiple plausible database matches keep `selectedCandidateId = null` so the user decides.
+3. **Privacy & Tenant Isolation:** `FOOD_RECOGNITION_TASK` mandates `cacheScope: "user"` with a short 15-minute (`900s`) TTL. Raw buffers, base64 payloads, and Cloudinary URLs are never persisted or logged, and no `NutritionEntry` is created automatically on analysis.
