@@ -1,10 +1,10 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MealImageLogger } from "../MealImageLogger";
 import {
-  MealImageLogger,
   mapProposalToEditableItem,
   evaluateEditableItem,
-} from "../MealImageLogger";
+} from "../../../utils/mealImageReview";
 import { ImageUpload } from "../../ui/ImageUpload";
 import {
   analyzeMealImage,
@@ -20,27 +20,43 @@ import type {
   MealImageProposalItem,
 } from "../../../types";
 
-let activeDispatcher: {
-  useState: (init: any) => any;
-  useRef: (init: any) => any;
-  useEffect: (eff: any, deps?: any[]) => any;
-  useCallback: (cb: any, deps: any[]) => any;
-  useMemo: (cb: any, deps: any[]) => any;
-} | null = null;
+interface InteractiveElementProps {
+  children?: React.ReactNode;
+  disabled?: boolean;
+  value?: string;
+  className?: string;
+  onClick?: () => void;
+  onChange?: (event: { target: { value: string } }) => void;
+  onKeyDown?: (event: { key: string; preventDefault: () => void }) => void;
+  onFileSelected?: (file: File) => void;
+  onRemove?: () => void;
+  "data-testid"?: string;
+  [key: string]: unknown;
+}
+
+interface HookDispatcher {
+  useState: <S>(init: S | (() => S)) => [S, React.Dispatch<React.SetStateAction<S>>];
+  useRef: <T>(init: T) => React.MutableRefObject<T>;
+  useEffect: (eff: () => void | (() => void), deps?: readonly unknown[]) => void;
+  useCallback: <T extends (...args: never[]) => unknown>(cb: T, deps: readonly unknown[]) => T;
+  useMemo: <T>(cb: () => T, deps: readonly unknown[]) => T;
+}
+
+let activeDispatcher: HookDispatcher | null = null;
 
 jest.mock("react", () => {
-  const actual = jest.requireActual("react");
+  const actual = jest.requireActual<typeof import("react")>("react");
   return {
     ...actual,
-    useState: (init: any) =>
+    useState: <S,>(init: S | (() => S)) =>
       activeDispatcher ? activeDispatcher.useState(init) : actual.useState(init),
-    useRef: (init: any) =>
+    useRef: <T,>(init: T) =>
       activeDispatcher ? activeDispatcher.useRef(init) : actual.useRef(init),
-    useEffect: (eff: any, deps?: any[]) =>
+    useEffect: (eff: React.EffectCallback, deps?: React.DependencyList) =>
       activeDispatcher ? activeDispatcher.useEffect(eff, deps) : actual.useEffect(eff, deps),
-    useCallback: (cb: any, deps: any[]) =>
+    useCallback: <T extends (...args: never[]) => unknown>(cb: T, deps: React.DependencyList) =>
       activeDispatcher ? activeDispatcher.useCallback(cb, deps) : actual.useCallback(cb, deps),
-    useMemo: (cb: any, deps: any[]) =>
+    useMemo: <T,>(cb: () => T, deps: React.DependencyList) =>
       activeDispatcher ? activeDispatcher.useMemo(cb, deps) : actual.useMemo(cb, deps),
   };
 });
@@ -52,7 +68,14 @@ jest.mock("../../../services/api", () => ({
     patch: jest.fn(),
     delete: jest.fn(),
   },
-  getErrorMessage: jest.fn((err: any) => err?.message || "Unexpected error"),
+  getErrorMessage: jest.fn((err: unknown) => {
+    if (err instanceof Error) return err.message;
+    if (typeof err === "object" && err !== null && "message" in err) {
+      const msg = (err as { message?: unknown }).message;
+      if (typeof msg === "string" && msg) return msg;
+    }
+    return "Unexpected error";
+  }),
 }));
 
 jest.mock("../../../services/upload.service", () => ({
@@ -85,8 +108,8 @@ jest.mock("react-hot-toast", () => ({
 function withHooks(
   fn: () => React.ReactElement,
   options: {
-    stateValues?: any[];
-    refValues?: any[];
+    stateValues?: unknown[];
+    refValues?: unknown[];
   } = {}
 ): string {
   let stateIdx = 0;
@@ -94,26 +117,29 @@ function withHooks(
   const prevDispatcher = activeDispatcher;
 
   activeDispatcher = {
-    useState: (init: any) => {
+    useState: <S,>(init: S | (() => S)): [S, React.Dispatch<React.SetStateAction<S>>] => {
       const idx = stateIdx++;
       const hasOverride =
         options.stateValues && idx < options.stateValues.length;
-      const val = hasOverride
-        ? options.stateValues![idx]
-        : typeof init === "function"
-        ? init()
-        : init;
-      return [val, jest.fn()];
+      const val = (
+        hasOverride
+          ? options.stateValues![idx]
+          : typeof init === "function"
+          ? (init as () => S)()
+          : init
+      ) as S;
+      return [val, jest.fn() as React.Dispatch<React.SetStateAction<S>>];
     },
     useEffect: jest.fn(),
-    useCallback: (cb: any) => cb,
-    useMemo: (cb: any) => cb(),
-    useRef: (init: any) => {
+    useCallback: <T extends (...args: never[]) => unknown>(cb: T) => cb,
+    useMemo: <T,>(cb: () => T) => cb(),
+    useRef: <T,>(init: T): React.MutableRefObject<T> => {
       const idx = refIdx++;
-      const val =
+      const val = (
         options.refValues && idx < options.refValues.length
           ? options.refValues![idx]
-          : init;
+          : init
+      ) as T;
       return { current: val };
     },
   };
@@ -132,9 +158,9 @@ async function flushMicrotasks(turns = 8): Promise<void> {
 }
 
 function findElement(
-  node: any,
-  predicate: (el: React.ReactElement<any>) => boolean
-): React.ReactElement<any> | null {
+  node: React.ReactNode,
+  predicate: (el: React.ReactElement<InteractiveElementProps>) => boolean
+): React.ReactElement<InteractiveElementProps> | null {
   if (!node || typeof node !== "object") return null;
   if (Array.isArray(node)) {
     for (const child of node) {
@@ -143,7 +169,7 @@ function findElement(
     }
     return null;
   }
-  if (React.isValidElement<any>(node)) {
+  if (React.isValidElement<InteractiveElementProps>(node)) {
     if (predicate(node)) return node;
     if (node.props?.children) {
       return findElement(node.props.children, predicate);
@@ -152,21 +178,21 @@ function findElement(
   return null;
 }
 
-function collectText(node: any): string {
+function collectText(node: React.ReactNode): string {
   if (node == null || typeof node === "boolean") return "";
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(collectText).join("");
-  if (React.isValidElement<any>(node) && node.props?.children !== undefined) {
+  if (React.isValidElement<InteractiveElementProps>(node) && node.props?.children !== undefined) {
     return collectText(node.props.children);
   }
   return "";
 }
 
 function mountInteractiveMealLogger(date = "2026-11-26") {
-  const stateCells: any[] = [];
-  const refCells: Array<{ current: any }> = [];
-  const effectCells: Array<{ deps?: any[]; cleanup?: void | (() => void) }> = [];
-  let tree: React.ReactElement<any>;
+  const stateCells: unknown[] = [];
+  const refCells: Array<{ current: unknown }> = [];
+  const effectCells: Array<{ deps?: readonly unknown[]; cleanup?: void | (() => void) }> = [];
+  let tree: React.ReactElement<InteractiveElementProps>;
 
   const flushRender = () => {
     let stateIdx = 0;
@@ -176,29 +202,34 @@ function mountInteractiveMealLogger(date = "2026-11-26") {
     const prev = activeDispatcher;
 
     activeDispatcher = {
-      useState: (init: any) => {
+      useState: <S,>(init: S | (() => S)): [S, React.Dispatch<React.SetStateAction<S>>] => {
         const idx = stateIdx++;
         if (stateCells.length <= idx) {
-          stateCells[idx] = typeof init === "function" ? init() : init;
+          stateCells[idx] =
+            typeof init === "function" ? (init as () => S)() : init;
         }
-        const setState = (action: any) => {
-          const next = typeof action === "function" ? action(stateCells[idx]) : action;
-          if (!Object.is(stateCells[idx], next)) {
+        const setState: React.Dispatch<React.SetStateAction<S>> = (action) => {
+          const current = stateCells[idx] as S;
+          const next =
+            typeof action === "function"
+              ? (action as (prevState: S) => S)(current)
+              : action;
+          if (!Object.is(current, next)) {
             stateCells[idx] = next;
           }
         };
-        return [stateCells[idx], setState];
+        return [stateCells[idx] as S, setState];
       },
-      useRef: (init: any) => {
+      useRef: <T,>(init: T): React.MutableRefObject<T> => {
         const idx = refIdx++;
         if (refCells.length <= idx) {
           refCells[idx] = { current: init };
         }
-        return refCells[idx];
+        return refCells[idx] as React.MutableRefObject<T>;
       },
-      useCallback: (cb: any) => cb,
-      useMemo: (cb: any) => cb(),
-      useEffect: (eff: any, deps?: any[]) => {
+      useCallback: <T extends (...args: never[]) => unknown>(cb: T) => cb,
+      useMemo: <T,>(cb: () => T) => cb(),
+      useEffect: (eff: () => void | (() => void), deps?: readonly unknown[]) => {
         const idx = effectIdx++;
         const prevCell = effectCells[idx];
         const changed =
@@ -219,7 +250,7 @@ function mountInteractiveMealLogger(date = "2026-11-26") {
     };
 
     try {
-      tree = MealImageLogger({ date });
+      tree = MealImageLogger({ date }) as React.ReactElement<InteractiveElementProps>;
     } finally {
       activeDispatcher = prev;
     }
@@ -1467,7 +1498,7 @@ describe("MealImageLogger Component & Portion Editing (M4.2.4)", () => {
     });
 
     it("prevents duplicate submissions on rapid double click while Confirm & Log is in flight", async () => {
-      let resolveSave!: (v: any) => void;
+      let resolveSave!: (v: { _id: string }) => void;
       (analyzeMealImage as jest.Mock).mockResolvedValueOnce(sampleAnalysisResponse);
       (createNutritionEntry as jest.Mock).mockImplementationOnce(
         () =>

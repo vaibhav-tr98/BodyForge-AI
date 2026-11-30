@@ -77,6 +77,7 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(value);
+  const [prevValue, setPrevValue] = useState<string | null>(value);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadedPublicId, setUploadedPublicId] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -90,12 +91,11 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
   const dropZoneRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  // Sync external value changes
-  useEffect(() => {
-    if (value !== undefined) {
-      setPreviewUrl(value);
-    }
-  }, [value]);
+  // Adjust preview state during render when external `value` prop changes
+  if (!Object.is(prevValue, value)) {
+    setPrevValue(value);
+    setPreviewUrl(value);
+  }
 
   // Clean up object URLs and abort in-flight uploads on unmount
   useEffect(() => {

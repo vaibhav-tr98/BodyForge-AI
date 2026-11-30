@@ -6,7 +6,14 @@ jest.mock("../api", () => ({
     post: jest.fn(),
     delete: jest.fn(),
   },
-  getErrorMessage: jest.fn((err: any) => err?.message || "An unexpected error occurred"),
+  getErrorMessage: jest.fn((err: unknown) => {
+    if (err instanceof Error) return err.message;
+    if (typeof err === "object" && err !== null && "message" in err) {
+      const msg = (err as { message?: unknown }).message;
+      if (typeof msg === "string" && msg) return msg;
+    }
+    return "An unexpected error occurred";
+  }),
 }));
 
 describe("Upload Service (client/src/services/upload.service.ts - M4.2.2.2 Hardened)", () => {

@@ -302,6 +302,28 @@ export interface DeterministicMacroPreview {
   fat: number;
 }
 
+export interface AnalyzeLogFoodCandidate {
+  food: {
+    _id: string;
+    name: string;
+  };
+  preview: DeterministicMacroPreview;
+}
+
+export interface AnalyzeLogProposalItem {
+  extractedFood: string;
+  quantity: number;
+  unit: string;
+  candidates: AnalyzeLogFoodCandidate[];
+  selectedCandidateId: string | null;
+  requiresReview: boolean;
+  status: "matched" | "ambiguous" | "not_found";
+}
+
+export interface AnalyzeLogResponse {
+  proposals: AnalyzeLogProposalItem[];
+}
+
 export interface MealImageFoodCandidate {
   food: {
     _id: string;

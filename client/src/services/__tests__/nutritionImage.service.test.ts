@@ -1,5 +1,6 @@
-import { analyzeMealImage, searchFoods } from "../nutrition.service";
+import { analyzeLog, analyzeMealImage, searchFoods } from "../nutrition.service";
 import { api } from "../api";
+import type { AnalyzeLogResponse } from "../../types";
 
 jest.mock("../api", () => ({
   api: {
@@ -8,7 +9,14 @@ jest.mock("../api", () => ({
     patch: jest.fn(),
     delete: jest.fn(),
   },
-  getErrorMessage: jest.fn((err: any) => err?.message || "An unexpected error occurred"),
+  getErrorMessage: jest.fn((err: unknown) => {
+    if (err instanceof Error) return err.message;
+    if (typeof err === "object" && err !== null && "message" in err) {
+      const msg = (err as { message?: unknown }).message;
+      if (typeof msg === "string" && msg) return msg;
+    }
+    return "An unexpected error occurred";
+  }),
 }));
 
 describe("Nutrition Service - analyzeMealImage (M4.2.4)", () => {
@@ -95,5 +103,45 @@ describe("Nutrition Service - analyzeMealImage (M4.2.4)", () => {
         `/api/nutrition/foods/search?q=${encodeURIComponent(q)}`
       );
     }
+  });
+
+  it("posts text to /api/nutrition/analyze-log and returns typed AnalyzeLogResponse matching backend contract", async () => {
+    const mockLogResponse: AnalyzeLogResponse = {
+      proposals: [
+        {
+          extractedFood: "boiled eggs",
+          quantity: 2,
+          unit: "piece",
+          candidates: [
+            {
+              food: {
+                _id: "food-egg-1",
+                name: "Egg, whole, cooked, hard-boiled",
+              },
+              preview: {
+                calories: 155,
+                protein: 12.6,
+                carbs: 1.1,
+                fat: 10.6,
+              },
+            },
+          ],
+          selectedCandidateId: "food-egg-1",
+          requiresReview: false,
+          status: "matched",
+        },
+      ],
+    };
+
+    (api.post as jest.Mock).mockResolvedValueOnce({
+      data: { success: true, data: mockLogResponse },
+    });
+
+    const result: AnalyzeLogResponse = await analyzeLog("2 boiled eggs");
+
+    expect(api.post).toHaveBeenCalledWith("/api/nutrition/analyze-log", {
+      text: "2 boiled eggs",
+    });
+    expect(result).toEqual(mockLogResponse);
   });
 });

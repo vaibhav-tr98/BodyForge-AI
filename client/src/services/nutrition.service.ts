@@ -1,5 +1,6 @@
 import { api } from "./api";
 import type { 
+  AnalyzeLogResponse,
   NutritionEntry, 
   CreateNutritionEntryRequest, 
   UpdateNutritionEntryRequest, 
@@ -69,8 +70,8 @@ export const getTodayOverview = async (date?: string): Promise<NutritionOverview
   return response.data.data!;
 };
 
-export const analyzeLog = async (text: string): Promise<any> => {
-  const response = await api.post<ApiResponse<any>>(`/api/nutrition/analyze-log`, { text });
+export const analyzeLog = async (text: string): Promise<AnalyzeLogResponse> => {
+  const response = await api.post<ApiResponse<AnalyzeLogResponse>>(`/api/nutrition/analyze-log`, { text });
   return response.data.data!;
 };
 
