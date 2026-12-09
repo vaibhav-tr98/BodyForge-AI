@@ -5,7 +5,7 @@ dotenv.config();
 type RequiredEnvKey = "MONGO_URI" | "JWT_SECRET" | "CLIENT_URL" | "GEMINI_API_KEY";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
-export type NodeEnv = "development" | "production" | "test";
+export type NodeEnv = "development" | "production" | "staging" | "test";
 
 export const DEFAULT_AI_VISION_MODEL = "gemini-3.6-flash";
 export const ALLOWED_AI_VISION_MODELS = [
@@ -115,12 +115,17 @@ const parseLogLevel = (value: string | undefined): LogLevel => {
 };
 
 const parseNodeEnv = (value: string | undefined): NodeEnv => {
-  if (!value) return "development";
+  if (!value) return "production";
   const normalized = value.trim().toLowerCase();
-  if (normalized === "production" || normalized === "test" || normalized === "development") {
+  if (
+    normalized === "production" ||
+    normalized === "staging" ||
+    normalized === "test" ||
+    normalized === "development"
+  ) {
     return normalized as NodeEnv;
   }
-  return "development";
+  return "production";
 };
 
 export const parseAiVisionModel = (value: string | undefined): AllowedAiVisionModel => {

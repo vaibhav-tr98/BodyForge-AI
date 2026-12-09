@@ -51,4 +51,36 @@ describe("Environment Configuration (AI_VISION_MODEL allowlist)", () => {
       }).toThrow(/Invalid AI_VISION_MODEL/);
     }
   });
+
+  it("resolves nodeEnv strictly and fails safe to production for unset or invalid NODE_ENV (F7)", () => {
+    const cases: Array<{ raw: string | undefined; expected: string }> = [
+      { raw: "development", expected: "development" },
+      { raw: "staging", expected: "staging" },
+      { raw: "production", expected: "production" },
+      { raw: "test", expected: "test" },
+      { raw: undefined, expected: "production" },
+      { raw: "invalid-env-name", expected: "production" },
+    ];
+
+    for (const testCase of cases) {
+      jest.resetModules();
+      process.env = {
+        ...ORIGINAL_ENV,
+        MONGO_URI: "mongodb://localhost:27017/test-db",
+        JWT_SECRET: "test-jwt-secret",
+        CLIENT_URL: "http://localhost:5173",
+        GEMINI_API_KEY: "test-gemini-key",
+      };
+      if (testCase.raw === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = testCase.raw;
+      }
+
+      jest.isolateModules(() => {
+        const { env } = require("../env");
+        expect(env.nodeEnv).toBe(testCase.expected);
+      });
+    }
+  });
 });

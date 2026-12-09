@@ -3,6 +3,8 @@ import { ZodError } from "zod";
 import { MongoServerError } from "mongodb";
 import { Error as MongooseError } from "mongoose";
 import { AppError } from "../errors/AppError";
+import { env } from "../config/env";
+import { extractSafeErrorMetadata, redactString, sanitize } from "../utils/logSanitizer";
 import logger from "../utils/logger";
 
 export interface ValidationErrorDetail {
@@ -23,13 +25,24 @@ const getIssueField = (issue: { path?: readonly PropertyKey[] }): string => {
   return "request";
 };
 
-export const errorMiddleware: ErrorRequestHandler = (err, _req, res, next) => {
+const getSafeRequestPath = (req: { baseUrl?: string; path?: string }): string | undefined => {
+  const base = typeof req?.baseUrl === "string" ? req.baseUrl : "";
+  const routePath = typeof req?.path === "string" ? req.path : "";
+  const combined = `${base}${routePath}`;
+  return combined || undefined;
+};
+
+export const errorMiddleware: ErrorRequestHandler = (err, req, res, next) => {
   if (res.headersSent) {
     next(err);
     return;
   }
 
-  if (err.type === "entity.too.large") {
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { type?: unknown }).type === "entity.too.large"
+  ) {
     res.status(413).json({ success: false, message: "Payload Too Large" });
     return;
   }
@@ -50,7 +63,9 @@ export const errorMiddleware: ErrorRequestHandler = (err, _req, res, next) => {
 
     const firstMessage = err.issues[0]?.message || "Validation failed";
 
-    logger.warn(`Validation error: ${firstMessage}`, { errors });
+    logger.warn(`Validation error: ${redactString(firstMessage)}`, {
+      errors: sanitize(errors),
+    });
 
     res.status(400).json({
       success: false,
@@ -78,7 +93,7 @@ export const errorMiddleware: ErrorRequestHandler = (err, _req, res, next) => {
 
   if (err instanceof MongooseError.ValidationError) {
     const errors: ValidationErrorDetail[] = Object.values(err.errors).map(
-      (e: any) => ({
+      (e: { path: string; message: string }) => ({
         field: e.path,
         message: e.message,
       })
@@ -87,7 +102,9 @@ export const errorMiddleware: ErrorRequestHandler = (err, _req, res, next) => {
     const firstMessage =
       Object.values(err.errors)[0]?.message || "Validation failed";
 
-    logger.warn(`Mongoose validation error: ${firstMessage}`, { errors });
+    logger.warn(`Mongoose validation error: ${redactString(firstMessage)}`, {
+      errors: sanitize(errors),
+    });
 
     res.status(400).json({
       success: false,
@@ -97,7 +114,18 @@ export const errorMiddleware: ErrorRequestHandler = (err, _req, res, next) => {
     return;
   }
 
-  logger.error("Unexpected application error:", err);
+  const safeErrorMeta = extractSafeErrorMetadata(
+    err,
+    {
+      method: typeof req?.method === "string" ? req.method : undefined,
+      path: req ? getSafeRequestPath(req) : undefined,
+    },
+    {
+      includeStack: env.nodeEnv === "development",
+    }
+  );
+
+  logger.error("Unexpected application error", safeErrorMeta);
 
   res.status(500).json({
     success: false,
