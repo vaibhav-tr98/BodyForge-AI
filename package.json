@@ -1,5 +1,11 @@
 {
-  "dependencies": {
-    "framer-motion": "^12.42.2"
+  "name": "bodyforge-ai",
+  "private": true,
+  "description": "BodyForge AI monorepo (client on Vercel, server on Render)",
+  "scripts": {
+    "build:server": "npm --prefix server run build",
+    "build:client": "npm --prefix client run build",
+    "test:server": "npm --prefix server test",
+    "test:client": "npx --prefix client jest"
   }
 }

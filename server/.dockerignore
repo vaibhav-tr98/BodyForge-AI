@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+node_modules
+dist
+coverage
+__tests__
+src/**/__tests__
+src/**/*.test.ts
+src/**/*.test.js
+src/**/*.spec.ts
+simulate_save_draft.ts
+*.js
+*.log
+.git
+.gitignore

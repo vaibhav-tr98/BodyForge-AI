@@ -16,7 +16,7 @@ import programRoutes from "./routes/program.routes";
 import conversationRoutes from "./routes/conversation.routes";
 import uploadRoutes from "./routes/upload.routes";
 import { errorMiddleware } from "./middleware/error.middleware";
-import mongoose from "mongoose";
+import { catalogReadinessService } from "./services/catalogReadiness.service";
 const app = express();
 
 app.set("trust proxy", 1);
@@ -103,12 +103,9 @@ app.use("/api/conversations", conversationRoutes);
 app.use("/api/upload", uploadRoutes);
 
 // Health Check Route
-app.get("/ready", (req, res) => {
-  if (mongoose.connection.readyState === 1) {
-    res.status(200).json({ success: true, status: "ready" });
-  } else {
-    res.status(503).json({ success: false, status: "unavailable" });
-  }
+app.get("/ready", async (_req, res) => {
+  const report = await catalogReadinessService.getReadinessReport();
+  res.status(report.success ? 200 : 503).json(report);
 });
 
 app.get("/health", (req, res) => {

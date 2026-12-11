@@ -1,0 +1,80 @@
+name: BodyForge AI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend Typecheck, Build & Tests
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Production build
+        run: npm run build
+
+      - name: Verify compiled seed entrypoints
+        env:
+          NODE_ENV: test
+        run: node -e "require('./dist/scripts/seedFoods'); require('./dist/scripts/seedExercises'); require('./dist/scripts/seedAll');"
+
+      - name: Run backend Jest suite
+        env:
+          NODE_ENV: test
+          MONGO_URI: mongodb://127.0.0.1:27017/bodyforge_test
+          JWT_SECRET: test-dummy-JWT_SECRET
+        run: npx jest --maxWorkers=2
+
+  frontend:
+    name: Frontend Tests & Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend Jest suite
+        run: npx jest
+
+      - name: Production Vite build
+        env:
+          VITE_API_URL: https://api.bodyforge.example.com
+        run: npm run build

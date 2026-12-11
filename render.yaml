@@ -1,0 +1,53 @@
+services:
+  - type: web
+    name: bodyforge-ai-api
+    runtime: node
+    rootDir: server
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "5000"
+      - key: NODE_VERSION
+        value: "22.14.0"
+      - key: LOG_LEVEL
+        value: info
+      - key: AI_MODEL
+        value: gemini-3.6-flash
+      - key: AI_VISION_MODEL
+        value: gemini-3.6-flash
+      - key: EMBEDDING_MODEL
+        value: text-embedding-004
+      - key: RATE_LIMIT_API_MAX
+        value: "3000"
+      - key: RATE_LIMIT_AUTH_MAX
+        value: "20"
+      - key: RATE_LIMIT_ANALYTICS_MAX
+        value: "30"
+      - key: RATE_LIMIT_CONVERSATION_MAX
+        value: "20"
+      - key: MAX_INPUT_PIXELS
+        value: "25000000"
+      - key: MAX_CONCURRENT_UPLOADS
+        value: "2"
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CLIENT_URL
+        sync: false
+      - key: VERCEL_PREVIEW_ORIGIN_PATTERN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false

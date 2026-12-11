@@ -5,6 +5,7 @@ import { workoutRecommendationService } from "./workoutRecommendation.service";
 import { userRepository } from "../repositories/user.repository";
 
 import { foodService } from "./food.service";
+import { catalogReadinessService } from "./catalogReadiness.service";
 import { nutritionTargetService } from "./nutritionTarget.service";
 import { AIProvider, classifyGeminiError } from "./aiProvider.service";
 import { normalizeGeminiError } from "../utils/geminiError";
@@ -277,6 +278,15 @@ class NutritionService {
     text: string,
     abortSignal?: AbortSignal
   ): Promise<import("../types/foodExtraction.types").AnalyzeMealResponseDTO> {
+    if ((await catalogReadinessService.isFoodCatalogAvailable()) === false) {
+      throw new AppError(
+        "Nutrition food catalog is unavailable because the food database has not been seeded yet. Please run food seeding before using AI meal analysis.",
+        503,
+        true,
+        "FOOD_CATALOG_UNAVAILABLE"
+      );
+    }
+
     let extractionResult;
     try {
       extractionResult = abortSignal
@@ -423,6 +433,15 @@ class NutritionService {
 
     if (!processedImage || !processedImage.buffer) {
       throw new AppError("No sanitized image data found.", 400);
+    }
+
+    if ((await catalogReadinessService.isFoodCatalogAvailable()) === false) {
+      throw new AppError(
+        "Nutrition food catalog is unavailable because the food database has not been seeded yet. Please run food seeding before using meal image analysis.",
+        503,
+        true,
+        "FOOD_CATALOG_UNAVAILABLE"
+      );
     }
 
     const task = createFoodRecognitionTask(userId.trim(), abortSignal);

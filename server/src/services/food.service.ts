@@ -1,5 +1,6 @@
 import { AppError } from "../errors/AppError";
 import { foodRepository } from "../repositories/food.repository";
+import { catalogReadinessService } from "./catalogReadiness.service";
 import { IFood } from "../models/Food";
 
 function getStandardServingFallback(food: IFood, unit: string): number | undefined {
@@ -78,6 +79,14 @@ class FoodService {
 
     const food = await this.getFoodByName(foodName);
     if (!food) {
+      if ((await catalogReadinessService.isFoodCatalogAvailable()) === false) {
+        throw new AppError(
+          "Nutrition food catalog is unavailable because the food database has not been seeded yet.",
+          503,
+          true,
+          "FOOD_CATALOG_UNAVAILABLE"
+        );
+      }
       throw new AppError(`Food "${foodName}" not found in the database.`, 404);
     }
 

@@ -134,7 +134,7 @@ function getBaseApiUrl(): string {
   if (api.defaults.baseURL) {
     return api.defaults.baseURL;
   }
-  return "http://localhost:5000";
+  throw new Error("API client baseURL is not configured.");
 }
 
 /**

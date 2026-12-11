@@ -1,10 +1,12 @@
 # BodyForge AI — Database Documentation
 
-BodyForge AI uses MongoDB via Mongoose for persistent storage across users, training data, nutrition records, and AI caches.
+BodyForge AI uses MongoDB via Mongoose for persistent storage across users, training data, nutrition records, reference catalogs, and AI caches.
 
 ---
 
-## Nutrition & Vision Collections
+## Reference Catalog Collections (Seeding Required)
+
+Reference catalogs must be populated explicitly by operators when provisioning a new environment. Automatic seeding is never executed during `npm start` or container boot.
 
 ### 1. `foods` (`Food` Model — `server/src/models/Food.ts`)
 
@@ -12,63 +14,104 @@ Authoritative deterministic nutrition reference database seeded from `server/src
 
 | Field | Type | Notes |
 | :--- | :--- | :--- |
-| `name` | `String` (required, unique) | Canonical food description (e.g., `"Chicken, breast, grilled"`) |
+| `name` | `String` (required, **unique**) | Canonical food description (e.g., `"Chicken, breast, grilled"`) |
 | `aliases` | `String[]` | Alternative names and spelling variants searched during matching |
 | `category` | `String` | Food group/category |
-| `baseQuantity` | `Number` (required, default `100`) | Reference amount for the base nutrient values |
-| `baseUnit` | `String` (required, default `"g"`) | Base unit (`"g"`, `"ml"`, etc.) |
+| `baseQuantity` | `Number` (required) | Reference amount for the base nutrient values |
+| `baseUnit` | `String` (required) | Base unit (`"g"`, `"ml"`, `"piece"`, etc.) |
 | `calories` | `Number` (required) | Kilocalories per `baseQuantity` |
 | `protein` | `Number` (required) | Grams of protein per `baseQuantity` |
 | `carbs` | `Number` (required) | Grams of carbohydrates per `baseQuantity` |
 | `fat` | `Number` (required) | Grams of fat per `baseQuantity` |
-| `source` | `"USDA" \| "MVP"` (required) | Dataset provenance |
+| `source` | `String` (required) | Dataset provenance (`"USDA FoodData Central"`, `"MVP reference dataset"`, etc.) |
 | `servings` | `{ unit, quantity, equivalent }[]` | Supported countable/household unit conversions |
 
-**Deterministic Nutrition Invariant:** All calorie and macronutrient calculations for both natural-language meal logs (M4.2.1/M4.2.2) and meal photo analysis (M4.2.4) are computed exclusively from `Food` records by `FoodService.calculateMacros`. Model-generated calorie or macro numbers are strictly rejected by `FoodRecognitionOutputSchema`.
+**Indexes:**
+- Unique index on `{ name: 1 }`
+- Text index on `{ name: "text", aliases: "text" }`
+
+**Deterministic Nutrition Invariant & Empty-Catalog Guard:**
+- All calorie and macronutrient calculations for manual logging (`POST /api/nutrition`, `PATCH /api/nutrition/:id`), natural-language meal logs (`POST /api/nutrition/analyze-log`), and meal photo analysis (`POST /api/nutrition/analyze-meal-image`) are computed deterministically from `Food` records by `FoodService.calculateMacros`.
+- When MongoDB is connected and the `foods` collection is empty (`catalogReadinessService.isFoodCatalogAvailable() === false`), `analyzeLog`, `analyzeMealImage`, and `calculateMacros` fail fast with HTTP `503` (`FOOD_CATALOG_UNAVAILABLE`) **before** invoking Gemini, preventing wasted AI quota and returning actionable feedback.
 
 ---
 
-### 2. `nutritionentries` (`NutritionEntry` Model — `server/src/models/NutritionEntry.ts`)
+### 2. `exercises` (`Exercise` Model — `server/src/models/Exercise.ts`)
 
-Stores user-confirmed daily food logs.
-
-| Field | Type | Notes |
-| :--- | :--- | :--- |
-| `user` | `ObjectId` (ref `"User"`, required) | Tenant owner derived from JWT `req.authenticatedUserId` |
-| `date` | `String` (required, `YYYY-MM-DD`) | Log date |
-| `foodName` | `String` (required, 1–200 chars) | Logged food name (accommodates 134-char USDA entries) |
-| `quantity` | `Number` (required, `>= 0`) | Confirmed portion quantity |
-| `unit` | `String` (required, 1–20 chars) | Confirmed unit |
-| `calories` | `Number` (required, `>= 0`) | Calculated calories |
-| `protein` | `Number` (required, `>= 0`) | Calculated protein (g) |
-| `carbs` | `Number` (required, `>= 0`) | Calculated carbs (g) |
-| `fat` | `Number` (required, `>= 0`) | Calculated fat (g) |
-
-**Indexes:** `{ user: 1, date: -1 }` for tenant-scoped daily log queries.
-
-**No Auto-Logging Guarantee:** `POST /api/nutrition/analyze-meal-image` never writes to `nutritionentries`. Records are written only when the user reviews approximate image estimates, optionally adjusts food matches and portions, and explicitly confirms via `POST /api/nutrition`.
-
----
-
-### 3. `aianalysiscaches` (`AIAnalysisCache` Model — `server/src/models/AIAnalysisCache.ts`)
-
-Stores tenant-isolated AI outputs to avoid duplicate inference calls while automatically expiring stale data.
+Reference exercise library consumed by `/api/exercises`, workout recommendations (`workoutRecommendationService`), and AI fitness context.
 
 | Field | Type | Notes |
 | :--- | :--- | :--- |
-| `userId` | `ObjectId` (ref `"User"`, required) | Authenticated owner (`"user"` scope) or explicit sentinel ObjectId only for `"global"` scope tasks |
-| `date` | `String` (required) | `YYYY-MM-DD` for date-bound text AI, or cache scope date key |
-| `type` | Enum (`"nutrition" \| "workout" \| "readiness" \| "daily-summary" \| "progress" \| "coaching" \| "vision"`) | Analysis category |
-| `inputHash` | `String` (required) | SHA-256 identity digest (for vision: sanitized image hash, task ID/version, system instruction, user prompt, model ID, scope, and context digest) |
-| `result` | `Mixed` (required) | Validated structured JSON result |
-| `modelName` | `String` (required) | Server-controlled Gemini model ID (e.g., `gemini-3.6-flash`) |
-| `expiresAt` | `Date` (required) | Expiration timestamp |
+| `name` | `String` (required, **unique**) | Canonical exercise name (`1–200` chars) |
+| `category` | `String` | Exercise category (e.g., `"strength"`, `"cardio"`) |
+| `equipment` | `String` | Required equipment |
+| `primaryMuscles` | `String[]` | Targeted primary muscles |
+| `secondaryMuscles` | `String[]` | Secondary muscles |
+| `difficulty` | `"beginner" \| "intermediate" \| "advanced"` | Normalized difficulty tier |
+| `instructions` | `String[]` | Step-by-step form guidance |
 
 **Indexes:**
-- Unique compound index: `{ userId: 1, date: 1, type: 1, inputHash: 1 }`
-- MongoDB TTL index: `{ expiresAt: 1 }` with `{ expireAfterSeconds: 0 }`
+- Unique index on `{ name: 1 }`
+- Text index on `{ name: "text" }`
+- Filter indexes on `{ primaryMuscles: 1 }`, `{ equipment: 1 }`, `{ difficulty: 1 }`
 
-**M4.2.4 Privacy & Cache Policy:**
-- `FOOD_RECOGNITION_TASK` enforces `cacheScope: "user"` and requires a valid authenticated `userId` (never falling back to in-memory or global caching).
-- Meal recognition cache entries use a short `900s` (15-minute) TTL (`FOOD_RECOGNITION_CACHE_TTL_SECONDS`) rather than indefinite retention.
-- **Zero Image Persistence:** Raw uploaded buffers, base64 image payloads, and public Cloudinary URLs are **never** stored in `AIAnalysisCache`, `NutritionEntry`, or application logs.
+**Existing Database Migration Safety (`unique: true` on `Exercise.name`):**
+- **Important:** A Mongoose `unique: true` schema declaration is **not** a database migration strategy. If an existing `exercises` collection already contains duplicate names (including case-only or whitespace variants), MongoDB will fail unique index creation (`E11000 duplicate key error`), leaving duplicate records unguarded or rejecting writes. Note also that MongoDB's default `{ name: 1 }` index is **case-sensitive**, whereas incoming seed deduplication normalizes whitespace and lowercases keys (`seedExercises.ts`) and workout recommendations match exercise names case-insensitively.
+- **Step 1 — Read-only duplicate detection before deploying/syncing indexes:** Run this read-only check in `mongosh` against the target database:
+  ```javascript
+  // Read-only aggregation detecting exact, case-only, and trimmed duplicates
+  db.exercises.aggregate([
+    {
+      $project: {
+        name: 1,
+        normalizedKey: { $toLower: { $trim: { input: "$name" } } }
+      }
+    },
+    {
+      $group: {
+        _id: "$normalizedKey",
+        count: { $sum: 1 },
+        ids: { $push: "$_id" },
+        variants: { $push: "$name" }
+      }
+    },
+    { $match: { count: { $gt: 1 } } },
+    { $sort: { count: -1, _id: 1 } }
+  ]);
+  ```
+  *(To also detect internal multi-space or tab variants in read-only `mongosh`, inspect cursor groups keyed by `doc.name.trim().replace(/\s+/g, " ").toLowerCase()`.)*
+- **Step 2 — Manual operator review & remediation:** Never blindly auto-delete duplicate exercises. If duplicates appear, inspect which canonical name is referenced by existing `workouts` / `workoutSessions` documents, update references or rename/merge records deliberately, and re-run the read-only check until zero duplicate groups remain.
+- **Step 3 — Verify the unique index:** Confirm `{ name: 1 }` exists with `unique: true`:
+  ```javascript
+  db.exercises.getIndexes();
+  ```
+  If missing after resolving duplicates, build it cleanly: `db.exercises.createIndex({ name: 1 }, { unique: true })`.
+
+---
+
+## Seeding Commands & Readiness Diagnostics
+
+All seed scripts use idempotent batched `bulkWrite(..., { ordered: false })` upserts keyed by unique `name`, validate records before writing, and exit non-zero on partial/total failure:
+
+| Mode | Command (`cd server`) | Runtime Requirements |
+| :--- | :--- | :--- |
+| Production — Seed all & verify | `npm run seed:all:prod` | Compiled `dist/` + Node only (`node dist/scripts/seedAll.js`) |
+| Production — Foods only | `npm run seed:foods:prod` | Compiled `dist/` + Node only (`node dist/scripts/seedFoods.js`) |
+| Production — Exercises only | `npm run seed:exercises:prod` | Compiled `dist/` + Node only (`node dist/scripts/seedExercises.js`) |
+| Production — Verify readiness | `npm run catalog:check:prod` | Compiled `dist/` + Node only (`node dist/scripts/seedAll.js --verify-only`) |
+| Development — Seed all & verify | `npm run seed:all` | `ts-node` devDependency |
+| Development — Foods / Exercises | `npm run seed:foods` / `npm run seed:exercises` | `ts-node` devDependency |
+
+`GET /ready` reports live MongoDB connectivity plus cached (`60s` when ready, `5s` when degraded) `foods` and `exercises` availability without sensitive connection details.
+
+---
+
+## User & Vision Collections
+
+### 3. `nutritionentries` (`NutritionEntry` Model — `server/src/models/NutritionEntry.ts`)
+
+Stores user-confirmed daily food logs (`{ user: 1, date: -1 }` index). `POST /api/nutrition/analyze-meal-image` never auto-persists entries; logs are written only on explicit user confirmation via `POST /api/nutrition`.
+
+### 4. `aianalysiscaches` (`AIAnalysisCache` Model — `server/src/models/AIAnalysisCache.ts`)
+
+Stores tenant-isolated cached AI responses (`{ userId: 1, date: 1, type: 1, inputHash: 1 }` unique index, `{ expiresAt: 1 }` TTL index with `expireAfterSeconds: 0`). Raw uploaded images and secrets are never persisted.

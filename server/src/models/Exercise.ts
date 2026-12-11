@@ -15,6 +15,7 @@ const exerciseSchema = new Schema<IExercise>(
     name: {
       type: String,
       required: true,
+      unique: true,
       trim: true,
       minlength: 1,
       maxlength: 200,
