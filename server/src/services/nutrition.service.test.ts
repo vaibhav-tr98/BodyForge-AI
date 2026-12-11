@@ -412,5 +412,45 @@ describe("NutritionService", () => {
       await expect(nutritionService.analyzeLog("I had an apple")).rejects.toThrow(AppError);
       await expect(nutritionService.analyzeLog("I had an apple")).rejects.toMatchObject({ statusCode: 503 });
     });
+
+    it("should return a fixed safe 503 message without exposing raw upstream error messages", async () => {
+      (AIProvider.extractFoodFromText as jest.Mock).mockRejectedValue(
+        new Error("Upstream SDK internal detail: secret-internal-host-42")
+      );
+
+      let caughtError: unknown;
+      try {
+        await nutritionService.analyzeLog("I had an apple");
+      } catch (err) {
+        caughtError = err;
+      }
+
+      expect(caughtError).toBeInstanceOf(AppError);
+      expect((caughtError as AppError).statusCode).toBe(503);
+      expect((caughtError as AppError).message).toBe(
+        "AI service is currently unavailable. Please try again or log manually."
+      );
+      expect((caughtError as AppError).message).not.toContain("secret-internal-host-42");
+    });
+
+    it("should map AbortError to 499, malformed JSON to 502, and preserve AppError instances", async () => {
+      const abortErr = new Error("Aborted");
+      abortErr.name = "AbortError";
+      (AIProvider.extractFoodFromText as jest.Mock).mockRejectedValueOnce(abortErr);
+      await expect(nutritionService.analyzeLog("I had an apple")).rejects.toMatchObject({
+        statusCode: 499,
+      });
+
+      (AIProvider.extractFoodFromText as jest.Mock).mockRejectedValueOnce(
+        new Error("Failed to parse AI response as JSON.")
+      );
+      await expect(nutritionService.analyzeLog("I had an apple")).rejects.toMatchObject({
+        statusCode: 502,
+      });
+
+      const directTimeout = new AppError("Timeout occurred", 504, true, "AI_PROVIDER_TIMEOUT");
+      (AIProvider.extractFoodFromText as jest.Mock).mockRejectedValueOnce(directTimeout);
+      await expect(nutritionService.analyzeLog("I had an apple")).rejects.toBe(directTimeout);
+    });
   });
 });

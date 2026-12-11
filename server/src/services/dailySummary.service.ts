@@ -1,18 +1,37 @@
 import { DailySummaryContext, DailySummaryDTO } from "../types/dailySummary.types";
 import { AIProvider } from "./aiProvider.service";
+import { normalizeGeminiError } from "../utils/geminiError";
 import { progressAnalysisService } from "./progressAnalysis.service";
 import { nutritionAnalysisService } from "./nutritionAnalysis.service";
 import { workoutAnalysisService } from "./workoutAnalysis.service";
 import { readinessAnalysisService } from "./readinessAnalysis.service";
 import { aiAnalysisCacheRepository } from "../repositories/aiAnalysisCache.repository";
+import { AppError } from "../errors/AppError";
 import { hashContext } from "../utils/hashContext";
 import { env } from "../config/env";
 import logger from "../utils/logger";
 
 const CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 
+const rethrowIfCancelled = (error: unknown, abortSignal?: AbortSignal): void => {
+  if (abortSignal?.aborted) {
+    throw new AppError("Daily summary request cancelled by client.", 499, true, "AI_REQUEST_CANCELLED");
+  }
+  if (error instanceof AppError && error.statusCode === 499) {
+    throw error;
+  }
+};
+
 class DailySummaryService {
-  public async getDailySummary(userId: string, date: string): Promise<DailySummaryDTO> {
+  public async getDailySummary(
+    userId: string,
+    date: string,
+    abortSignal?: AbortSignal
+  ): Promise<DailySummaryDTO> {
+    if (abortSignal?.aborted) {
+      throw new AppError("Daily summary request cancelled by client.", 499, true, "AI_REQUEST_CANCELLED");
+    }
+
     // --- Step 1: Gather sub-analyses (each is already cache-first) ---
     let progressAnalysis = null;
     let nutritionAnalysis = null;
@@ -20,26 +39,38 @@ class DailySummaryService {
     let readinessAnalysis = null;
 
     try {
-      progressAnalysis = await progressAnalysisService.getProgressAnalysis(userId, date);
+      progressAnalysis = abortSignal
+        ? await progressAnalysisService.getProgressAnalysis(userId, date, abortSignal)
+        : await progressAnalysisService.getProgressAnalysis(userId, date);
     } catch (error) {
+      rethrowIfCancelled(error, abortSignal);
       logger.warn("Failed to get progress analysis for daily summary", { userId, date, error });
     }
 
     try {
-      nutritionAnalysis = await nutritionAnalysisService.getNutritionAnalysis(userId, date);
+      nutritionAnalysis = abortSignal
+        ? await nutritionAnalysisService.getNutritionAnalysis(userId, date, abortSignal)
+        : await nutritionAnalysisService.getNutritionAnalysis(userId, date);
     } catch (error) {
+      rethrowIfCancelled(error, abortSignal);
       logger.warn("Failed to get nutrition analysis for daily summary", { userId, date, error });
     }
 
     try {
-      workoutAnalysis = await workoutAnalysisService.getWorkoutAnalysis(userId, date);
+      workoutAnalysis = abortSignal
+        ? await workoutAnalysisService.getWorkoutAnalysis(userId, date, abortSignal)
+        : await workoutAnalysisService.getWorkoutAnalysis(userId, date);
     } catch (error) {
+      rethrowIfCancelled(error, abortSignal);
       logger.warn("Failed to get workout analysis for daily summary", { userId, date, error });
     }
 
     try {
-      readinessAnalysis = await readinessAnalysisService.getReadinessAnalysis(userId);
+      readinessAnalysis = abortSignal
+        ? await readinessAnalysisService.getReadinessAnalysis(userId, abortSignal)
+        : await readinessAnalysisService.getReadinessAnalysis(userId);
     } catch (error) {
+      rethrowIfCancelled(error, abortSignal);
       logger.warn("Failed to get readiness analysis for daily summary", { userId, date, error });
     }
 
@@ -85,7 +116,9 @@ class DailySummaryService {
 
     // --- Step 4: Gemini call ---
     try {
-      const summary = await AIProvider.generateDailySummary(userId, context);
+      const summary = abortSignal
+        ? await AIProvider.generateDailySummary(userId, context, { abortSignal })
+        : await AIProvider.generateDailySummary(userId, context);
 
       await aiAnalysisCacheRepository.save({
         userId,
@@ -99,8 +132,8 @@ class DailySummaryService {
 
       return summary;
     } catch (error: any) {
-      logger.error("AI Provider failed to generate daily summary", { error: error.message });
-      throw new Error("AI analysis is temporarily unavailable.");
+      logger.error("AI Provider failed to generate daily summary", { error: error?.message || String(error) });
+      throw normalizeGeminiError(error, "AI analysis is temporarily unavailable.");
     }
   }
 }

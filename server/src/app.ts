@@ -25,10 +25,15 @@ app.set("trust proxy", 1);
 app.use(helmet());
 
 // Middleware
+const isDevOrTest = env.nodeEnv === "development" || env.nodeEnv === "test";
 const allowedOrigins = [
-  "http://localhost:5173",
-  "http://localhost:5174",
-  "http://localhost:5175",
+  ...(isDevOrTest
+    ? [
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "http://localhost:5175",
+      ]
+    : []),
   "https://body-forge-ai-eight.vercel.app"
 ];
 
@@ -59,7 +64,7 @@ const isAllowedOrigin = (origin: string | undefined): boolean => {
   }
 
   // Also allow any localhost port in development just in case
-  if (env.nodeEnv !== "production" && /^https?:\/\/localhost:\d+$/.test(origin)) {
+  if ((env.nodeEnv === "development" || env.nodeEnv === "test") && /^https?:\/\/localhost:\d+$/.test(origin)) {
     return true;
   }
 

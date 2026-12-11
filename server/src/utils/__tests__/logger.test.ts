@@ -294,7 +294,7 @@ describe("Logger & Secret Redaction", () => {
     it("suppresses Error.stack in direct logger.error calls outside development (F7)", () => {
       const savedNodeEnv = env.nodeEnv;
       const savedLogLevel = env.logLevel;
-      const savedRawNodeEnv = process.env.NODE_ENV;
+      const savedEnv = { ...process.env };
       env.logLevel = "info";
       const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 
@@ -313,6 +313,13 @@ describe("Logger & Secret Redaction", () => {
         for (const rawMode of [undefined, "invalid-env"]) {
           errorSpy.mockClear();
           jest.resetModules();
+          process.env = {
+            ...process.env,
+            MONGO_URI: "mongodb://localhost:27017/bodyforge-test",
+            JWT_SECRET: "logger_test_strong_jwt_secret_minimum_32_characters!",
+            CLIENT_URL: "https://app.example.com",
+            GEMINI_API_KEY: "valid_dummy_gemini_key_fixture_value_1234567890",
+          };
           if (rawMode === undefined) {
             delete process.env.NODE_ENV;
           } else {
@@ -339,11 +346,7 @@ describe("Logger & Secret Redaction", () => {
       } finally {
         env.nodeEnv = savedNodeEnv;
         env.logLevel = savedLogLevel;
-        if (savedRawNodeEnv === undefined) {
-          delete process.env.NODE_ENV;
-        } else {
-          process.env.NODE_ENV = savedRawNodeEnv;
-        }
+        process.env = savedEnv;
       }
     });
   });

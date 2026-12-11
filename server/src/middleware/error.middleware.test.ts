@@ -8,6 +8,8 @@ import { env } from "../config/env";
 import logger from "../utils/logger";
 
 jest.mock("../utils/logger", () => ({
+  debug: jest.fn(),
+  info: jest.fn(),
   warn: jest.fn(),
   error: jest.fn(),
 }));
@@ -273,12 +275,19 @@ describe("Error Middleware", () => {
 
   it("integrates errorMiddleware with the real logger without exposing stacks in production/staging/unset NODE_ENV (F7)", () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
-    const originalRawNodeEnv = process.env.NODE_ENV;
+    const savedEnv = { ...process.env };
 
     try {
       for (const rawEnv of ["production", "staging", "test", undefined, "invalid-env"]) {
         errorSpy.mockClear();
         jest.resetModules();
+        process.env = {
+          ...savedEnv,
+          MONGO_URI: "mongodb://localhost:27017/bodyforge-test",
+          JWT_SECRET: "integration_test_strong_jwt_secret_minimum_32_chars!",
+          CLIENT_URL: "https://app.example.com",
+          GEMINI_API_KEY: "valid_dummy_gemini_key_fixture_value_1234567890",
+        };
         if (rawEnv === undefined) {
           delete process.env.NODE_ENV;
         } else {
@@ -305,12 +314,34 @@ describe("Error Middleware", () => {
         });
       }
     } finally {
-      if (originalRawNodeEnv === undefined) {
-        delete process.env.NODE_ENV;
-      } else {
-        process.env.NODE_ENV = originalRawNodeEnv;
-      }
+      process.env = savedEnv;
       errorSpy.mockRestore();
     }
+  });
+
+  it("handles 499 disconnects internally and never writes to a closed response", () => {
+    const endMock = jest.fn();
+    mockResponse.end = endMock;
+
+    errorMiddleware(
+      new AppError("Client cancelled", 499),
+      mockRequest as Request,
+      mockResponse as Response,
+      nextFunction
+    );
+    expect(mockResponse.status).not.toHaveBeenCalled();
+    expect(mockResponse.json).not.toHaveBeenCalled();
+    expect(endMock).toHaveBeenCalledTimes(1);
+
+    jest.clearAllMocks();
+    (mockResponse as any).writableEnded = true;
+    errorMiddleware(
+      new Error("Late upstream failure"),
+      mockRequest as Request,
+      mockResponse as Response,
+      nextFunction
+    );
+    expect(mockResponse.status).not.toHaveBeenCalled();
+    expect(mockResponse.json).not.toHaveBeenCalled();
   });
 });

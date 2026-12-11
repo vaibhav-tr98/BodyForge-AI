@@ -27,6 +27,7 @@ router.post(
 router.delete(
   "/image",
   authenticate,
+  uploadLimiter,
   uploadController.deleteImage
 );
 

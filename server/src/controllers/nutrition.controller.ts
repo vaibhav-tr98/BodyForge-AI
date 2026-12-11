@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { nutritionService } from "../services/nutrition.service";
 import { AppError } from "../errors/AppError";
 import { foodService } from "../services/food.service";
+import { createRequestAbortContext } from "../utils/requestAbort";
 
 const getAuthenticatedUserId = (req: Request, res: Response): string | undefined => {
   if (!(req as any).authenticatedUserId) {
@@ -238,15 +239,24 @@ class NutritionController {
   };
 
   analyzeLog = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const reqAbort = createRequestAbortContext(req, res);
     try {
       const { text } = req.body;
-      const result = await nutritionService.analyzeLog(text);
+      const result = await nutritionService.analyzeLog(text, reqAbort.signal);
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       res.status(200).json({
         success: true,
         data: result,
       });
     } catch (error) {
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       next(error);
+    } finally {
+      reqAbort.cleanup();
     }
   };
 }

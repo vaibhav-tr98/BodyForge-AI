@@ -9,6 +9,8 @@ import { workoutAnalysisService } from "../services/workoutAnalysis.service";
 import { readinessAnalysisService } from "../services/readinessAnalysis.service";
 import { dailySummaryService } from "../services/dailySummary.service";
 import { aiCoachingService } from "../services/aiCoaching.service";
+import { AppError } from "../errors/AppError";
+import { createRequestAbortContext } from "../utils/requestAbort";
 import logger from "../utils/logger";
 
 class AnalyticsController {
@@ -136,6 +138,7 @@ class AnalyticsController {
     }
   };
   public getProgressAnalysis = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const reqAbort = createRequestAbortContext(req, res);
     try {
       const userId = req.authenticatedUserId;
       if (!userId) {
@@ -149,14 +152,23 @@ class AnalyticsController {
         return;
       }
 
-      const data = await progressAnalysisService.getProgressAnalysis(userId, date);
+      const data = await progressAnalysisService.getProgressAnalysis(userId, date, reqAbort.signal);
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       res.status(200).json({ success: true, data });
     } catch (error) {
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       next(error);
+    } finally {
+      reqAbort.cleanup();
     }
   };
 
   public getNutritionAnalysis = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const reqAbort = createRequestAbortContext(req, res);
     try {
       const userId = req.authenticatedUserId;
       if (!userId) {
@@ -170,14 +182,23 @@ class AnalyticsController {
         return;
       }
 
-      const data = await nutritionAnalysisService.getNutritionAnalysis(userId, date);
+      const data = await nutritionAnalysisService.getNutritionAnalysis(userId, date, reqAbort.signal);
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       res.status(200).json({ success: true, data });
     } catch (error) {
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       next(error);
+    } finally {
+      reqAbort.cleanup();
     }
   };
 
   public getWorkoutAnalysis = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const reqAbort = createRequestAbortContext(req, res);
     try {
       const userId = req.authenticatedUserId;
       if (!userId) {
@@ -191,29 +212,51 @@ class AnalyticsController {
         return;
       }
 
-      const data = await workoutAnalysisService.getWorkoutAnalysis(userId, date);
+      const data = await workoutAnalysisService.getWorkoutAnalysis(userId, date, reqAbort.signal);
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       res.status(200).json({ success: true, data });
     } catch (error) {
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       next(error);
+    } finally {
+      reqAbort.cleanup();
     }
   };
 
   public getReadinessAnalysis = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const reqAbort = createRequestAbortContext(req, res);
     try {
       const userId = req.authenticatedUserId!;
-      const analysis = await readinessAnalysisService.getReadinessAnalysis(userId);
+      const analysis = await readinessAnalysisService.getReadinessAnalysis(userId, reqAbort.signal);
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       res.status(200).json(analysis);
     } catch (error: any) {
-      if (error.message === "AI analysis is temporarily unavailable.") {
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
+      if (error instanceof AppError) {
+        next(error);
+        return;
+      }
+      if (error?.message === "AI analysis is temporarily unavailable.") {
         res.status(503).json({ success: false, message: error.message });
       } else {
         logger.error("Failed to generate readiness analysis", { error });
         next(error);
       }
+    } finally {
+      reqAbort.cleanup();
     }
   };
 
   public getDailySummary = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const reqAbort = createRequestAbortContext(req, res);
     try {
       const userId = req.authenticatedUserId;
       if (!userId) {
@@ -227,19 +270,32 @@ class AnalyticsController {
         return;
       }
 
-      const data = await dailySummaryService.getDailySummary(userId, date);
+      const data = await dailySummaryService.getDailySummary(userId, date, reqAbort.signal);
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       res.status(200).json({ success: true, data });
     } catch (error: any) {
-      if (error.message === "AI analysis is temporarily unavailable.") {
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
+      if (error instanceof AppError) {
+        next(error);
+        return;
+      }
+      if (error?.message === "AI analysis is temporarily unavailable.") {
         res.status(503).json({ success: false, message: error.message });
       } else {
         logger.error("Failed to generate daily summary", { error });
         next(error);
       }
+    } finally {
+      reqAbort.cleanup();
     }
   };
 
   public getCoaching = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const reqAbort = createRequestAbortContext(req, res);
     try {
       const userId = req.authenticatedUserId;
       if (!userId) {
@@ -251,14 +307,23 @@ class AnalyticsController {
         res.status(400).json({ success: false, message: "Date is required" });
         return;
       }
-      const data = await aiCoachingService.getCoaching(userId, date);
+      const data = await aiCoachingService.getCoaching(userId, date, reqAbort.signal);
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       res.status(200).json({ success: true, data });
     } catch (error) {
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       next(error);
+    } finally {
+      reqAbort.cleanup();
     }
   };
 
   public generateWorkoutPlan = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const reqAbort = createRequestAbortContext(req, res);
     try {
       const userId = req.authenticatedUserId;
       if (!userId) {
@@ -266,15 +331,27 @@ class AnalyticsController {
         return;
       }
 
-      const data = await workoutGeneratorService.generateWorkout(userId, req.body);
+      const data = await workoutGeneratorService.generateWorkout(userId, req.body, reqAbort.signal);
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       res.status(200).json({ success: true, data });
     } catch (error: any) {
-      if (error.message === "AI workout generation is temporarily unavailable.") {
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
+      if (error instanceof AppError) {
+        next(error);
+        return;
+      }
+      if (error?.message === "AI workout generation is temporarily unavailable.") {
         res.status(503).json({ success: false, message: error.message });
       } else {
         logger.error("Failed to generate workout plan", { error });
         next(error);
       }
+    } finally {
+      reqAbort.cleanup();
     }
   };
 

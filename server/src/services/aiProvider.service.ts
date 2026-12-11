@@ -14,10 +14,27 @@ import { CoachingContext, CoachingResponseDTO } from "../types/aiCoaching.types"
 import { buildAICoachingPrompt } from "./prompts/aiCoaching.prompt";
 import { FoodExtractionResultDTO } from "../types/foodExtraction.types";
 import { buildFoodExtractionPrompt } from "./prompts/foodExtraction.prompt";
+import { z, ZodType } from "zod";
 import { env } from "../config/env";
+import { AppError } from "../errors/AppError";
 import logger from "../utils/logger";
 import { hashContext } from "../utils/hashContext";
 import { EXPECTED_EMBEDDING_DIMENSIONS } from "../models/KnowledgeChunk";
+import {
+  GeminiErrorClassification,
+  classifyGeminiError,
+  normalizeGeminiError,
+} from "../utils/geminiError";
+
+export { GeminiErrorClassification, classifyGeminiError, normalizeGeminiError };
+
+export interface AIRequestOptions {
+  abortSignal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export const DEFAULT_AI_TIMEOUT_MS = 30_000;
+export const DEFAULT_AI_STREAM_TIMEOUT_MS = 45_000;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -48,66 +65,18 @@ function parseAIResponse(text: string): any {
   }
 }
 
-/**
- * Classify a Gemini error to determine quota/rate-limit status.
- * isQuotaExhausted = true means the daily/monthly quota is spent.
- */
-export function classifyGeminiError(error: unknown): {
-  isQuotaExhausted: boolean;
-  isRateLimit: boolean;
-  isServerError: boolean;
-  isRetryable: boolean;
-  retryAfterMs: number | null;
-} {
-  const result = {
-    isQuotaExhausted: false,
-    isRateLimit: false,
-    isServerError: false,
-    isRetryable: false,
-    retryAfterMs: null as number | null
-  };
-
-  if (!(error instanceof Error)) {
-    return result;
-  }
-
-  const msg = error.message.toLowerCase();
-  
-  // Also check full serialized string for retry delay and other keys
-  const fullString = String(error).toLowerCase() + " " + JSON.stringify(error, Object.getOwnPropertyNames(error)).toLowerCase();
-  
-  // Extract RetryInfo.retryDelay e.g., "35s", "6s"
-  const retryMatch = fullString.match(/retrydelay.*?(\d+)s/i) || fullString.match(/retrydelay['"\s:]+(\d+)s/i);
-  if (retryMatch && retryMatch[1]) {
-    result.retryAfterMs = parseInt(retryMatch[1], 10) * 1000;
-  }
-
-  if (msg.includes("503") || msg.includes("unavailable") || msg.includes("high demand") || msg.includes("overloaded")) {
-    result.isServerError = true;
-    result.isRetryable = true;
-  } else if (msg.includes("generate_content_free_tier_requests") || msg.includes("resource_exhausted") || msg.includes("explicit quota exhaustion")) {
-    result.isQuotaExhausted = true;
-    result.isRetryable = false;
-  } else if (msg.includes("429") || msg.includes("rate limit") || msg.includes("rpm")) {
-    result.isRateLimit = true;
-    result.isRetryable = true;
-  }
-
-  return result;
-}
-
-function createRetryAbortError(abortSignal: AbortSignal): Error {
+function createRetryAbortError(abortSignal: AbortSignal): AppError {
   const reason = abortSignal.reason;
-  if (reason instanceof Error) {
+  if (reason instanceof AppError) {
     return reason;
   }
-  const error = new Error(
-    typeof reason === "string" && reason.trim()
+  const message =
+    reason instanceof Error
+      ? reason.message || "Operation cancelled via AbortSignal."
+      : typeof reason === "string" && reason.trim()
       ? reason
-      : "Operation cancelled via AbortSignal."
-  );
-  error.name = "AbortError";
-  return error;
+      : "Operation cancelled via AbortSignal.";
+  return new AppError(message, 499, true, "AI_REQUEST_CANCELLED");
 }
 
 function sleepWithAbort(delayMs: number, abortSignal?: AbortSignal): Promise<void> {
@@ -137,13 +106,15 @@ function sleepWithAbort(delayMs: number, abortSignal?: AbortSignal): Promise<voi
 
 /**
  * Executes a Gemini API call with exponential backoff for rate limits and server errors.
- * Honors an optional AbortSignal to stop retries and cancel pending backoff timers.
+ * Honors an optional AbortSignal and request deadline to prevent retries after cancellation
+ * or beyond the caller's remaining timeout budget.
  */
 export async function withGeminiRetry<T>(
   operation: string,
   fn: () => Promise<T>,
   maxAttempts: number = 3,
-  abortSignal?: AbortSignal
+  abortSignal?: AbortSignal,
+  deadlineAt?: number
 ): Promise<T> {
   let attempt = 1;
   while (true) {
@@ -151,11 +122,23 @@ export async function withGeminiRetry<T>(
       throw createRetryAbortError(abortSignal);
     }
 
+    if (deadlineAt !== undefined && Date.now() >= deadlineAt) {
+      throw new AppError(
+        "AI provider request timed out.",
+        504,
+        true,
+        "AI_PROVIDER_TIMEOUT"
+      );
+    }
+
     try {
       return await fn();
     } catch (error: unknown) {
       if (abortSignal?.aborted) {
-        throw error;
+        if (error instanceof AppError && (error.statusCode === 504 || error.statusCode === 499)) {
+          throw error;
+        }
+        throw createRetryAbortError(abortSignal);
       }
 
       const classified = classifyGeminiError(error);
@@ -165,7 +148,23 @@ export async function withGeminiRetry<T>(
       }
 
       const retryDelay = classified.retryAfterMs ?? (5000 * Math.pow(2, attempt - 1));
-      
+
+      if (deadlineAt !== undefined) {
+        const remainingMs = deadlineAt - Date.now();
+        if (remainingMs <= 0 || retryDelay >= remainingMs) {
+          logger.warn("Skipping Gemini retry because retry delay exceeds remaining request deadline", {
+            operation,
+            attempt,
+            retryDelay,
+            remainingMs,
+          });
+          if (error instanceof AppError && error.statusCode === 504) {
+            throw error;
+          }
+          throw error;
+        }
+      }
+
       logger.warn(`Gemini API error - Retrying`, {
         operation,
         attempt,
@@ -177,6 +176,102 @@ export async function withGeminiRetry<T>(
 
       await sleepWithAbort(retryDelay, abortSignal);
       attempt++;
+    }
+  }
+}
+
+async function runWithTimeoutAndAbort<T>(
+  timeoutMs: number,
+  callerSignal: AbortSignal | undefined,
+  executeFn: (signal: AbortSignal) => Promise<T>,
+  deadlineAt?: number
+): Promise<T> {
+  if (callerSignal?.aborted) {
+    throw createRetryAbortError(callerSignal);
+  }
+
+  const effectiveTimeoutMs =
+    deadlineAt !== undefined
+      ? Math.max(1, Math.min(timeoutMs, deadlineAt - Date.now()))
+      : timeoutMs;
+
+  if (deadlineAt !== undefined && deadlineAt <= Date.now()) {
+    throw new AppError(
+      `AI provider operation timed out after ${timeoutMs}ms.`,
+      504,
+      true,
+      "AI_PROVIDER_TIMEOUT"
+    );
+  }
+
+  const attemptController = new AbortController();
+  let timedOut = false;
+  let timer: NodeJS.Timeout | null = null;
+  let onCallerAbort: (() => void) | null = null;
+  let onAttemptAbort: (() => void) | null = null;
+
+  if (callerSignal) {
+    onCallerAbort = () => {
+      attemptController.abort(callerSignal.reason);
+    };
+    if (callerSignal.aborted) {
+      attemptController.abort(callerSignal.reason);
+    } else {
+      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
+
+  const abortPromise = new Promise<never>((_, reject) => {
+    onAttemptAbort = () => {
+      reject(
+        timedOut
+          ? new AppError(
+              `AI provider operation timed out after ${timeoutMs}ms.`,
+              504,
+              true,
+              "AI_PROVIDER_TIMEOUT"
+            )
+          : createRetryAbortError(attemptController.signal)
+      );
+    };
+
+    if (attemptController.signal.aborted) {
+      onAttemptAbort();
+    } else {
+      attemptController.signal.addEventListener("abort", onAttemptAbort, { once: true });
+    }
+  });
+
+  timer = setTimeout(() => {
+    timedOut = true;
+    attemptController.abort(
+      new AppError(
+        `AI provider operation timed out after ${timeoutMs}ms.`,
+        504,
+        true,
+        "AI_PROVIDER_TIMEOUT"
+      )
+    );
+  }, effectiveTimeoutMs);
+  if (typeof timer.unref === "function") {
+    timer.unref();
+  }
+
+  const execPromise = executeFn(attemptController.signal);
+  execPromise.catch(() => {});
+
+  try {
+    return await Promise.race([execPromise, abortPromise]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (onAttemptAbort) {
+      attemptController.signal.removeEventListener("abort", onAttemptAbort);
+    }
+    if (callerSignal && onCallerAbort) {
+      callerSignal.removeEventListener("abort", onCallerAbort);
     }
   }
 }
@@ -209,59 +304,145 @@ export function withSingleFlight<T>(key: string, fn: () => Promise<T>): Promise<
 // AIProvider
 // ---------------------------------------------------------------------------
 
-export const AIProvider = {
-  async generateWorkoutPlan(userId: string, context: WorkoutGeneratorContext): Promise<GeneratedWorkoutDTO> {
-    const key = `${userId}-generateWorkoutPlan-${hashContext(context)}`;
-    return withSingleFlight(key, async () => {
-      try {
-        return await withGeminiRetry("generateWorkoutPlan", async () => {
-        if (!env.geminiApiKey) {
-        throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
-      }
+interface StructuredGeminiTaskConfig<T> {
+  operation: string;
+  systemInstruction: string;
+  userPrompt: string;
+  responseSchema: Record<string, unknown>;
+  zodSchema: ZodType<T>;
+  singleFlightKey?: string;
+  options?: AIRequestOptions;
+}
 
-      const { GoogleGenAI } = await eval('import("@google/genai")');
-      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+async function executeStructuredGeminiTask<T>(
+  task: StructuredGeminiTaskConfig<T>
+): Promise<T> {
+  const timeoutMs = task.options?.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS;
+  const callerSignal = task.options?.abortSignal;
+  const deadlineAt = Date.now() + timeoutMs;
 
-      const { systemInstruction, userPrompt } = buildWorkoutGeneratorPrompt(context);
-      const model = env.aiModel;
+  const runTask = async (): Promise<T> => {
+    try {
+      return await withGeminiRetry(
+        task.operation,
+        async () => {
+          if (!env.geminiApiKey) {
+            throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
+          }
 
-      const response = await ai.models.generateContent({
-        model,
-        contents: userPrompt,
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              name: { type: "STRING" },
-              description: { type: "STRING" },
-              exercises: {
-                type: "ARRAY",
-                items: {
-                  type: "OBJECT",
-                  properties: {
-                    name: { type: "STRING" },
-                    sets: { type: "INTEGER" },
-                    reps: { type: "INTEGER" },
-                  },
-                  required: ["name", "sets", "reps"],
+          return await runWithTimeoutAndAbort(
+            timeoutMs,
+            callerSignal,
+            async (attemptSignal) => {
+              const { GoogleGenAI } = await eval('import("@google/genai")');
+              if (attemptSignal.aborted) {
+                throw createRetryAbortError(attemptSignal);
+              }
+              const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+              const response = await ai.models.generateContent({
+                model: env.aiModel,
+                contents: task.userPrompt,
+                config: {
+                  systemInstruction: task.systemInstruction,
+                  responseMimeType: "application/json",
+                  responseSchema: task.responseSchema,
+                  abortSignal: attemptSignal,
                 },
-              },
+              });
+
+              if (attemptSignal.aborted) {
+                throw createRetryAbortError(attemptSignal);
+              }
+
+              if (!response.text) {
+                throw new Error("AI returned an empty response.");
+              }
+
+              const parsedResponse = parseAIResponse(response.text);
+              const validationResult = task.zodSchema.safeParse(parsedResponse);
+              if (!validationResult.success) {
+                throw new Error("AI output validation failed.");
+              }
+
+              return validationResult.data;
             },
-            required: ["name", "description", "exercises"],
+            deadlineAt
+          );
+        },
+        3,
+        callerSignal,
+        deadlineAt
+      );
+    } catch (error: any) {
+      const classified = classifyGeminiError(error);
+      logger.error("Gemini generateContent failed", {
+        operation: task.operation,
+        isQuotaExhausted: classified.isQuotaExhausted,
+        errorName: error instanceof Error ? error.name : "Unknown",
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    }
+  };
+
+  if (task.singleFlightKey) {
+    return withSingleFlight(task.singleFlightKey, runTask);
+  }
+  return runTask();
+}
+
+const STANDARD_ANALYSIS_RESPONSE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    summary: { type: "STRING" },
+    positives: { type: "ARRAY", items: { type: "STRING" } },
+    attention: { type: "ARRAY", items: { type: "STRING" } },
+    nextAction: { type: "STRING" },
+  },
+  required: ["summary", "positives", "attention", "nextAction"],
+};
+
+const STANDARD_ANALYSIS_ZOD_SCHEMA = z.object({
+  summary: z.string(),
+  positives: z.array(z.string()),
+  attention: z.array(z.string()),
+  nextAction: z.string(),
+});
+
+export const AIProvider = {
+  async generateWorkoutPlan(
+    userId: string,
+    context: WorkoutGeneratorContext,
+    options?: AIRequestOptions
+  ): Promise<GeneratedWorkoutDTO> {
+    const { systemInstruction, userPrompt } = buildWorkoutGeneratorPrompt(context);
+    return executeStructuredGeminiTask<GeneratedWorkoutDTO>({
+      operation: "generateWorkoutPlan",
+      singleFlightKey: `${userId}-generateWorkoutPlan-${hashContext(context)}`,
+      systemInstruction,
+      userPrompt,
+      options,
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          name: { type: "STRING" },
+          description: { type: "STRING" },
+          exercises: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                name: { type: "STRING" },
+                sets: { type: "INTEGER" },
+                reps: { type: "INTEGER" },
+              },
+              required: ["name", "sets", "reps"],
+            },
           },
         },
-      });
-
-      if (!response.text) {
-        throw new Error("AI returned an empty response.");
-      }
-
-      let parsedResponse = parseAIResponse(response.text);
-
-      const { z } = require("zod");
-      const schema = z.object({
+        required: ["name", "description", "exercises"],
+      },
+      zodSchema: z.object({
         name: z.string(),
         description: z.string(),
         exercises: z.array(
@@ -271,567 +452,273 @@ export const AIProvider = {
             reps: z.number().int().min(1),
           })
         ),
-      });
-
-      const validationResult = schema.safeParse(parsedResponse);
-      if (!validationResult.success) {
-        throw new Error("AI output validation failed.");
-      }
-
-      return validationResult.data as GeneratedWorkoutDTO;
-            });
-      } catch (error: any) {
-      const classified = classifyGeminiError(error);
-      logger.error("Gemini generateContent failed", {
-        operation: "generateWorkoutPlan",
-        isQuotaExhausted: classified.isQuotaExhausted,
-        errorName: error instanceof Error ? error.name : "Unknown",
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
-    }
+      }),
     });
   },
 
-  async generateStructuredAnalysis(userId: string, context: ProgressAnalysisContext): Promise<ProgressAnalysisDTO> {
-    const key = `${userId}-generateStructuredAnalysis-${hashContext(context)}`;
-    return withSingleFlight(key, async () => {
-      try {
-        return await withGeminiRetry("generateStructuredAnalysis", async () => {
-        if (!env.geminiApiKey) {
-          throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
-        }
+  async generateStructuredAnalysis(
+    userId: string,
+    context: ProgressAnalysisContext,
+    options?: AIRequestOptions
+  ): Promise<ProgressAnalysisDTO> {
+    const { systemInstruction, userPrompt } = buildProgressAnalysisPrompt(context);
+    return executeStructuredGeminiTask<ProgressAnalysisDTO>({
+      operation: "generateStructuredAnalysis",
+      singleFlightKey: `${userId}-generateStructuredAnalysis-${hashContext(context)}`,
+      systemInstruction,
+      userPrompt,
+      options,
+      responseSchema: STANDARD_ANALYSIS_RESPONSE_SCHEMA,
+      zodSchema: STANDARD_ANALYSIS_ZOD_SCHEMA,
+    });
+  },
 
-      // Dynamic import to support ESM package in CommonJS project
-      const { GoogleGenAI } = await eval('import("@google/genai")');
-      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+  async generateNutritionAnalysis(
+    userId: string,
+    context: NutritionAnalysisContext,
+    options?: AIRequestOptions
+  ): Promise<NutritionAnalysisDTO> {
+    const { systemInstruction, userPrompt } = buildNutritionAnalysisPrompt(context);
+    return executeStructuredGeminiTask<NutritionAnalysisDTO>({
+      operation: "generateNutritionAnalysis",
+      singleFlightKey: `${userId}-generateNutritionAnalysis-${hashContext(context)}`,
+      systemInstruction,
+      userPrompt,
+      options,
+      responseSchema: STANDARD_ANALYSIS_RESPONSE_SCHEMA,
+      zodSchema: STANDARD_ANALYSIS_ZOD_SCHEMA,
+    });
+  },
 
-      const { systemInstruction, userPrompt } = buildProgressAnalysisPrompt(context);
-      const model = env.aiModel;
+  async generateWorkoutAnalysis(
+    userId: string,
+    context: WorkoutAnalysisContext,
+    options?: AIRequestOptions
+  ): Promise<WorkoutAnalysisDTO> {
+    const { systemInstruction, userPrompt } = buildWorkoutAnalysisPrompt(context);
+    return executeStructuredGeminiTask<WorkoutAnalysisDTO>({
+      operation: "generateWorkoutAnalysis",
+      singleFlightKey: `${userId}-generateWorkoutAnalysis-${hashContext(context)}`,
+      systemInstruction,
+      userPrompt,
+      options,
+      responseSchema: STANDARD_ANALYSIS_RESPONSE_SCHEMA,
+      zodSchema: STANDARD_ANALYSIS_ZOD_SCHEMA,
+    });
+  },
 
-      const response = await ai.models.generateContent({
-        model,
-        contents: userPrompt,
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              summary: { type: "STRING" },
-              positives: { type: "ARRAY", items: { type: "STRING" } },
-              attention: { type: "ARRAY", items: { type: "STRING" } },
-              nextAction: { type: "STRING" },
-            },
-            required: ["summary", "positives", "attention", "nextAction"],
-          },
+  async generateReadinessAnalysis(
+    userId: string,
+    context: ReadinessAnalysisContext,
+    options?: AIRequestOptions
+  ): Promise<ReadinessAnalysisDTO> {
+    const { systemInstruction, userPrompt } = buildReadinessAnalysisPrompt(context);
+    return executeStructuredGeminiTask<ReadinessAnalysisDTO>({
+      operation: "generateReadinessAnalysis",
+      singleFlightKey: `${userId}-generateReadinessAnalysis-${hashContext(context)}`,
+      systemInstruction,
+      userPrompt,
+      options,
+      responseSchema: STANDARD_ANALYSIS_RESPONSE_SCHEMA,
+      zodSchema: STANDARD_ANALYSIS_ZOD_SCHEMA,
+    });
+  },
+
+  async generateDailySummary(
+    userId: string,
+    context: DailySummaryContext,
+    options?: AIRequestOptions
+  ): Promise<DailySummaryDTO> {
+    const { systemInstruction, userPrompt } = buildDailySummaryPrompt(context);
+    return executeStructuredGeminiTask<DailySummaryDTO>({
+      operation: "generateDailySummary",
+      singleFlightKey: `${userId}-generateDailySummary-${hashContext(context)}`,
+      systemInstruction,
+      userPrompt,
+      options,
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          summary: { type: "STRING" },
+          topPositive: { type: "STRING" },
+          mainAttention: { type: "STRING" },
+          nextAction: { type: "STRING" },
         },
-      });
-
-      if (!response.text) {
-        throw new Error("AI returned an empty response.");
-      }
-
-      let parsedResponse = parseAIResponse(response.text);
-
-      const { z } = require("zod");
-      const schema = z.object({
-        summary: z.string(),
-        positives: z.array(z.string()),
-        attention: z.array(z.string()),
-        nextAction: z.string(),
-      });
-
-      const validationResult = schema.safeParse(parsedResponse);
-      if (!validationResult.success) {
-        throw new Error("AI output validation failed.");
-      }
-
-      return validationResult.data as ProgressAnalysisDTO;
-            });
-      } catch (error: any) {
-      const classified = classifyGeminiError(error);
-      logger.error("Gemini generateContent failed", {
-        operation: "generateStructuredAnalysis",
-        isQuotaExhausted: classified.isQuotaExhausted,
-        errorName: error instanceof Error ? error.name : "Unknown",
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
-    }
-    });
-  },
-
-  async generateNutritionAnalysis(userId: string, context: NutritionAnalysisContext): Promise<NutritionAnalysisDTO> {
-    const key = `${userId}-generateNutritionAnalysis-${hashContext(context)}`;
-    return withSingleFlight(key, async () => {
-      try {
-        return await withGeminiRetry("generateNutritionAnalysis", async () => {
-        if (!env.geminiApiKey) {
-          throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
-        }
-
-      // Dynamic import to support ESM package in CommonJS project
-      const { GoogleGenAI } = await eval('import("@google/genai")');
-      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
-
-      const { systemInstruction, userPrompt } = buildNutritionAnalysisPrompt(context);
-      const model = env.aiModel;
-
-      const response = await ai.models.generateContent({
-        model,
-        contents: userPrompt,
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              summary: { type: "STRING" },
-              positives: { type: "ARRAY", items: { type: "STRING" } },
-              attention: { type: "ARRAY", items: { type: "STRING" } },
-              nextAction: { type: "STRING" },
-            },
-            required: ["summary", "positives", "attention", "nextAction"],
-          },
-        },
-      });
-
-      if (!response.text) {
-        throw new Error("AI returned an empty response.");
-      }
-
-      let parsedResponse = parseAIResponse(response.text);
-
-      const { z } = require("zod");
-      const schema = z.object({
-        summary: z.string(),
-        positives: z.array(z.string()),
-        attention: z.array(z.string()),
-        nextAction: z.string(),
-      });
-
-      const validationResult = schema.safeParse(parsedResponse);
-      if (!validationResult.success) {
-        throw new Error("AI output validation failed.");
-      }
-
-      return validationResult.data as NutritionAnalysisDTO;
-            });
-      } catch (error: any) {
-      const classified = classifyGeminiError(error);
-      logger.error("Gemini generateContent failed", {
-        operation: "generateNutritionAnalysis",
-        isQuotaExhausted: classified.isQuotaExhausted,
-        errorName: error instanceof Error ? error.name : "Unknown",
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
-    }
-    });
-  },
-
-  async generateWorkoutAnalysis(userId: string, context: WorkoutAnalysisContext): Promise<WorkoutAnalysisDTO> {
-    const key = `${userId}-generateWorkoutAnalysis-${hashContext(context)}`;
-    return withSingleFlight(key, async () => {
-      try {
-        return await withGeminiRetry("generateWorkoutAnalysis", async () => {
-          if (!env.geminiApiKey) {
-          throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
-        }
-
-        const { GoogleGenAI } = await eval('import("@google/genai")');
-        const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
-
-        const { systemInstruction, userPrompt } = buildWorkoutAnalysisPrompt(context);
-        const model = env.aiModel;
-
-        const response = await ai.models.generateContent({
-          model,
-          contents: userPrompt,
-          config: {
-            systemInstruction,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: "OBJECT",
-              properties: {
-                summary: { type: "STRING" },
-                positives: { type: "ARRAY", items: { type: "STRING" } },
-                attention: { type: "ARRAY", items: { type: "STRING" } },
-                nextAction: { type: "STRING" },
-              },
-              required: ["summary", "positives", "attention", "nextAction"],
-            },
-          },
-        });
-
-        if (!response.text) {
-          throw new Error("AI returned an empty response.");
-        }
-
-        let parsedResponse = parseAIResponse(response.text);
-
-        const { z } = require("zod");
-        const schema = z.object({
-          summary: z.string(),
-          positives: z.array(z.string()),
-          attention: z.array(z.string()),
-          nextAction: z.string(),
-        });
-
-        const validationResult = schema.safeParse(parsedResponse);
-        if (!validationResult.success) {
-          throw new Error("AI output validation failed.");
-        }
-
-        return validationResult.data as WorkoutAnalysisDTO;
-      });
-    } catch (error: any) {
-      const classified = classifyGeminiError(error);
-      logger.error("Gemini generateContent failed", {
-        operation: "generateWorkoutAnalysis",
-        isQuotaExhausted: classified.isQuotaExhausted,
-        errorName: error instanceof Error ? error.name : "Unknown",
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
-    }
-    });
-  },
-
-  async generateReadinessAnalysis(userId: string, context: ReadinessAnalysisContext): Promise<ReadinessAnalysisDTO> {
-    const key = `${userId}-generateReadinessAnalysis-${hashContext(context)}`;
-    return withSingleFlight(key, async () => {
-      try {
-        return await withGeminiRetry("generateReadinessAnalysis", async () => {
-        if (!env.geminiApiKey) {
-          throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
-        }
-
-      const { GoogleGenAI } = await eval('import("@google/genai")');
-      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
-
-      const { systemInstruction, userPrompt } = buildReadinessAnalysisPrompt(context);
-      const model = env.aiModel;
-
-      const response = await ai.models.generateContent({
-        model,
-        contents: userPrompt,
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              summary: { type: "STRING" },
-              positives: { type: "ARRAY", items: { type: "STRING" } },
-              attention: { type: "ARRAY", items: { type: "STRING" } },
-              nextAction: { type: "STRING" },
-            },
-            required: ["summary", "positives", "attention", "nextAction"],
-          },
-        },
-      });
-
-      if (!response.text) {
-        throw new Error("AI returned an empty response.");
-      }
-
-      let parsedResponse = parseAIResponse(response.text);
-
-      const { z } = require("zod");
-      const schema = z.object({
-        summary: z.string(),
-        positives: z.array(z.string()),
-        attention: z.array(z.string()),
-        nextAction: z.string(),
-      });
-
-      const validationResult = schema.safeParse(parsedResponse);
-      if (!validationResult.success) {
-        throw new Error("AI output validation failed.");
-      }
-
-      return validationResult.data as ReadinessAnalysisDTO;
-            });
-      } catch (error: any) {
-      const classified = classifyGeminiError(error);
-      logger.error("Gemini generateContent failed", {
-        operation: "generateReadinessAnalysis",
-        isQuotaExhausted: classified.isQuotaExhausted,
-        errorName: error instanceof Error ? error.name : "Unknown",
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
-    }
-    });
-  },
-
-  async generateDailySummary(userId: string, context: DailySummaryContext): Promise<DailySummaryDTO> {
-    const key = `${userId}-generateDailySummary-${hashContext(context)}`;
-    return withSingleFlight(key, async () => {
-      try {
-        return await withGeminiRetry("generateDailySummary", async () => {
-        if (!env.geminiApiKey) {
-          throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
-        }
-
-      const { GoogleGenAI } = await eval('import("@google/genai")');
-      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
-
-      const { systemInstruction, userPrompt } = buildDailySummaryPrompt(context);
-      const model = env.aiModel;
-
-      const response = await ai.models.generateContent({
-        model,
-        contents: userPrompt,
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              summary: { type: "STRING" },
-              topPositive: { type: "STRING" },
-              mainAttention: { type: "STRING" },
-              nextAction: { type: "STRING" },
-            },
-            required: ["summary", "topPositive", "mainAttention", "nextAction"],
-          },
-        },
-      });
-
-      if (!response.text) {
-        throw new Error("AI returned an empty response.");
-      }
-
-      let parsedResponse = parseAIResponse(response.text);
-
-      const { z } = require("zod");
-      const schema = z.object({
+        required: ["summary", "topPositive", "mainAttention", "nextAction"],
+      },
+      zodSchema: z.object({
         summary: z.string(),
         topPositive: z.string(),
         mainAttention: z.string(),
         nextAction: z.string(),
-      });
-
-      const validationResult = schema.safeParse(parsedResponse);
-      if (!validationResult.success) {
-        throw new Error("AI output validation failed.");
-      }
-
-      return validationResult.data as DailySummaryDTO;
-            });
-      } catch (error: any) {
-      const classified = classifyGeminiError(error);
-      logger.error("Gemini generateContent failed", {
-        operation: "generateDailySummary",
-        isQuotaExhausted: classified.isQuotaExhausted,
-        errorName: error instanceof Error ? error.name : "Unknown",
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
-    }
+      }),
     });
   },
 
-  async generateCoaching(userId: string, context: CoachingContext): Promise<CoachingResponseDTO> {
-    const key = `${userId}-generateCoaching-${hashContext(context)}`;
-    return withSingleFlight(key, async () => {
-      try {
-        return await withGeminiRetry("generateCoaching", async () => {
-          if (!env.geminiApiKey) {
-            throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
-          }
-          const { GoogleGenAI } = await eval('import("@google/genai")');
-          const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
-
-          const { systemInstruction, userPrompt } = buildAICoachingPrompt(context);
-          const model = env.aiModel;
-
-          const response = await ai.models.generateContent({
-            model,
-            contents: userPrompt,
-            config: {
-              systemInstruction,
-              responseMimeType: "application/json",
-              responseSchema: {
-                type: "OBJECT",
-                properties: {
-                  summary: { type: "STRING" },
-                  primaryAction: { type: "STRING" },
-                  trainingGuidance: {
-                    type: "OBJECT",
-                    properties: {
-                      status: { type: "STRING", enum: ["ready", "light", "rest"] },
-                      recommendation: { type: "STRING" },
-                    },
-                    required: ["status", "recommendation"]
-                  },
-                  nutritionGuidance: {
-                    type: "OBJECT",
-                    properties: {
-                      status: { type: "STRING", enum: ["on_track", "needs_attention"] },
-                      recommendation: { type: "STRING" },
-                    },
-                    required: ["status", "recommendation"]
-                  },
-                  progressInsight: {
-                    type: "OBJECT",
-                    properties: {
-                      observation: { type: "STRING" }
-                    },
-                    required: ["observation"]
-                  }
-                },
-                required: ["summary", "primaryAction", "trainingGuidance", "nutritionGuidance", "progressInsight"],
-              },
-            },
-          });
-
-          if (!response.text) {
-            throw new Error("AI returned an empty response.");
-          }
-
-          let parsedResponse = parseAIResponse(response.text);
-
-          const { z } = require("zod");
-          const schema = z.object({
-            summary: z.string(),
-            primaryAction: z.string(),
-            trainingGuidance: z.object({
-              status: z.enum(["ready", "light", "rest"]),
-              recommendation: z.string(),
-            }),
-            nutritionGuidance: z.object({
-              status: z.enum(["on_track", "needs_attention"]),
-              recommendation: z.string(),
-            }),
-            progressInsight: z.object({
-              observation: z.string(),
-            }),
-          });
-
-          const validationResult = schema.safeParse(parsedResponse);
-          if (!validationResult.success) {
-            throw new Error("AI output validation failed.");
-          }
-
-          return validationResult.data as CoachingResponseDTO;
-        });
-      } catch (error: any) {
-        const classified = classifyGeminiError(error);
-        logger.error("Gemini generateContent failed", {
-          operation: "generateCoaching",
-          isQuotaExhausted: classified.isQuotaExhausted,
-          errorName: error instanceof Error ? error.name : "Unknown",
-          errorMessage: error instanceof Error ? error.message : String(error),
-        });
-        throw error;
-      }
-    });
-  },
-
-  async extractFoodFromText(text: string): Promise<import("../types/foodExtraction.types").FoodExtractionResultDTO> {
-    // This is user-triggered and unique; DO NOT use AIAnalysisCache or withSingleFlight.
-    return await withGeminiRetry("extractFoodFromText", async () => {
-      if (!env.geminiApiKey) {
-        throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
-      }
-      const { GoogleGenAI } = await eval('import("@google/genai")');
-      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
-
-      const { systemInstruction, userPrompt } = buildFoodExtractionPrompt(text);
-      const model = env.aiModel;
-
-      const response = await ai.models.generateContent({
-        model,
-        contents: userPrompt,
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          responseSchema: {
+  async generateCoaching(
+    userId: string,
+    context: CoachingContext,
+    options?: AIRequestOptions
+  ): Promise<CoachingResponseDTO> {
+    const { systemInstruction, userPrompt } = buildAICoachingPrompt(context);
+    return executeStructuredGeminiTask<CoachingResponseDTO>({
+      operation: "generateCoaching",
+      singleFlightKey: `${userId}-generateCoaching-${hashContext(context)}`,
+      systemInstruction,
+      userPrompt,
+      options,
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          summary: { type: "STRING" },
+          primaryAction: { type: "STRING" },
+          trainingGuidance: {
             type: "OBJECT",
             properties: {
-              items: {
-                type: "ARRAY",
-                items: {
-                  type: "OBJECT",
-                  properties: {
-                    foodText: { type: "STRING" },
-                    quantity: { type: "NUMBER" },
-                    unit: { type: "STRING" }
-                  },
-                  required: ["foodText", "quantity", "unit"]
-                }
-              }
+              status: { type: "STRING", enum: ["ready", "light", "rest"] },
+              recommendation: { type: "STRING" },
             },
-            required: ["items"]
-          }
+            required: ["status", "recommendation"],
+          },
+          nutritionGuidance: {
+            type: "OBJECT",
+            properties: {
+              status: { type: "STRING", enum: ["on_track", "needs_attention"] },
+              recommendation: { type: "STRING" },
+            },
+            required: ["status", "recommendation"],
+          },
+          progressInsight: {
+            type: "OBJECT",
+            properties: {
+              observation: { type: "STRING" },
+            },
+            required: ["observation"],
+          },
         },
-      });
+        required: ["summary", "primaryAction", "trainingGuidance", "nutritionGuidance", "progressInsight"],
+      },
+      zodSchema: z.object({
+        summary: z.string(),
+        primaryAction: z.string(),
+        trainingGuidance: z.object({
+          status: z.enum(["ready", "light", "rest"]),
+          recommendation: z.string(),
+        }),
+        nutritionGuidance: z.object({
+          status: z.enum(["on_track", "needs_attention"]),
+          recommendation: z.string(),
+        }),
+        progressInsight: z.object({
+          observation: z.string(),
+        }),
+      }),
+    });
+  },
 
-      if (!response.text) {
-        throw new Error("AI returned an empty response.");
-      }
-
-      let parsedResponse = parseAIResponse(response.text);
-
-      const { z } = require("zod");
-      const schema = z.object({
-        items: z.array(z.object({
-          foodText: z.string(),
-          quantity: z.number(),
-          unit: z.string(),
-        }))
-      });
-
-      const validationResult = schema.safeParse(parsedResponse);
-      if (!validationResult.success) {
-        throw new Error("AI output validation failed.");
-      }
-
-      return validationResult.data as import("../types/foodExtraction.types").FoodExtractionResultDTO;
+  async extractFoodFromText(
+    text: string,
+    options?: AIRequestOptions
+  ): Promise<FoodExtractionResultDTO> {
+    // This is user-triggered and unique; DO NOT use AIAnalysisCache or withSingleFlight.
+    const { systemInstruction, userPrompt } = buildFoodExtractionPrompt(text);
+    return executeStructuredGeminiTask<FoodExtractionResultDTO>({
+      operation: "extractFoodFromText",
+      systemInstruction,
+      userPrompt,
+      options,
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          items: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                foodText: { type: "STRING" },
+                quantity: { type: "NUMBER" },
+                unit: { type: "STRING" },
+              },
+              required: ["foodText", "quantity", "unit"],
+            },
+          },
+        },
+        required: ["items"],
+      },
+      zodSchema: z.object({
+        items: z.array(
+          z.object({
+            foodText: z.string(),
+            quantity: z.number(),
+            unit: z.string(),
+          })
+        ),
+      }),
     });
   },
 
   async generateConversationalCoaching(
     userId: string,
     history: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }>,
-    systemInstruction: string
+    systemInstruction: string,
+    options?: AIRequestOptions
   ): Promise<{ text: string; tokenCount?: number; finishReason?: string }> {
-    return await withGeminiRetry("generateConversationalCoaching", async () => {
-      if (!env.geminiApiKey) {
-        throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
-      }
+    const timeoutMs = options?.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS;
+    const callerSignal = options?.abortSignal;
+    const deadlineAt = Date.now() + timeoutMs;
 
-      const { GoogleGenAI } = await eval('import("@google/genai")');
-      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+    return await withGeminiRetry(
+      "generateConversationalCoaching",
+      async () => {
+        if (!env.geminiApiKey) {
+          throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
+        }
 
-      const model = env.aiModel;
+        return await runWithTimeoutAndAbort(
+          timeoutMs,
+          callerSignal,
+          async (attemptSignal) => {
+            const { GoogleGenAI } = await eval('import("@google/genai")');
+            if (attemptSignal.aborted) {
+              throw createRetryAbortError(attemptSignal);
+            }
+            const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+            const model = env.aiModel;
 
-      const response = await ai.models.generateContent({
-        model,
-        contents: history,
-        config: {
-          systemInstruction,
-          temperature: 0.7,
-        },
-      });
+            const response = await ai.models.generateContent({
+              model,
+              contents: history,
+              config: {
+                systemInstruction,
+                temperature: 0.7,
+                abortSignal: attemptSignal,
+              },
+            });
 
-      if (!response.text || response.text.trim() === "") {
-        throw new Error("AI returned an empty response.");
-      }
+            if (attemptSignal.aborted) {
+              throw createRetryAbortError(attemptSignal);
+            }
 
-      const finishReason = response.candidates?.[0]?.finishReason;
-      const tokenCount = response.usageMetadata?.totalTokenCount;
+            if (!response.text || response.text.trim() === "") {
+              throw new Error("AI returned an empty response.");
+            }
 
-      return {
-        text: response.text.trim(),
-        tokenCount,
-        finishReason,
-      };
-    });
+            const finishReason = response.candidates?.[0]?.finishReason;
+            const tokenCount = response.usageMetadata?.totalTokenCount;
+
+            return {
+              text: response.text.trim(),
+              tokenCount,
+              finishReason,
+            };
+          },
+          deadlineAt
+        );
+      },
+      3,
+      callerSignal,
+      deadlineAt
+    );
   },
 
   async streamConversationalCoaching(
@@ -839,123 +726,156 @@ export const AIProvider = {
     history: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }>,
     systemInstruction: string,
     onChunk: (chunk: string) => Promise<void> | void,
-    abortSignal?: AbortSignal
+    abortSignal?: AbortSignal,
+    timeoutMs: number = DEFAULT_AI_STREAM_TIMEOUT_MS
   ): Promise<{ text: string; finishReason?: string }> {
     if (!env.geminiApiKey) {
       throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
     }
 
-    const { GoogleGenAI } = await eval('import("@google/genai")');
-    const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+    // Streaming sends partial chunks directly to the SSE socket, so never retry mid-stream.
+    return await runWithTimeoutAndAbort(timeoutMs, abortSignal, async (attemptSignal) => {
+      const { GoogleGenAI } = await eval('import("@google/genai")');
+      if (attemptSignal.aborted) {
+        throw createRetryAbortError(attemptSignal);
+      }
+      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+      const model = env.aiModel;
 
-    const model = env.aiModel;
+      const stream = await ai.models.generateContentStream({
+        model,
+        contents: history,
+        config: {
+          systemInstruction,
+          temperature: 0.7,
+          abortSignal: attemptSignal,
+        },
+      });
 
-    const stream = await ai.models.generateContentStream({
-      model,
-      contents: history,
-      config: {
-        systemInstruction,
-        temperature: 0.7,
-      },
+      let fullText = "";
+      let finishReason: string | undefined;
+
+      for await (const chunk of stream) {
+        if (attemptSignal.aborted) {
+          throw createRetryAbortError(attemptSignal);
+        }
+        const chunkText = chunk.text || "";
+        if (chunkText) {
+          fullText += chunkText;
+          await onChunk(chunkText);
+        }
+        if (chunk.candidates?.[0]?.finishReason) {
+          finishReason = chunk.candidates[0].finishReason;
+        }
+      }
+
+      if (!fullText || fullText.trim() === "") {
+        throw new Error("AI returned an empty response.");
+      }
+
+      return {
+        text: fullText.trim(),
+        finishReason,
+      };
     });
-
-    let fullText = "";
-    let finishReason: string | undefined;
-
-    for await (const chunk of stream) {
-      if (abortSignal?.aborted) {
-        throw new Error("Generation aborted by client disconnect");
-      }
-      const chunkText = chunk.text || "";
-      if (chunkText) {
-        fullText += chunkText;
-        await onChunk(chunkText);
-      }
-      if (chunk.candidates?.[0]?.finishReason) {
-        finishReason = chunk.candidates[0].finishReason;
-      }
-    }
-
-    if (!fullText || fullText.trim() === "") {
-      throw new Error("AI returned an empty response.");
-    }
-
-    return {
-      text: fullText.trim(),
-      finishReason,
-    };
   },
 
-  async generateEmbedding(text: string, abortSignal?: AbortSignal): Promise<number[]> {
-    const embeddings = await this.generateEmbeddings([text], abortSignal);
+  async generateEmbedding(
+    text: string,
+    abortSignal?: AbortSignal,
+    timeoutMs?: number
+  ): Promise<number[]> {
+    const embeddings = await this.generateEmbeddings([text], abortSignal, timeoutMs);
     if (!embeddings || embeddings.length === 0) {
       throw new Error("Failed to generate embedding");
     }
     return embeddings[0];
   },
 
-  async generateEmbeddings(texts: string[], abortSignal?: AbortSignal): Promise<number[][]> {
+  async generateEmbeddings(
+    texts: string[],
+    abortSignal?: AbortSignal,
+    timeoutMs: number = DEFAULT_AI_TIMEOUT_MS
+  ): Promise<number[][]> {
     if (!texts || texts.length === 0) return [];
     if (abortSignal?.aborted) {
-      throw new Error("Embedding request aborted");
+      throw createRetryAbortError(abortSignal);
     }
 
-    return await withGeminiRetry("generateEmbeddings", async () => {
-      if (abortSignal?.aborted) {
-        throw new Error("Embedding request aborted");
-      }
-      if (!env.geminiApiKey) {
-        throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
-      }
+    const deadlineAt = Date.now() + timeoutMs;
 
-      const { GoogleGenAI } = await eval('import("@google/genai")');
-      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
-
-      const model = env.embeddingModel || "text-embedding-004";
-
-      // Process in batches of up to 16 texts to respect payload boundaries
-      const batchSize = 16;
-      const allEmbeddings: number[][] = [];
-
-      for (let i = 0; i < texts.length; i += batchSize) {
+    return await withGeminiRetry(
+      "generateEmbeddings",
+      async () => {
         if (abortSignal?.aborted) {
-          throw new Error("Embedding request aborted");
+          throw createRetryAbortError(abortSignal);
         }
-        const batch = texts.slice(i, i + batchSize);
-        const response = await ai.models.embedContent({
-          model,
-          contents: batch,
-        });
+        if (!env.geminiApiKey) {
+          throw new Error("AI provider not configured: GEMINI_API_KEY is missing");
+        }
 
-        const batchVectors: number[][] = [];
-        if (response.embeddings && Array.isArray(response.embeddings)) {
-          for (const item of response.embeddings) {
-            if (item.values) {
-              batchVectors.push(item.values);
+        return await runWithTimeoutAndAbort(
+          timeoutMs,
+          abortSignal,
+          async (attemptSignal) => {
+            const { GoogleGenAI } = await eval('import("@google/genai")');
+            if (attemptSignal.aborted) {
+              throw createRetryAbortError(attemptSignal);
             }
-          }
-        } else if (response.embedding && response.embedding.values) {
-          batchVectors.push(response.embedding.values);
-        } else {
-          throw new Error("Invalid embedding response structure from Gemini API");
-        }
+            const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+            const model = env.embeddingModel || "text-embedding-004";
 
-        // Validate expected embedding dimensions (768) and finite numbers
-        for (const vec of batchVectors) {
-          if (
-            !Array.isArray(vec) ||
-            vec.length !== EXPECTED_EMBEDDING_DIMENSIONS ||
-            !vec.every(Number.isFinite)
-          ) {
-            throw new Error(
-              `Embedding dimension mismatch: expected ${EXPECTED_EMBEDDING_DIMENSIONS} finite floats, received ${vec ? vec.length : 'invalid'}`
-            );
-          }
-          allEmbeddings.push(vec);
-        }
-      }
+            const batchSize = 16;
+            const allEmbeddings: number[][] = [];
 
-      return allEmbeddings;
-    });
+            for (let i = 0; i < texts.length; i += batchSize) {
+              if (attemptSignal.aborted) {
+                throw createRetryAbortError(attemptSignal);
+              }
+              const batch = texts.slice(i, i + batchSize);
+              const response = await ai.models.embedContent({
+                model,
+                contents: batch,
+                config: {
+                  abortSignal: attemptSignal,
+                },
+              });
+
+              const batchVectors: number[][] = [];
+              if (response.embeddings && Array.isArray(response.embeddings)) {
+                for (const item of response.embeddings) {
+                  if (item.values) {
+                    batchVectors.push(item.values);
+                  }
+                }
+              } else if (response.embedding && response.embedding.values) {
+                batchVectors.push(response.embedding.values);
+              } else {
+                throw new Error("Invalid embedding response structure from Gemini API");
+              }
+
+              for (const vec of batchVectors) {
+                if (
+                  !Array.isArray(vec) ||
+                  vec.length !== EXPECTED_EMBEDDING_DIMENSIONS ||
+                  !vec.every(Number.isFinite)
+                ) {
+                  throw new Error(
+                    `Embedding dimension mismatch: expected ${EXPECTED_EMBEDDING_DIMENSIONS} finite floats, received ${vec ? vec.length : "invalid"}`
+                  );
+                }
+                allEmbeddings.push(vec);
+              }
+            }
+
+            return allEmbeddings;
+          },
+          deadlineAt
+        );
+      },
+      3,
+      abortSignal,
+      deadlineAt
+    );
   }
 };

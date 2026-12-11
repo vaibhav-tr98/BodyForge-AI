@@ -3,7 +3,8 @@ import conversationRepository from "../repositories/conversation.repository";
 import messageRepository from "../repositories/message.repository";
 import { IConversation } from "../models/Conversation";
 import { IMessage } from "../models/Message";
-import { AIProvider, classifyGeminiError } from "./aiProvider.service";
+import { AIProvider } from "./aiProvider.service";
+import { classifyGeminiError, normalizeGeminiError } from "../utils/geminiError";
 import { fitnessContextService } from "./fitnessContext.service";
 import { buildCoachingCopilotPrompt } from "./prompts/coachingCopilot.prompt";
 import { env } from "../config/env";
@@ -465,17 +466,24 @@ class ConversationService {
           responseText = streamResult.text;
           finishReason = streamResult.finishReason;
         } else {
-          const genResult = await AIProvider.generateConversationalCoaching(
-            userId,
-            history,
-            systemInstruction
-          );
+          const genResult = options?.abortSignal
+            ? await AIProvider.generateConversationalCoaching(
+                userId,
+                history,
+                systemInstruction,
+                { abortSignal: options.abortSignal }
+              )
+            : await AIProvider.generateConversationalCoaching(
+                userId,
+                history,
+                systemInstruction
+              );
           responseText = genResult.text;
           finishReason = genResult.finishReason;
           tokenCount = genResult.tokenCount;
         }
       } catch (genError: unknown) {
-        if (options?.abortSignal?.aborted) {
+        if (options?.abortSignal?.aborted || (genError instanceof AppError && genError.statusCode === 499)) {
           logger.info("Conversational generation aborted by client disconnect", {
             conversationId,
           });
@@ -489,6 +497,12 @@ class ConversationService {
             429
           );
         }
+        if (classified.isRateLimit) {
+          throw new AppError(
+            "AI coaching rate limit exceeded. Please try again shortly.",
+            429
+          );
+        }
         if (classified.isServerError) {
           throw new AppError(
             "AI coaching service temporarily unavailable. Please try again shortly.",
@@ -499,7 +513,10 @@ class ConversationService {
           throw new AppError("AI coaching generated an empty response. Please try again.", 502);
         }
 
-        throw genError;
+        throw normalizeGeminiError(
+          genError,
+          "AI coaching service temporarily unavailable. Please try again shortly."
+        );
       }
 
       // 8. Persist assistant message ONLY after successful generation

@@ -1,5 +1,6 @@
 import { CoachingContext, CoachingResponseDTO } from "../types/aiCoaching.types";
 import { AIProvider } from "./aiProvider.service";
+import { normalizeGeminiError } from "../utils/geminiError";
 import { aiAnalysisCacheRepository } from "../repositories/aiAnalysisCache.repository";
 import { userRepository } from "../repositories/user.repository";
 import { workoutSessionRepository } from "../repositories/workoutSession.repository";
@@ -14,7 +15,11 @@ import logger from "../utils/logger";
 const CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 
 class AICoachingService {
-  public async getCoaching(userId: string, date: string): Promise<CoachingResponseDTO> {
+  public async getCoaching(
+    userId: string,
+    date: string,
+    abortSignal?: AbortSignal
+  ): Promise<CoachingResponseDTO> {
     const user: any = await userRepository.findById(userId);
     if (!user) {
       throw new Error("User not found");
@@ -110,7 +115,9 @@ class AICoachingService {
 
     // 4. Provider Call
     try {
-      const coachingResponse = await AIProvider.generateCoaching(userId, context);
+      const coachingResponse = abortSignal
+        ? await AIProvider.generateCoaching(userId, context, { abortSignal })
+        : await AIProvider.generateCoaching(userId, context);
 
       // Cache only successful responses
       await aiAnalysisCacheRepository.save({
@@ -125,8 +132,8 @@ class AICoachingService {
 
       return coachingResponse;
     } catch (error: any) {
-      logger.error("AICoachingService failed", { error: error.message, userId, date });
-      throw new Error("AI Coach is currently resting.");
+      logger.error("AICoachingService failed", { error: error?.message || String(error), userId, date });
+      throw normalizeGeminiError(error, "AI Coach is currently resting.");
     }
   }
 }

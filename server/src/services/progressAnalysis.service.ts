@@ -1,5 +1,6 @@
 import { ProgressAnalysisContext, ProgressAnalysisDTO } from "../types/progressAnalysis.types";
 import { AIProvider } from "./aiProvider.service";
+import { normalizeGeminiError } from "../utils/geminiError";
 import { progressService } from "./progress.service";
 import { analyticsService } from "./analytics.service";
 import { workoutRecommendationService } from "./workoutRecommendation.service";
@@ -15,7 +16,11 @@ import logger from "../utils/logger";
 const CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 
 export class ProgressAnalysisService {
-  public async getProgressAnalysis(userId: string, date: string): Promise<ProgressAnalysisDTO> {
+  public async getProgressAnalysis(
+    userId: string,
+    date: string,
+    abortSignal?: AbortSignal
+  ): Promise<ProgressAnalysisDTO> {
     const historyDesc = await progressService.getProgressHistory(userId);
 
     if (!historyDesc || historyDesc.length < 2) {
@@ -91,7 +96,9 @@ export class ProgressAnalysisService {
 
     // --- Gemini call ---
     try {
-      const aiResponse = await AIProvider.generateStructuredAnalysis(userId, context);
+      const aiResponse = abortSignal
+        ? await AIProvider.generateStructuredAnalysis(userId, context, { abortSignal })
+        : await AIProvider.generateStructuredAnalysis(userId, context);
 
       // Save to cache only on success
       await aiAnalysisCacheRepository.save({
@@ -107,7 +114,7 @@ export class ProgressAnalysisService {
       return aiResponse;
     } catch (error) {
       logger.error("AI Progress Analysis failed", { userId, date, error });
-      throw new Error("AI analysis is temporarily unavailable.");
+      throw normalizeGeminiError(error, "AI analysis is temporarily unavailable.");
     }
   }
 }

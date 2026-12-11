@@ -33,8 +33,20 @@ const getSafeRequestPath = (req: { baseUrl?: string; path?: string }): string | 
 };
 
 export const errorMiddleware: ErrorRequestHandler = (err, req, res, next) => {
+  if (res.writableEnded || res.destroyed) {
+    return;
+  }
+
   if (res.headersSent) {
     next(err);
+    return;
+  }
+
+  if (err instanceof AppError && err.statusCode === 499) {
+    logger.info("Client disconnected before response completed");
+    if (typeof res.end === "function" && !res.writableEnded && !res.destroyed) {
+      res.end();
+    }
     return;
   }
 

@@ -14,26 +14,27 @@ export const uploadController = {
         throw new AppError("Authentication required.", 401);
       }
 
+      if ((req as any).isAborted) {
+        throw new AppError("Upload aborted by client.", 499);
+      }
+
       const processedImage = req.processedImage;
       if (!processedImage || !processedImage.buffer) {
         throw new AppError("No sanitized image data found.", 400);
       }
 
-      // Read optional subfolder parameter (e.g. 'progress', 'meals', 'general')
+      // Read optional subfolder parameter (e.g. 'progress', 'meals', 'general').
+      // Never accept accessType from client input; the server enforces storage privacy policy.
       const folder = typeof req.body?.folder === "string" ? req.body.folder : "general";
-
-      // Optional explicit accessType ('authenticated' or 'upload')
-      const rawAccessType = req.body?.accessType;
-      const accessType =
-        rawAccessType === "upload" || rawAccessType === "authenticated"
-          ? rawAccessType
-          : undefined;
 
       const uploadResult = await cloudinaryService.uploadImage(processedImage.buffer, {
         userId,
         folder,
-        accessType,
       });
+
+      if ((req as any).isAborted || res.writableEnded || res.destroyed) {
+        return;
+      }
 
       logger.info("Image successfully ingested and stored in Cloudinary", {
         userId,
@@ -48,7 +49,15 @@ export const uploadController = {
         data: uploadResult,
       });
     } catch (error) {
+      if ((req as any).isAborted || res.writableEnded || res.destroyed) {
+        return;
+      }
       next(error);
+    } finally {
+      if (req.file) {
+        (req.file as any).buffer = undefined;
+      }
+      (req as any).processedImage = undefined;
     }
   },
 

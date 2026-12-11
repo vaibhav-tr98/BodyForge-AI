@@ -1,4 +1,5 @@
 import { AIProvider } from "./aiProvider.service";
+import { normalizeGeminiError } from "../utils/geminiError";
 import { analyticsService } from "./analytics.service";
 import { ReadinessAnalysisContext, ReadinessAnalysisDTO } from "../types/readinessAnalysis.types";
 import { aiAnalysisCacheRepository } from "../repositories/aiAnalysisCache.repository";
@@ -9,7 +10,10 @@ import logger from "../utils/logger";
 const CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours — readiness changes faster than other analyses
 
 export class ReadinessAnalysisService {
-  public async getReadinessAnalysis(userId: string): Promise<ReadinessAnalysisDTO> {
+  public async getReadinessAnalysis(
+    userId: string,
+    abortSignal?: AbortSignal
+  ): Promise<ReadinessAnalysisDTO> {
     const trainingReadiness = await analyticsService.getTrainingReadiness(userId);
 
     // Deterministic fallback — no AI call if no training history
@@ -50,7 +54,9 @@ export class ReadinessAnalysisService {
 
     // --- Gemini call ---
     try {
-      const aiResponse = await AIProvider.generateReadinessAnalysis(userId, context);
+      const aiResponse = abortSignal
+        ? await AIProvider.generateReadinessAnalysis(userId, context, { abortSignal })
+        : await AIProvider.generateReadinessAnalysis(userId, context);
 
       await aiAnalysisCacheRepository.save({
         userId,
@@ -65,7 +71,7 @@ export class ReadinessAnalysisService {
       return aiResponse;
     } catch (error) {
       logger.error("AI Readiness Analysis failed:", error);
-      throw new Error("AI analysis is temporarily unavailable.");
+      throw normalizeGeminiError(error, "AI analysis is temporarily unavailable.");
     }
   }
 }

@@ -124,6 +124,31 @@ describe("Upload Routes Integration Tests (M4.2.2.2 Hardened)", () => {
         })
       );
     });
+
+    it("never passes client-supplied accessType to cloudinaryService when folder=progress", async () => {
+      const mockCloudinaryResult = {
+        url: "https://res.cloudinary.com/demo/image/authenticated/s--sig--/sample.jpg",
+        secureUrl: "https://res.cloudinary.com/demo/image/authenticated/s--sig--/sample.jpg",
+        publicId: `bodyforge/users/${userIdA}/progress/private`,
+        width: 150,
+        height: 150,
+        format: "jpeg",
+        bytes: validJpegBuffer.length,
+        accessType: "authenticated",
+      };
+      (cloudinaryService.uploadImage as jest.Mock).mockResolvedValue(mockCloudinaryResult);
+
+      const res = await request(app)
+        .post("/api/upload/image")
+        .set("Authorization", `Bearer ${tokenA}`)
+        .field("folder", "progress")
+        .field("accessType", "upload")
+        .attach("image", validJpegBuffer, "progress.jpg");
+
+      expect(res.status).toBe(200);
+      const callOptions = (cloudinaryService.uploadImage as jest.Mock).mock.calls[0][1];
+      expect(callOptions.accessType).toBeUndefined();
+    });
   });
 
   describe("Standardized Deletion: DELETE /api/upload/image?publicId=...", () => {

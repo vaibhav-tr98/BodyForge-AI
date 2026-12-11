@@ -1,5 +1,6 @@
 import { WorkoutAnalysisContext, WorkoutAnalysisDTO } from "../types/workoutAnalysis.types";
 import { AIProvider } from "./aiProvider.service";
+import { normalizeGeminiError } from "../utils/geminiError";
 import { analyticsService } from "./analytics.service";
 import { workoutRecommendationService } from "./workoutRecommendation.service";
 import { userRepository } from "../repositories/user.repository";
@@ -11,7 +12,11 @@ import logger from "../utils/logger";
 const CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 
 export class WorkoutAnalysisService {
-  public async getWorkoutAnalysis(userId: string, date: string): Promise<WorkoutAnalysisDTO> {
+  public async getWorkoutAnalysis(
+    userId: string,
+    date: string,
+    abortSignal?: AbortSignal
+  ): Promise<WorkoutAnalysisDTO> {
     const user = await userRepository.findById(userId);
     if (!user) {
       throw new Error("User not found");
@@ -87,7 +92,9 @@ export class WorkoutAnalysisService {
 
     // --- Gemini call ---
     try {
-      const aiResponse = await AIProvider.generateWorkoutAnalysis(userId, context);
+      const aiResponse = abortSignal
+        ? await AIProvider.generateWorkoutAnalysis(userId, context, { abortSignal })
+        : await AIProvider.generateWorkoutAnalysis(userId, context);
 
       await aiAnalysisCacheRepository.save({
         userId,
@@ -101,8 +108,8 @@ export class WorkoutAnalysisService {
 
       return aiResponse;
     } catch (error) {
-      logger.error("AI Workout Analysis failed", { userId, date });
-      throw new Error("AI analysis is temporarily unavailable.");
+      logger.error("AI Workout Analysis failed", { userId, date, error });
+      throw normalizeGeminiError(error, "AI analysis is temporarily unavailable.");
     }
   }
 }

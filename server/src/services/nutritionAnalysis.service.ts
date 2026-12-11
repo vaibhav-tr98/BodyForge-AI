@@ -1,5 +1,6 @@
 import { NutritionAnalysisContext, NutritionAnalysisDTO } from "../types/nutritionAnalysis.types";
 import { AIProvider } from "./aiProvider.service";
+import { normalizeGeminiError } from "../utils/geminiError";
 import { nutritionService } from "./nutrition.service";
 import { nutritionTargetService } from "./nutritionTarget.service";
 import { workoutRecommendationService } from "./workoutRecommendation.service";
@@ -12,7 +13,11 @@ import logger from "../utils/logger";
 const CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 
 export class NutritionAnalysisService {
-  public async getNutritionAnalysis(userId: string, date: string): Promise<NutritionAnalysisDTO> {
+  public async getNutritionAnalysis(
+    userId: string,
+    date: string,
+    abortSignal?: AbortSignal
+  ): Promise<NutritionAnalysisDTO> {
     const user = await userRepository.findById(userId);
     if (!user) {
       throw new Error("User not found");
@@ -89,7 +94,9 @@ export class NutritionAnalysisService {
 
     // --- Gemini call ---
     try {
-      const aiResponse = await AIProvider.generateNutritionAnalysis(userId, context);
+      const aiResponse = abortSignal
+        ? await AIProvider.generateNutritionAnalysis(userId, context, { abortSignal })
+        : await AIProvider.generateNutritionAnalysis(userId, context);
 
       // Save to cache only on success
       await aiAnalysisCacheRepository.save({
@@ -104,8 +111,8 @@ export class NutritionAnalysisService {
 
       return aiResponse;
     } catch (error) {
-      logger.error("AI Nutrition Analysis failed", { userId, date });
-      throw new Error("AI analysis is temporarily unavailable.");
+      logger.error("AI Nutrition Analysis failed", { userId, date, error });
+      throw normalizeGeminiError(error, "AI analysis is temporarily unavailable.");
     }
   }
 }

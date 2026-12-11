@@ -28,6 +28,7 @@ export interface AppEnv {
   rateLimitApiMax: number;
   rateLimitAuthMax: number;
   rateLimitAnalyticsMax: number;
+  rateLimitConversationMax: number;
   vercelPreviewOriginPattern: string;
   cloudinaryCloudName: string;
   cloudinaryApiKey: string;
@@ -36,17 +37,69 @@ export interface AppEnv {
   maxConcurrentUploads: number;
 }
 
-const getRequiredEnv = (key: RequiredEnvKey): string => {
+const MIN_PRODUCTION_JWT_SECRET_LENGTH = 32;
+
+const PLACEHOLDER_CREDENTIAL_PATTERNS: readonly RegExp[] = [
+  /^your[_-]/i,
+  /^replace[_-]?me/i,
+  /^placeholder/i,
+  /^changeme/i,
+  /^fallback[_-]?secret$/i,
+  /^test-dummy-/i,
+  /^test-(jwt|gemini|mongo|api)/i,
+  /^dummy[_-]/i,
+  /^example[_-]?secret$/i,
+  /<[^>]+>/,
+];
+
+const isPlaceholderCredential = (value: string): boolean => {
+  const trimmed = value.trim();
+  return PLACEHOLDER_CREDENTIAL_PATTERNS.some((pattern) => pattern.test(trimmed));
+};
+
+const validateCredential = (
+  key: RequiredEnvKey,
+  value: string,
+  nodeEnv: NodeEnv
+): void => {
+  const strictEnv = nodeEnv === "production" || nodeEnv === "staging";
+
+  if (key === "MONGO_URI" && nodeEnv !== "test") {
+    if (!/^mongodb(\+srv)?:\/\//i.test(value)) {
+      throw new Error("Configuration error for MONGO_URI: must be a valid MongoDB URI");
+    }
+  }
+
+  if (!strictEnv) {
+    return;
+  }
+
+  if (isPlaceholderCredential(value)) {
+    throw new Error(
+      `Configuration error for ${key}: placeholder or insecure credential value is not permitted in ${nodeEnv}`
+    );
+  }
+
+  if (key === "JWT_SECRET" && value.length < MIN_PRODUCTION_JWT_SECRET_LENGTH) {
+    throw new Error(
+      `Configuration error for JWT_SECRET: must be at least ${MIN_PRODUCTION_JWT_SECRET_LENGTH} characters in ${nodeEnv}`
+    );
+  }
+};
+
+const getRequiredEnv = (key: RequiredEnvKey, nodeEnv: NodeEnv): string => {
   const value = process.env[key];
 
   if (!value || !value.trim()) {
-    if (process.env.NODE_ENV === "test") {
+    if (nodeEnv === "test") {
       return `test-dummy-${key}`;
     }
     throw new Error(`Missing required environment variable: ${key}`);
   }
 
-  return value.trim();
+  const trimmed = value.trim();
+  validateCredential(key, trimmed, nodeEnv);
+  return trimmed;
 };
 
 const getOptionalEnv = (key: string, defaultValue: string): string => {
@@ -143,24 +196,27 @@ export const parseAiVisionModel = (value: string | undefined): AllowedAiVisionMo
   );
 };
 
+const resolvedNodeEnv = parseNodeEnv(process.env.NODE_ENV);
+
 export const env: AppEnv = {
   port: parsePort(process.env.PORT),
-  mongoUri: getRequiredEnv("MONGO_URI"),
-  jwtSecret: getRequiredEnv("JWT_SECRET"),
-  clientUrl: getRequiredEnv("CLIENT_URL"),
+  mongoUri: getRequiredEnv("MONGO_URI", resolvedNodeEnv),
+  jwtSecret: getRequiredEnv("JWT_SECRET", resolvedNodeEnv),
+  clientUrl: getRequiredEnv("CLIENT_URL", resolvedNodeEnv),
   logLevel: parseLogLevel(process.env.LOG_LEVEL),
-  geminiApiKey: getRequiredEnv("GEMINI_API_KEY"),
+  geminiApiKey: getRequiredEnv("GEMINI_API_KEY", resolvedNodeEnv),
   aiModel: getOptionalEnv("AI_MODEL", "gemini-3.6-flash"),
   aiVisionModel: parseAiVisionModel(process.env.AI_VISION_MODEL),
   embeddingModel: getOptionalEnv("EMBEDDING_MODEL", "text-embedding-004"),
-  nodeEnv: parseNodeEnv(process.env.NODE_ENV),
-  rateLimitApiMax: parseInteger(process.env.RATE_LIMIT_API_MAX, 100),
-  rateLimitAuthMax: parseInteger(process.env.RATE_LIMIT_AUTH_MAX, 20),
-  rateLimitAnalyticsMax: parseInteger(process.env.RATE_LIMIT_ANALYTICS_MAX, 30),
+  nodeEnv: resolvedNodeEnv,
+  rateLimitApiMax: parseBoundedInteger(process.env.RATE_LIMIT_API_MAX, 3000, 1, 100_000),
+  rateLimitAuthMax: parseBoundedInteger(process.env.RATE_LIMIT_AUTH_MAX, 20, 1, 1_000),
+  rateLimitAnalyticsMax: parseBoundedInteger(process.env.RATE_LIMIT_ANALYTICS_MAX, 30, 1, 1_000),
+  rateLimitConversationMax: parseBoundedInteger(process.env.RATE_LIMIT_CONVERSATION_MAX, 20, 1, 1_000),
   vercelPreviewOriginPattern: getOptionalEnv("VERCEL_PREVIEW_ORIGIN_PATTERN", "^https:\\/\\/body-forge-[a-zA-Z0-9-]+-vaibhav-tripathi-s-projects\\.vercel\\.app$"),
-  cloudinaryCloudName: getOptionalEnv("CLOUDINARY_CLOUD_NAME", process.env.NODE_ENV === "test" ? "test-cloud" : ""),
-  cloudinaryApiKey: getOptionalEnv("CLOUDINARY_API_KEY", process.env.NODE_ENV === "test" ? "test-api-key" : ""),
-  cloudinaryApiSecret: getOptionalEnv("CLOUDINARY_API_SECRET", process.env.NODE_ENV === "test" ? "test-api-secret" : ""),
+  cloudinaryCloudName: getOptionalEnv("CLOUDINARY_CLOUD_NAME", resolvedNodeEnv === "test" ? "test-cloud" : ""),
+  cloudinaryApiKey: getOptionalEnv("CLOUDINARY_API_KEY", resolvedNodeEnv === "test" ? "test-api-key" : ""),
+  cloudinaryApiSecret: getOptionalEnv("CLOUDINARY_API_SECRET", resolvedNodeEnv === "test" ? "test-api-secret" : ""),
   maxInputPixels: parseBoundedInteger(process.env.MAX_INPUT_PIXELS, 25_000_000, 1_000_000, 100_000_000),
   maxConcurrentUploads: parseBoundedInteger(process.env.MAX_CONCURRENT_UPLOADS, 2, 1, 10),
 };

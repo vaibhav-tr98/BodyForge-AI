@@ -15,6 +15,22 @@ export const ALLOWED_UPLOAD_FOLDERS = [
 
 export type AllowedUploadFolder = typeof ALLOWED_UPLOAD_FOLDERS[number];
 
+const PRIVATE_UPLOAD_FOLDERS = new Set<AllowedUploadFolder>([
+  "progress",
+  "general",
+  "coach",
+]);
+
+export function resolveUploadAccessType(
+  folder: AllowedUploadFolder,
+  requestedInternalAccessType?: "authenticated" | "upload"
+): "authenticated" | "upload" {
+  if (PRIVATE_UPLOAD_FOLDERS.has(folder)) {
+    return "authenticated";
+  }
+  return requestedInternalAccessType ?? "authenticated";
+}
+
 export interface CloudinaryUploadResult {
   url: string;
   secureUrl: string;
@@ -157,7 +173,26 @@ export class CloudinaryService {
         api_secret: env.cloudinaryApiSecret,
         secure: true,
       });
+    } else if (this.hasPartialConfiguration() && env.nodeEnv !== "test") {
+      logger.warn(
+        "Cloudinary configuration is incomplete; image upload and deletion will return 503 until all required Cloudinary environment variables are set",
+        {
+          hasCloudName: Boolean(env.cloudinaryCloudName),
+          hasApiKey: Boolean(env.cloudinaryApiKey),
+          hasApiSecret: Boolean(env.cloudinaryApiSecret),
+        }
+      );
     }
+  }
+
+  public hasPartialConfiguration(): boolean {
+    const flags = [
+      Boolean(env.cloudinaryCloudName),
+      Boolean(env.cloudinaryApiKey),
+      Boolean(env.cloudinaryApiSecret),
+    ];
+    const configuredCount = flags.filter(Boolean).length;
+    return configuredCount > 0 && configuredCount < flags.length;
   }
 
   public isConfigured(): boolean {
@@ -171,7 +206,7 @@ export class CloudinaryService {
   /**
    * Upload an in-memory image buffer to Cloudinary under a user-isolated namespace.
    * Path format: bodyforge/users/:userId/:folder
-   * Defaults to authenticated/private access for sensitive user photos (e.g. progress photos).
+   * Enforces server-controlled access policy per folder ('authenticated' for private folders).
    */
   public async uploadImage(
     buffer: Buffer,
@@ -192,9 +227,10 @@ export class CloudinaryService {
     }
 
     const targetFolder = `bodyforge/users/${options.userId}/${requestedFolder}`;
-    // Sensitive user progress photos default to 'authenticated' access
-    const accessType: "authenticated" | "upload" =
-      options.accessType ?? (requestedFolder === "progress" ? "authenticated" : "authenticated");
+    const accessType = resolveUploadAccessType(
+      requestedFolder as AllowedUploadFolder,
+      options.accessType
+    );
 
     return new Promise<CloudinaryUploadResult>((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
@@ -309,6 +345,11 @@ export class CloudinaryService {
     publicId: string,
     authenticatedUserId: string
   ): string {
+    if (!this.isConfigured()) {
+      logger.error("Attempted Cloudinary delivery URL generation without complete configuration");
+      throw new AppError("Image storage service is not configured.", 503);
+    }
+
     const validation = validateTenantPublicId(publicId, authenticatedUserId);
     if (!validation.isValid || !validation.normalizedId) {
       throw new AppError(

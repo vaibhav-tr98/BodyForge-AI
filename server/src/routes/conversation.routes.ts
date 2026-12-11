@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { conversationController } from "../controllers/conversation.controller";
 import { authenticate } from "../middleware/auth.middleware";
-import { apiMethodLimiter } from "../middleware/rateLimit.middleware";
+import { apiMethodLimiter, conversationGenerateLimiter } from "../middleware/rateLimit.middleware";
 import {
   validateBody,
   validateParams,
@@ -38,6 +38,7 @@ router.post(
 );
 router.post(
   "/:id/generate",
+  conversationGenerateLimiter,
   validateRequest({ params: conversationIdParamSchema, body: generateResponseSchema }),
   conversationController.generateResponse
 );

@@ -347,7 +347,7 @@ describe("Test 8: Quota exhaustion does not cause retry", () => {
 
     await expect(
       nutritionAnalysisService.getNutritionAnalysis(userId, date)
-    ).rejects.toThrow("AI analysis is temporarily unavailable.");
+    ).rejects.toMatchObject({ statusCode: 429 });
 
     // Called exactly once — no retry on quota exhaustion
     expect(AIProvider.generateNutritionAnalysis).toHaveBeenCalledTimes(1);

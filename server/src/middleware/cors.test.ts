@@ -106,4 +106,40 @@ describe("CORS Middleware", () => {
     expect(res.status).toBe(400);
     expect(res.headers["access-control-allow-origin"]).toBeUndefined();
   });
+
+  it("rejects arbitrary localhost origins in staging and production environments", async () => {
+    const originalEnv = { ...process.env };
+    try {
+      for (const envName of ["staging", "production"] as const) {
+        jest.resetModules();
+        process.env = {
+          ...originalEnv,
+          NODE_ENV: envName,
+          MONGO_URI: "mongodb://localhost:27017/test-db",
+          JWT_SECRET: "prod_test_strong_jwt_secret_minimum_32_characters_!",
+          CLIENT_URL: "https://body-forge-ai-eight.vercel.app",
+          GEMINI_API_KEY: "valid_dummy_gemini_key_fixture_value_1234567890",
+        };
+
+        let isolatedApp: express.Application | undefined;
+        jest.isolateModules(() => {
+          isolatedApp = require("../app").default;
+        });
+
+        const localhostRes = await request(isolatedApp!)
+          .options("/health")
+          .set("Origin", "http://localhost:5173");
+        expect(localhostRes.headers["access-control-allow-origin"]).toBeUndefined();
+
+        const prodRes = await request(isolatedApp!)
+          .options("/health")
+          .set("Origin", "https://body-forge-ai-eight.vercel.app");
+        expect(prodRes.headers["access-control-allow-origin"]).toBe(
+          "https://body-forge-ai-eight.vercel.app"
+        );
+      }
+    } finally {
+      process.env = originalEnv;
+    }
+  });
 });

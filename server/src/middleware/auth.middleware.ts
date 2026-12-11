@@ -17,7 +17,9 @@ export const authenticate = (req: Request, res: Response, next: NextFunction): v
   }
 
   try {
-    const decodedToken = jwt.verify(bearerMatch[1], env.jwtSecret);
+    const decodedToken = jwt.verify(bearerMatch[1], env.jwtSecret, {
+      algorithms: ["HS256"],
+    });
 
     if (
       typeof decodedToken === "string" ||

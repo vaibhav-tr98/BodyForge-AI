@@ -158,6 +158,48 @@ describe("Cloudinary Service & Multi-Tenant Isolation (M4.2.2.2 Hardened)", () =
       );
     });
 
+    it("enforces authenticated access for progress folder even if accessType='upload' is passed internally", async () => {
+      const mockResult = {
+        public_id: `bodyforge/users/${userIdA}/progress/img_priv`,
+        url: "http://res.cloudinary.com/test-cloud/image/upload/sample.jpg",
+        secure_url: "https://res.cloudinary.com/test-cloud/image/upload/sample.jpg",
+        width: 800,
+        height: 600,
+        format: "jpeg",
+        bytes: 123456,
+      };
+
+      (cloudinary.uploader.upload_stream as jest.Mock).mockImplementation(
+        (_options, callback) => {
+          const stream = new Writable({
+            write(_chunk, _encoding, next) {
+              next();
+            },
+            final(next) {
+              callback(null, mockResult);
+              next();
+            },
+          });
+          return stream;
+        }
+      );
+
+      const buffer = Buffer.from("fake-image-bytes");
+      const result = await cloudinaryService.uploadImage(buffer, {
+        userId: userIdA,
+        folder: "progress",
+        accessType: "upload",
+      });
+
+      expect(result.accessType).toBe("authenticated");
+      expect(cloudinary.uploader.upload_stream).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "authenticated",
+        }),
+        expect.any(Function)
+      );
+    });
+
     it("should support explicit public upload access when requested", async () => {
       const mockResult = {
         public_id: `bodyforge/users/${userIdA}/meals/public_meal`,
@@ -270,6 +312,19 @@ describe("Cloudinary Service & Multi-Tenant Isolation (M4.2.2.2 Hardened)", () =
       expect(() =>
         cloudinaryService.generateDeliveryUrl(otherUserAsset, userIdA)
       ).toThrow();
+    });
+
+    it("should throw 503 on generateDeliveryUrl when Cloudinary is unconfigured", () => {
+      const savedSecret = env.cloudinaryApiSecret;
+      env.cloudinaryApiSecret = "";
+      try {
+        const ownedPublicId = `bodyforge/users/${userIdA}/progress/photo_123`;
+        expect(() =>
+          cloudinaryService.generateDeliveryUrl(ownedPublicId, userIdA)
+        ).toThrow(/Image storage service is not configured/);
+      } finally {
+        env.cloudinaryApiSecret = savedSecret;
+      }
     });
   });
 });

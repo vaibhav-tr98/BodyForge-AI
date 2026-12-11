@@ -1,5 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import conversationService from "../services/conversation.service";
+import { AppError } from "../errors/AppError";
+import { createRequestAbortContext } from "../utils/requestAbort";
 
 class ConversationController {
   public createConversation = async (
@@ -141,6 +143,7 @@ class ConversationController {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
+    const reqAbort = createRequestAbortContext(req, res);
     try {
       const userId = req.authenticatedUserId!;
       const conversationId = req.params.id as string;
@@ -158,12 +161,9 @@ class ConversationController {
         }
 
         // Send initial start event
-        res.write(`event: start\ndata: ${JSON.stringify({ status: "started" })}\n\n`);
-
-        const abortController = new AbortController();
-        req.on("close", () => {
-          abortController.abort();
-        });
+        if (!reqAbort.isDisconnected()) {
+          res.write(`event: start\ndata: ${JSON.stringify({ status: "started" })}\n\n`);
+        }
 
         try {
           const result = await conversationService.generateResponse(
@@ -172,17 +172,32 @@ class ConversationController {
             message,
             {
               stream: true,
-              abortSignal: abortController.signal,
+              abortSignal: reqAbort.signal,
               onChunk: (chunk: string) => {
-                res.write(`event: chunk\ndata: ${JSON.stringify({ text: chunk })}\n\n`);
+                if (!reqAbort.isDisconnected()) {
+                  res.write(`event: chunk\ndata: ${JSON.stringify({ text: chunk })}\n\n`);
+                }
               },
             }
           );
 
-          res.write(`event: complete\ndata: ${JSON.stringify({ success: true, data: result })}\n\n`);
-          res.end();
+          if (!reqAbort.isDisconnected()) {
+            res.write(`event: complete\ndata: ${JSON.stringify({ success: true, data: result })}\n\n`);
+            res.end();
+          }
           return;
         } catch (streamErr: any) {
+          if (reqAbort.isDisconnected()) {
+            return;
+          }
+          if (streamErr instanceof AppError && streamErr.statusCode === 499) {
+            if (!res.headersSent) {
+              next(streamErr);
+            } else if (!res.writableEnded && !res.destroyed) {
+              res.end();
+            }
+            return;
+          }
           if (!res.headersSent) {
             next(streamErr);
             return;
@@ -199,13 +214,23 @@ class ConversationController {
       }
 
       // Default non-streaming JSON mode
-      const result = await conversationService.generateResponse(userId, conversationId, message);
+      const result = await conversationService.generateResponse(userId, conversationId, message, {
+        abortSignal: reqAbort.signal,
+      });
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       res.status(200).json({
         success: true,
         data: result,
       });
     } catch (error) {
+      if (reqAbort.isDisconnected()) {
+        return;
+      }
       next(error);
+    } finally {
+      reqAbort.cleanup();
     }
   };
 }

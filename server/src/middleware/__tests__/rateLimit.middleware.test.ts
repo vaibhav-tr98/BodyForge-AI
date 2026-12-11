@@ -110,4 +110,50 @@ describe('Rate Limiter Middleware', () => {
       await request(app).get('/api/protected/data').set('Authorization', 'Bearer user-C').expect(200);
     });
   });
+
+  describe('environment-configured limits and conversationGenerateLimiter (2C)', () => {
+    it('wires RATE_LIMIT_AUTH_MAX, RATE_LIMIT_ANALYTICS_MAX, RATE_LIMIT_CONVERSATION_MAX, and RATE_LIMIT_API_MAX from env', async () => {
+      const savedEnv = { ...process.env };
+      try {
+        jest.resetModules();
+        process.env = {
+          ...savedEnv,
+          NODE_ENV: 'test',
+          RATE_LIMIT_AUTH_MAX: '2',
+          RATE_LIMIT_ANALYTICS_MAX: '3',
+          RATE_LIMIT_CONVERSATION_MAX: '2',
+          RATE_LIMIT_API_MAX: '4',
+        };
+
+        let isolated: any;
+        jest.isolateModules(() => {
+          isolated = require('../rateLimit.middleware');
+        });
+
+        const testApp = express();
+        testApp.post('/auth', isolated.authLimiter, (_req, res) => res.json({ ok: true }));
+        testApp.get('/analytics', isolated.analyticsLimiter, (_req, res) => res.json({ ok: true }));
+        testApp.post('/conv-gen', isolated.conversationGenerateLimiter, (_req, res) => res.json({ ok: true }));
+
+        await request(testApp).post('/auth').expect(200);
+        await request(testApp).post('/auth').expect(200);
+        const authBlocked = await request(testApp).post('/auth');
+        expect(authBlocked.status).toBe(429);
+        expect(authBlocked.body.code).toBe('ERR_RATE_LIMITED');
+
+        await request(testApp).get('/analytics').expect(200);
+        await request(testApp).get('/analytics').expect(200);
+        await request(testApp).get('/analytics').expect(200);
+        await request(testApp).get('/analytics').expect(429);
+
+        await request(testApp).post('/conv-gen').expect(200);
+        await request(testApp).post('/conv-gen').expect(200);
+        const convBlocked = await request(testApp).post('/conv-gen');
+        expect(convBlocked.status).toBe(429);
+        expect(convBlocked.body.code).toBe('ERR_RATE_LIMITED');
+      } finally {
+        process.env = savedEnv;
+      }
+    });
+  });
 });

@@ -391,6 +391,36 @@ describe("Conversation AI Generation Integration Tests (M3.2)", () => {
       expect(assistantMsgs).toHaveLength(0);
     });
 
+    it("should map transient 429 rate limits and 504 timeouts without persisting assistant messages (2D)", async () => {
+      const conv = await Conversation.create({
+        userId: new mongoose.Types.ObjectId(userIdA),
+        title: "429/504 Test",
+        lastMessageAt: new Date(),
+      });
+      const convId = conv._id.toString();
+
+      (AIProvider.generateConversationalCoaching as jest.Mock).mockRejectedValueOnce(
+        new Error("Error 429: Too many requests RPM")
+      );
+      const rateRes = await request(app)
+        .post(`/api/conversations/${convId}/generate`)
+        .set("Authorization", `Bearer ${tokenA}`)
+        .send({ message: "Test 429 RPM" });
+      expect(rateRes.status).toBe(429);
+
+      (AIProvider.generateConversationalCoaching as jest.Mock).mockRejectedValueOnce(
+        new Error("AI provider operation timed out after 30000ms")
+      );
+      const timeoutRes = await request(app)
+        .post(`/api/conversations/${convId}/generate`)
+        .set("Authorization", `Bearer ${tokenA}`)
+        .send({ message: "Test 504 timeout" });
+      expect(timeoutRes.status).toBe(504);
+
+      const assistantMsgs = await Message.find({ conversationId: convId, role: "assistant" });
+      expect(assistantMsgs).toHaveLength(0);
+    });
+
     it("should handle empty model response without persisting an assistant message", async () => {
       const conv = await Conversation.create({
         userId: new mongoose.Types.ObjectId(userIdA),

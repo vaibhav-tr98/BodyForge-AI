@@ -7,6 +7,7 @@ import { userRepository } from "../repositories/user.repository";
 import { foodService } from "./food.service";
 import { nutritionTargetService } from "./nutritionTarget.service";
 import { AIProvider, classifyGeminiError } from "./aiProvider.service";
+import { normalizeGeminiError } from "../utils/geminiError";
 import { DateEngine } from "../utils/dateEngine";
 import { ProcessedImage } from "../middleware/upload.middleware";
 import { visionService } from "./vision/vision.service";
@@ -272,13 +273,21 @@ class NutritionService {
     };
   }
 
-  async analyzeLog(text: string): Promise<import("../types/foodExtraction.types").AnalyzeMealResponseDTO> {
+  async analyzeLog(
+    text: string,
+    abortSignal?: AbortSignal
+  ): Promise<import("../types/foodExtraction.types").AnalyzeMealResponseDTO> {
     let extractionResult;
     try {
-      extractionResult = await AIProvider.extractFoodFromText(text);
+      extractionResult = abortSignal
+        ? await AIProvider.extractFoodFromText(text, { abortSignal })
+        : await AIProvider.extractFoodFromText(text);
     } catch (error: any) {
       if (error instanceof AppError) {
         throw error;
+      }
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new AppError("AI request cancelled by client.", 499, true, "AI_REQUEST_CANCELLED");
       }
       const classified = classifyGeminiError(error);
       if (classified.isQuotaExhausted || classified.isRateLimit) {
@@ -290,7 +299,18 @@ class NutritionService {
       if (error?.code === "ECONNABORTED" || error?.message?.includes("timeout")) {
         throw new AppError("AI analysis timed out. Please try again or log manually.", 504);
       }
-      throw new AppError(error?.message || "AI service is currently unavailable. Please try again or log manually.", 503);
+      if (
+        error instanceof Error &&
+        (error.message.includes("Failed to parse AI response") ||
+          error.message.includes("AI output validation failed") ||
+          error.message.includes("empty response"))
+      ) {
+        throw new AppError("AI Quick Log returned an invalid response. Please try again or log manually.", 502);
+      }
+      throw normalizeGeminiError(
+        error,
+        "AI service is currently unavailable. Please try again or log manually."
+      );
     }
 
     if (!extractionResult || !Array.isArray(extractionResult.items) || extractionResult.items.length === 0) {

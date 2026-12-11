@@ -1,4 +1,11 @@
-import { AIProvider, classifyGeminiError, withGeminiRetry, withSingleFlight } from "../aiProvider.service";
+import {
+  AIProvider,
+  classifyGeminiError,
+  normalizeGeminiError,
+  withGeminiRetry,
+  withSingleFlight,
+} from "../aiProvider.service";
+import { AppError } from "../../errors/AppError";
 
 describe("AIProvider Service Tests", () => {
   describe("classifyGeminiError", () => {
@@ -215,6 +222,43 @@ describe("AIProvider Service Tests", () => {
       expect(mockFn).toHaveBeenCalledTimes(2);
       expect(removeListenerSpy).toHaveBeenCalledWith("abort", expect.any(Function));
     });
+
+    it("normalizes unrelated concurrent provider errors to 499 when abortSignal aborts with an Error reason", async () => {
+      const controller = new AbortController();
+      const mockFn = jest.fn(async () => {
+        controller.abort();
+        throw new Error("503 Service Unavailable");
+      });
+
+      await expect(
+        withGeminiRetry("testOp", mockFn, 3, controller.signal)
+      ).rejects.toMatchObject({
+        statusCode: 499,
+        code: "AI_REQUEST_CANCELLED",
+      });
+
+      expect(mockFn).toHaveBeenCalledTimes(1);
+      expect(setTimeout).not.toHaveBeenCalled();
+    });
+
+    it("preserves intentional 504 timeout AppError even if abortSignal is also aborted", async () => {
+      const controller = new AbortController();
+      const timeoutErr = new AppError("AI provider operation timed out.", 504, true, "AI_PROVIDER_TIMEOUT");
+      const mockFn = jest.fn(async () => {
+        controller.abort();
+        throw timeoutErr;
+      });
+
+      await expect(
+        withGeminiRetry("testOp", mockFn, 3, controller.signal)
+      ).rejects.toMatchObject({
+        statusCode: 504,
+        code: "AI_PROVIDER_TIMEOUT",
+      });
+
+      expect(mockFn).toHaveBeenCalledTimes(1);
+      expect(setTimeout).not.toHaveBeenCalled();
+    });
   });
 
   describe("withSingleFlight", () => {
@@ -293,6 +337,12 @@ describe("AIProvider Service Tests", () => {
       jest.restoreAllMocks();
     });
 
+    const flushMicrotasks = async (ticks = 20) => {
+      for (let i = 0; i < ticks; i++) {
+        await Promise.resolve();
+      }
+    };
+
     it("generateReadinessAnalysis retries on 503 error", async () => {
       const error503 = new Error("503 This model is currently experiencing high demand.");
       generateContentMock
@@ -310,20 +360,12 @@ describe("AIProvider Service Tests", () => {
         overallScore: 8, status: "ready", recommendationReason: "Good", muscleGroups: []
       } as any);
 
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
+      await flushMicrotasks();
 
       expect(generateContentMock).toHaveBeenCalledTimes(1);
       
       jest.advanceTimersByTime(5000);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
+      await flushMicrotasks();
 
       const result = await promise;
       expect(result.summary).toBe("Ready");
@@ -344,20 +386,12 @@ describe("AIProvider Service Tests", () => {
 
       const promise = AIProvider.generateDailySummary("user1", {} as any);
 
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
+      await flushMicrotasks();
 
       expect(generateContentMock).toHaveBeenCalledTimes(1);
       
       jest.advanceTimersByTime(5000);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
+      await flushMicrotasks();
 
       const result = await promise;
       expect(result.summary).toBe("Good day");
@@ -372,7 +406,106 @@ describe("AIProvider Service Tests", () => {
       
       await expect(promise).rejects.toBe(errorQuota);
       expect(generateContentMock).toHaveBeenCalledTimes(1);
-      expect(setTimeout).not.toHaveBeenCalled();
+      expect(setTimeout).not.toHaveBeenCalledWith(expect.any(Function), 5000);
+    });
+
+    it("enforces timeoutMs with 504 AppError and forwards abortSignal to generateContent", async () => {
+      generateContentMock.mockImplementation(() => new Promise(() => {}));
+
+      const promise = AIProvider.generateReadinessAnalysis(
+        "user1",
+        { overallScore: 8, status: "ready", recommendationReason: "Good", muscleGroups: [] } as any,
+        { timeoutMs: 2000 }
+      );
+
+      await flushMicrotasks();
+
+      expect(generateContentMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          config: expect.objectContaining({
+            abortSignal: expect.any(AbortSignal),
+          }),
+        })
+      );
+
+      jest.advanceTimersByTime(2000);
+      await flushMicrotasks();
+
+      await expect(promise).rejects.toMatchObject({
+        statusCode: 504,
+        code: "AI_PROVIDER_TIMEOUT",
+      });
+    });
+
+    it("cancels active retry loop when request deadline is shorter than backoff delay", async () => {
+      const error503 = new Error("503 Service Unavailable");
+      generateContentMock.mockRejectedValue(error503);
+
+      const promise = AIProvider.generateReadinessAnalysis(
+        "user1",
+        { overallScore: 8, status: "ready", recommendationReason: "Good", muscleGroups: [] } as any,
+        { timeoutMs: 3000 }
+      );
+
+      await expect(promise).rejects.toBe(error503);
+      // Retry delay (5000ms) >= remaining deadline (3000ms), so no second attempt is scheduled
+      expect(generateContentMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("cancels immediately when caller AbortSignal aborts", async () => {
+      const callerController = new AbortController();
+      generateContentMock.mockImplementation(() => new Promise(() => {}));
+
+      const promise = AIProvider.generateConversationalCoaching(
+        "user1",
+        [{ role: "user", parts: [{ text: "hi" }] }],
+        "sys",
+        { abortSignal: callerController.signal }
+      );
+
+      await flushMicrotasks();
+
+      callerController.abort();
+      await flushMicrotasks();
+      await expect(promise).rejects.toMatchObject({
+        statusCode: 499,
+      });
+    });
+
+    it("never retries streaming generation when generateContentStream fails with 503", async () => {
+      const streamMock = jest.fn().mockRejectedValue(new Error("503 Service Unavailable"));
+      evalSpy.mockResolvedValue({
+        GoogleGenAI: class {
+          models = {
+            generateContent: generateContentMock,
+            generateContentStream: streamMock,
+          };
+        },
+      });
+
+      const promise = AIProvider.streamConversationalCoaching(
+        "user1",
+        [{ role: "user", parts: [{ text: "hi" }] }],
+        "sys",
+        jest.fn()
+      );
+
+      await expect(promise).rejects.toThrow("503 Service Unavailable");
+      expect(streamMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("normalizeGeminiError", () => {
+    it("maps quota, rate limit, timeout, abort, invalid output, and unavailable errors to exact HTTP codes", () => {
+      expect(normalizeGeminiError(new Error("RESOURCE_EXHAUSTED: explicit quota")).statusCode).toBe(429);
+      expect(normalizeGeminiError(new Error("Error 429: too many requests")).statusCode).toBe(429);
+      expect(normalizeGeminiError(new Error("503 Unavailable")).statusCode).toBe(503);
+      expect(normalizeGeminiError(new Error("Request timed out after 30000ms")).statusCode).toBe(504);
+      const abortErr = new Error("Aborted");
+      abortErr.name = "AbortError";
+      expect(normalizeGeminiError(abortErr).statusCode).toBe(499);
+      expect(normalizeGeminiError(new Error("Failed to parse AI response as JSON.")).statusCode).toBe(502);
+      expect(normalizeGeminiError(new Error("AI output validation failed.")).statusCode).toBe(502);
     });
   });
 });
