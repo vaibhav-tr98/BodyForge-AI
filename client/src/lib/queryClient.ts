@@ -1,9 +1,12 @@
 import { QueryClient, type Query } from "@tanstack/react-query";
+import { shouldRetryQuery } from "./queryRetry";
+
+export { shouldRetryQuery };
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: shouldRetryQuery,
       refetchOnWindowFocus: false,
       staleTime: 1000 * 60 * 5, // 5 minutes
       gcTime: 1000 * 60 * 60 * 24 * 7, // 7 days (must be >= maxAge)

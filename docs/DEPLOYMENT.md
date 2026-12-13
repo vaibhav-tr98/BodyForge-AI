@@ -146,3 +146,11 @@ curl -s http://localhost:5000/ready
 - [ ] Reference catalogs seeded via `npm run seed:all:prod` and `/ready` returns `200 { status: "ready" }`.
 - [ ] Vercel `Root Directory = client`, `VITE_API_URL` configured for both Production and Preview targets, and SPA deep-link refresh verified.
 - [ ] GitHub Actions CI (`Backend Typecheck, Build & Tests` and `Frontend Tests & Production Build`) green on `main`.
+
+---
+
+## 7. Offline Support Scope & Limitations
+
+- **API Cache Isolation**: Service Worker caching in [`client/src/config/pwaConfig.ts`](../client/src/config/pwaConfig.ts) uses `NetworkOnly` for `/api/` and excludes `/api/` from SPA `index.html` fallback.
+- **Supported Offline**: Cached read views (`workouts`, `workoutSessions`, `activeWorkout`, `analytics`, `exercises`, `nutrition`, `progress`) and queueing in-progress `WorkoutSession` set updates and session completion for the authenticated user (auto-synced via `syncQueue` when back online).
+- **Requires Online Connectivity**: Authentication, starting new workout sessions, workout/program CRUD, nutrition search/logging, progress entries, image uploads, and all Gemini AI endpoints.

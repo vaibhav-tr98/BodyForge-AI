@@ -1,6 +1,7 @@
 import { CoachingContext, CoachingResponseDTO } from "../types/aiCoaching.types";
 import { AIProvider } from "./aiProvider.service";
 import { normalizeGeminiError } from "../utils/geminiError";
+import { AppError } from "../errors/AppError";
 import { aiAnalysisCacheRepository } from "../repositories/aiAnalysisCache.repository";
 import { userRepository } from "../repositories/user.repository";
 import { workoutSessionRepository } from "../repositories/workoutSession.repository";
@@ -22,7 +23,7 @@ class AICoachingService {
   ): Promise<CoachingResponseDTO> {
     const user: any = await userRepository.findById(userId);
     if (!user) {
-      throw new Error("User not found");
+      throw new AppError("User not found", 404);
     }
 
     // 1. Gather deterministic domain data

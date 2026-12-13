@@ -60,7 +60,8 @@ export default function NaturalLanguageLogger({ date }: { date: string }) {
     onSuccess: () => {
       toast.success("Meal logged successfully!");
       queryClient.invalidateQueries({ queryKey: ["nutrition"] });
-      queryClient.invalidateQueries({ queryKey: ["daily-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
+      queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
       setProposals([]);
       setText("");
       setNoFoodDetected(false);

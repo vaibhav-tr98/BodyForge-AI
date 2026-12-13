@@ -43,6 +43,18 @@ describe("FoodService", () => {
       expect(result).toEqual([mockChicken]);
       expect(foodRepository.searchFoods).toHaveBeenCalledWith("chicken");
     });
+
+    it("throws actionable 503 FOOD_CATALOG_UNAVAILABLE when search is empty and food catalog is unseeded", async () => {
+      const { catalogReadinessService } = require("./catalogReadiness.service");
+      const spy = jest.spyOn(catalogReadinessService, "isFoodCatalogAvailable").mockResolvedValueOnce(false);
+      (foodRepository.searchFoods as jest.Mock).mockResolvedValue([]);
+
+      await expect(foodService.searchFoods("chicken")).rejects.toMatchObject({
+        statusCode: 503,
+      });
+
+      spy.mockRestore();
+    });
   });
 
   describe("calculateMacros", () => {

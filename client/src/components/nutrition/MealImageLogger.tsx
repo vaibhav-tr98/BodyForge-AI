@@ -507,7 +507,8 @@ export const MealImageLogger: React.FC<MealImageLoggerProps> = ({ date }) => {
     } finally {
       if (newlyPersistedIds.size > 0) {
         queryClient.invalidateQueries({ queryKey: ["nutrition"] });
-        queryClient.invalidateQueries({ queryKey: ["daily-summary"] });
+        queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
+        queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
         if (newlyPersistedIds.size < itemsToSave.length) {
           setReviewItems((prev) =>
             prev.map((it) =>

@@ -1,8 +1,5 @@
 import Food, { IFood } from "../models/Food";
-
-function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+import { escapeRegex } from "../utils/regex";
 
 function scoreCandidate(food: any, query: string): number {
   const q = query.trim().toLowerCase();

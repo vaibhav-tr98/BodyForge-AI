@@ -2,6 +2,7 @@
 import { analyticsService, MUSCLE_GROUP_MAP } from "./analytics.service";
 import Exercise from "../models/Exercise";
 import logger from "../utils/logger";
+import { escapeRegex } from "../utils/regex";
 
 export interface TodayWorkoutRecommendation {
   workoutId: string;
@@ -50,7 +51,7 @@ class WorkoutRecommendationService {
       }
 
       const exerciseDocs = await Exercise.find({
-        name: { $in: Array.from(exerciseNames).map(n => new RegExp(`^${n}$`, "i")) }
+        name: { $in: Array.from(exerciseNames).map(n => new RegExp(`^${escapeRegex(n)}$`, "i")) }
       }).lean();
 
       const exerciseMuscleMap = new Map<string, string[]>();

@@ -86,6 +86,7 @@ export default function NutritionPage() {
       toast.success("Entry logged!");
       queryClient.invalidateQueries({ queryKey: ["nutrition"] });
       queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
+      queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
       resetForm();
     },
     onError: (err) => {
@@ -99,6 +100,7 @@ export default function NutritionPage() {
       toast.success("Entry updated!");
       queryClient.invalidateQueries({ queryKey: ["nutrition"] });
       queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
+      queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
       resetForm();
     },
     onError: (err) => {
@@ -112,6 +114,7 @@ export default function NutritionPage() {
       toast.success("Entry deleted");
       queryClient.invalidateQueries({ queryKey: ["nutrition"] });
       queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
+      queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
     },
     onError: (err) => {
       toast.error(getErrorMessage(err));

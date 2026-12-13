@@ -87,6 +87,20 @@ VITE_API_URL=https://your-backend-api.onrender.com npm run build
 
 ---
 
+## Offline & PWA Behavior
+
+- **Service Worker Isolation**: Static frontend assets are precached by Workbox (`cleanupOutdatedCaches: true`), while all `/api/` requests are configured as `NetworkOnly` and excluded from SPA navigation fallback (`denylist: [/^\/api\//]`).
+- **Supported Offline Features**:
+  - Viewing previously loaded allowlisted domain data persisted in IndexedDB (`workouts`, `workoutSessions`, `workoutSession`, `activeWorkout`, `analytics`, `exercises`, `nutrition`, `progress`) when a valid local token exists.
+  - Logging set updates and completing an already-started `WorkoutSession` while offline; operations queue in IndexedDB under the authenticated user's ID (`bodyforge-mutation-queue`) with optimistic concurrency (`expectedUpdatedAt`) and `Idempotency-Key` protection, then replay automatically on reconnect.
+  - Logging out or receiving `401`/`403`/`404` clears React Query memory cache, persisted IndexedDB cache, and the outgoing user's queued mutations.
+- **Unsupported Offline Workflows** *(require online connectivity)*:
+  - Registration, login, and profile updates.
+  - Starting new workout sessions, creating/editing/deleting workouts or programs.
+  - Food catalog search, manual/AI meal logging, meal photo recognition, progress logging, image uploads, and AI coaching/analysis.
+
+---
+
 ## Security & Deployment Documentation
 
 For detailed Render, Vercel, Docker, environment variable, seeding, and go-live instructions, see:

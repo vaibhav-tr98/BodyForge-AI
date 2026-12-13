@@ -65,7 +65,18 @@ function getStandardServingFallback(food: IFood, unit: string): number | undefin
 
 class FoodService {
   public async searchFoods(query: string): Promise<IFood[]> {
-    return await foodRepository.searchFoods(query);
+    const results = await foodRepository.searchFoods(query);
+    if (results.length === 0 && query.trim().length > 0) {
+      if ((await catalogReadinessService.isFoodCatalogAvailable()) === false) {
+        throw new AppError(
+          "Nutrition food catalog is unavailable because the food database has not been seeded yet.",
+          503,
+          true,
+          "FOOD_CATALOG_UNAVAILABLE"
+        );
+      }
+    }
+    return results;
   }
 
   public async getFoodByName(name: string): Promise<IFood | null> {

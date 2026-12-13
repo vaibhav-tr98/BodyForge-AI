@@ -214,6 +214,8 @@ async function processQueue() {
           // Successfully completed, invalidate
           queryClient.invalidateQueries({ queryKey: ["workoutSessions"] });
           queryClient.invalidateQueries({ queryKey: ["activeWorkout"] });
+          queryClient.invalidateQueries({ queryKey: ["analytics"] });
+          queryClient.invalidateQueries({ queryKey: ["programs"] });
           import('react-hot-toast').then(({ toast }) => toast.success("Offline workouts synced"));
         }
 

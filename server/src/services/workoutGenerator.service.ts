@@ -1,6 +1,7 @@
 import { WorkoutGeneratorRequest, GeneratedWorkoutDTO } from "../types/workoutGenerator.types";
 import { AIProvider } from "./aiProvider.service";
 import { normalizeGeminiError } from "../utils/geminiError";
+import { AppError } from "../errors/AppError";
 import { userRepository } from "../repositories/user.repository";
 import logger from "../utils/logger";
 
@@ -12,7 +13,7 @@ export class WorkoutGeneratorService {
   ): Promise<GeneratedWorkoutDTO> {
     const user = await userRepository.findById(userId);
     if (!user) {
-      throw new Error("User not found");
+      throw new AppError("User not found", 404);
     }
 
     const context = {

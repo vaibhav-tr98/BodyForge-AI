@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import WorkoutSession, { IWorkoutSession, IWorkoutSessionExercise } from "../models/WorkoutSession";
+import { escapeRegex } from "../utils/regex";
 
 export interface WorkoutSessionCreateData {
   workout: string;
@@ -83,7 +84,7 @@ class WorkoutSessionRepository {
     return await WorkoutSession.find({
       user: userId,
       status: "completed",
-      "exercises.exerciseName": { $regex: new RegExp(`^${exerciseName.trim()}$`, "i") }
+      "exercises.exerciseName": { $regex: new RegExp(`^${escapeRegex(exerciseName.trim())}$`, "i") }
     })
       .sort({ startedAt: -1 })
       .limit(limit);

@@ -113,6 +113,7 @@ export interface SSECompletePayload {
 export interface SSEErrorPayload {
   success: false;
   message: string;
+  statusCode?: number;
 }
 
 export type SSEEvent =

@@ -1472,7 +1472,7 @@ describe("MealImageLogger Component & Portion Editing (M4.2.4)", () => {
       expect(createNutritionEntry).toHaveBeenCalledTimes(2);
       // Queries MUST still be invalidated because 1 item persisted
       expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["nutrition"] });
-      expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["daily-summary"] });
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["dailySummary"] });
 
       // UI shows Saved badge for item 0, error banner, locked controls for item 0, and Retry Remaining label
       expect(app.getByTestId("persisted-badge-0")).not.toBeNull();

@@ -1,6 +1,7 @@
 import { NutritionAnalysisContext, NutritionAnalysisDTO } from "../types/nutritionAnalysis.types";
 import { AIProvider } from "./aiProvider.service";
 import { normalizeGeminiError } from "../utils/geminiError";
+import { AppError } from "../errors/AppError";
 import { nutritionService } from "./nutrition.service";
 import { nutritionTargetService } from "./nutritionTarget.service";
 import { workoutRecommendationService } from "./workoutRecommendation.service";
@@ -20,7 +21,7 @@ export class NutritionAnalysisService {
   ): Promise<NutritionAnalysisDTO> {
     const user = await userRepository.findById(userId);
     if (!user) {
-      throw new Error("User not found");
+      throw new AppError("User not found", 404);
     }
 
     const summary = await nutritionService.getSummary(userId, date);

@@ -607,5 +607,34 @@ describe("SSEStream & SSEParser Unit Tests (M3.4.2)", () => {
         })
       );
     });
+
+    it("preserves explicit statusCode emitted inside mid-stream SSE error events", async () => {
+      const chunks = [
+        'event: start\ndata: {"status":"started"}\n\n',
+        'event: error\ndata: {"success":false,"statusCode":429,"message":"AI coaching quota temporarily exhausted."}\n\n',
+      ];
+
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/event-stream" }),
+        body: createMockStream(chunks),
+      } as unknown as Response);
+
+      const onError = jest.fn();
+
+      const result = await streamAICoachingResponse(mockConversationId, {
+        message: "Test rate limit mid-stream",
+        callbacks: { onError },
+      });
+
+      expect(result).toBeNull();
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statusCode: 429,
+          message: "AI coaching quota temporarily exhausted.",
+        })
+      );
+    });
   });
 });

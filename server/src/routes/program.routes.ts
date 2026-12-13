@@ -9,8 +9,8 @@ import {
   getTodaySchedule,
 } from "../controllers/program.controller";
 import { authenticate } from "../middleware/auth.middleware";
-import { validateParams } from "../middleware/validation.middleware";
-import { programIdParamSchema } from "../validation/program.validation";
+import { validateParams, validateRequest } from "../middleware/validation.middleware";
+import { programIdParamSchema, updateProgramSchema } from "../validation/program.validation";
 import { apiMethodLimiter } from "../middleware/rateLimit.middleware";
 
 const router = express.Router();
@@ -23,7 +23,11 @@ router.get("/", getPrograms);
 router.get("/active/today", getTodaySchedule);
 router.get("/:id/analytics", validateParams(programIdParamSchema), getProgramAnalytics);
 router.get("/:id", validateParams(programIdParamSchema), getProgramById);
-router.patch("/:id", validateParams(programIdParamSchema), updateProgram);
+router.patch(
+  "/:id",
+  validateRequest({ params: programIdParamSchema, body: updateProgramSchema }),
+  updateProgram
+);
 router.delete("/:id", validateParams(programIdParamSchema), deleteProgram);
 
 export default router;

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../services/api";
+import { shouldRetryQuery } from "../lib/queryRetry";
 import type { ApiResponse } from "../types";
 
 export interface CoachingResponseDTO {
@@ -33,6 +34,6 @@ export const useAICoaching = (date: string) => {
     },
     staleTime: 4 * 60 * 60 * 1000, // 4 hours
     refetchOnWindowFocus: false,
-    retry: 1, // Only retry once since backend handles Gemini retries
+    retry: shouldRetryQuery,
   });
 };

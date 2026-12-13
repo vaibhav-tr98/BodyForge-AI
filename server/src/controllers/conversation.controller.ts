@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import conversationService from "../services/conversation.service";
 import { AppError } from "../errors/AppError";
 import { createRequestAbortContext } from "../utils/requestAbort";
+import { normalizeGeminiError } from "../utils/geminiError";
 
 class ConversationController {
   public createConversation = async (
@@ -202,10 +203,18 @@ class ConversationController {
             next(streamErr);
             return;
           }
+          const safeError =
+            streamErr instanceof AppError
+              ? streamErr
+              : normalizeGeminiError(
+                  streamErr,
+                  "AI coaching generation encountered a server error"
+                );
           res.write(
             `event: error\ndata: ${JSON.stringify({
               success: false,
-              message: streamErr?.message || "Generation error",
+              statusCode: safeError.statusCode,
+              message: safeError.message,
             })}\n\n`
           );
           res.end();

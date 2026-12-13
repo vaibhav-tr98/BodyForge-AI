@@ -279,16 +279,26 @@ export async function streamAICoachingResponse(
       case "error": {
         hasReceivedError = true;
         let errorMessage = "AI coaching generation encountered a server error";
+        let statusCode = 500;
         try {
           const parsed: SSEErrorPayload = JSON.parse(rawData);
           if (parsed && typeof parsed.message === "string") {
             errorMessage = parsed.message;
           }
+          if (
+            parsed &&
+            typeof parsed.statusCode === "number" &&
+            Number.isInteger(parsed.statusCode) &&
+            parsed.statusCode >= 400 &&
+            parsed.statusCode <= 599
+          ) {
+            statusCode = parsed.statusCode;
+          }
         } catch {
           if (rawData) errorMessage = rawData;
         }
 
-        const serverError = new SSEStreamError(errorMessage, 500);
+        const serverError = new SSEStreamError(errorMessage, statusCode);
         callbacks?.onError?.(serverError);
         break;
       }

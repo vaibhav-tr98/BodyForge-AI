@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { analyticsService } from "../services/analytics.service";
+import { shouldRetryQuery } from "../lib/queryRetry";
 import type { DailySummaryDTO } from "../types/dailySummary.types";
 
 export const useDailySummary = (date: string) => {
@@ -8,6 +9,6 @@ export const useDailySummary = (date: string) => {
     queryFn: () => analyticsService.getDailySummary(date),
     staleTime: 15 * 60 * 1000,
     refetchOnWindowFocus: false,
-    retry: 1,
+    retry: shouldRetryQuery,
   });
 };

@@ -1,6 +1,7 @@
 import { WorkoutAnalysisContext, WorkoutAnalysisDTO } from "../types/workoutAnalysis.types";
 import { AIProvider } from "./aiProvider.service";
 import { normalizeGeminiError } from "../utils/geminiError";
+import { AppError } from "../errors/AppError";
 import { analyticsService } from "./analytics.service";
 import { workoutRecommendationService } from "./workoutRecommendation.service";
 import { userRepository } from "../repositories/user.repository";
@@ -19,7 +20,7 @@ export class WorkoutAnalysisService {
   ): Promise<WorkoutAnalysisDTO> {
     const user = await userRepository.findById(userId);
     if (!user) {
-      throw new Error("User not found");
+      throw new AppError("User not found", 404);
     }
 
     const readiness = await analyticsService.getTrainingReadiness(userId);

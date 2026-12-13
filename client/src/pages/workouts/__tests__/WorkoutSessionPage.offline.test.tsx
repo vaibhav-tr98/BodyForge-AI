@@ -10,6 +10,7 @@ import {
   updateWorkoutSession,
   completeWorkoutSession,
 } from "../../../services/workoutSession.service";
+import { queryClient } from "../../../lib/queryClient";
 import toast from "react-hot-toast";
 import type { WorkoutSession } from "../../../types";
 
@@ -294,6 +295,8 @@ describe("WorkoutSessionPage — Authenticated Offline Queue User Attribution & 
       expect.any(String),
       "2026-12-13T08:06:00.000Z"
     );
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["analytics"] });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["programs"] });
     expect(await getQueue()).toHaveLength(0);
   });
 

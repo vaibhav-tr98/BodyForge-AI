@@ -86,15 +86,19 @@ class ProgramService {
     if (data.timezone) {
       this.validateTimezone(data.timezone);
     }
-    
+
     if (data.weeks) {
       await this.validateWorkouts(userId, data.weeks);
     }
 
     const programData = {
-      ...data,
+      name: data.name,
+      ...(data.goal !== undefined ? { goal: data.goal } : {}),
+      startDate: data.startDate,
+      timezone: data.timezone,
+      weeks: data.weeks,
       user: new Types.ObjectId(userId),
-      status: "draft", // Force draft on creation
+      status: "draft" as const, // Force draft on creation
     };
 
     const program = await programRepository.createProgram(programData);
@@ -146,7 +150,15 @@ class ProgramService {
       }
     }
 
-    const updated = await programRepository.updateProgram(programId, userId, data);
+    const safeUpdateData: Record<string, unknown> = {};
+    if (data.name !== undefined) safeUpdateData.name = data.name;
+    if (data.goal !== undefined) safeUpdateData.goal = data.goal;
+    if (data.startDate !== undefined) safeUpdateData.startDate = data.startDate;
+    if (data.timezone !== undefined) safeUpdateData.timezone = data.timezone;
+    if (data.weeks !== undefined) safeUpdateData.weeks = data.weeks;
+    if (data.status !== undefined) safeUpdateData.status = data.status;
+
+    const updated = await programRepository.updateProgram(programId, userId, safeUpdateData);
     if (!updated) {
       throw new AppError("Failed to update program", 500);
     }

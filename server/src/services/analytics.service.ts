@@ -6,6 +6,7 @@ import logger from "../utils/logger";
 import { DateEngine } from "../utils/dateEngine";
 import { userRepository } from "../repositories/user.repository";
 import programRepository from "../repositories/program.repository";
+import { escapeRegex } from "../utils/regex";
 
 
 
@@ -507,7 +508,7 @@ export class AnalyticsService {
     }
 
     const exerciseDocs = await Exercise.find({
-       name: { $in: Array.from(uniqueExerciseNames).map(n => new RegExp(`^${n}$`, "i")) }
+       name: { $in: Array.from(uniqueExerciseNames).map(n => new RegExp(`^${escapeRegex(n)}$`, "i")) }
     }).lean();
 
     const exMap = new Map<string, { primary: string[], secondary: string[] }>();
