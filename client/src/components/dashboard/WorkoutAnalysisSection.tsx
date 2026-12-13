@@ -1,13 +1,14 @@
 import React from "react";
 import { Sparkles, CheckCircle2, AlertTriangle, ArrowRightCircle, RefreshCw } from "lucide-react";
 import { useWorkoutAnalysis } from "../../hooks/useWorkoutAnalysis";
+import { getLocalDateString } from "../../utils/date";
 
 interface WorkoutAnalysisSectionProps {
   date?: Date;
 }
 
 export const WorkoutAnalysisSection: React.FC<WorkoutAnalysisSectionProps> = ({ date = new Date() }) => {
-  const dateString = date.toISOString().split("T")[0];
+  const dateString = getLocalDateString(date);
   const { data, isLoading, isError, refetch } = useWorkoutAnalysis(dateString);
 
   if (isLoading) {

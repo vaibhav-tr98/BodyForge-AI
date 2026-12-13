@@ -5,6 +5,8 @@ import { Check, ChevronLeft, ChevronRight, X, Play, Pause, RotateCcw, Loader2, A
 import { toast } from "react-hot-toast";
 import { getWorkoutSession, updateWorkoutSession, completeWorkoutSession } from "../../services/workoutSession.service";
 import { useSessionSyncState, discardLocal } from "../../lib/syncQueue";
+import { useAuth } from "../../context/AuthContext";
+import { getErrorMessage } from "../../services/api";
 import Loader from "../../components/ui/Loader";
 import type { SessionSet, WorkoutSession } from "../../types";
 
@@ -150,7 +152,8 @@ function RestTimer({ defaultSeconds = 90, autoStartTrigger = 0 }: { defaultSecon
 
 export default function WorkoutSessionPage() {
   const { id } = useParams<{ id: string }>();
-  const syncState = useSessionSyncState(id!);
+  const { user } = useAuth();
+  const syncState = useSessionSyncState(id || "");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
@@ -159,7 +162,17 @@ export default function WorkoutSessionPage() {
   const [updatingSetIdx, setUpdatingSetIdx] = useState<number | null>(null);
   const isTogglingRef = useRef(false);
 
-  const { data: session, isLoading, isError } = useQuery({
+  const resolveOfflineUserId = (sessionData?: WorkoutSession | null): string => {
+    if (user?.id) return user.id;
+    const rawUser = (sessionData as unknown as { user?: string | { _id?: string; id?: string } })?.user;
+    if (typeof rawUser === "string" && rawUser) return rawUser;
+    if (rawUser && typeof rawUser === "object") {
+      return rawUser._id || rawUser.id || "";
+    }
+    return "";
+  };
+
+  const { data: session, isLoading, isError, error: loadError, refetch } = useQuery({
     queryKey: ["workoutSession", id],
     queryFn: () => getWorkoutSession(id!),
     enabled: !!id,
@@ -183,15 +196,15 @@ export default function WorkoutSessionPage() {
       setLocalSession(prev => prev ? { ...prev, updatedAt: data.updatedAt } : prev);
     },
     onError: async (err: any, data: WorkoutSession) => {
-      const isAxiosNetwork = err.isAxiosError && (!err.response || err.response.status >= 500 || err.response.status === 429);
-      const isNetworkError = !navigator.onLine || err.message === "offline" || isAxiosNetwork;
-      if (isNetworkError) {
+      const isAxiosNetwork = err?.isAxiosError && (!err.response || err.response.status >= 500 || err.response.status === 429);
+      const isNetworkError = !navigator.onLine || err?.message === "offline" || isAxiosNetwork;
+      const offlineUserId = resolveOfflineUserId(data);
+      if (isNetworkError && offlineUserId) {
         toast.success("Saved offline", { id: "offline-save", duration: 2000 });
         const { enqueueUpdateMutation } = await import("../../lib/syncQueue");
-        const userId = typeof (data as any).user === 'string' ? (data as any).user : (data as any).user?._id || "unknown";
-        await enqueueUpdateMutation(userId, data.id, { exercises: data.exercises }, data.updatedAt);
+        await enqueueUpdateMutation(offlineUserId, data.id, { exercises: data.exercises }, data.updatedAt);
       } else {
-        toast.error("Failed to save workout", { id: "failed-save-workout" });
+        toast.error(getErrorMessage(err), { id: "failed-save-workout" });
       }
     }
   });
@@ -205,6 +218,8 @@ export default function WorkoutSessionPage() {
       queryClient.invalidateQueries({ queryKey: ["workoutSessions"] });
       queryClient.invalidateQueries({ queryKey: ["activeWorkout"] });
       queryClient.invalidateQueries({ queryKey: ["workoutSession", id] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
+      queryClient.invalidateQueries({ queryKey: ["programs"] });
 
       if (data.newPersonalRecords && data.newPersonalRecords.length > 0) {
         data.newPersonalRecords.forEach(pr => {
@@ -228,26 +243,24 @@ export default function WorkoutSessionPage() {
     },
     onError: async (err: any) => {
       const status = err?.response?.status;
-      const isAxiosNetwork = err.isAxiosError && (!err.response || status >= 500 || status === 429);
-      const isNetworkError = !navigator.onLine || err.message === "offline" || isAxiosNetwork;
+      const isAxiosNetwork = err?.isAxiosError && (!err.response || status >= 500 || status === 429);
+      const isNetworkError = !navigator.onLine || err?.message === "offline" || isAxiosNetwork;
+      const offlineUserId = resolveOfflineUserId(localSession);
 
-      if (isNetworkError && localSession) {
+      if (isNetworkError && localSession && offlineUserId) {
         toast.success("Unable to reach server. Your workout is saved locally and will sync.", { duration: 3000 });
         const { enqueueCompleteMutation } = await import("../../lib/syncQueue");
-        const userId = typeof (localSession as any).user === 'string' ? (localSession as any).user : (localSession as any).user?._id || "unknown";
-        await enqueueCompleteMutation(userId, id!, localSession.updatedAt);
+        await enqueueCompleteMutation(offlineUserId, id!, localSession.updatedAt);
         navigate("/workouts/history");
       } else if (status === 409) {
         toast.error("Workout changed elsewhere. Please review and try again.", { duration: 4000 });
-      } else if (status >= 500) {
-        toast.error("Server error. Please try again.");
       } else {
-        toast.error(err?.response?.data?.message || err.message || "Failed to complete workout");
+        toast.error(getErrorMessage(err));
       }
     }
   });
 
-  if (isLoading || !localSession) {
+  if (isLoading || (!isError && !localSession)) {
     return (
       <div className="min-h-screen bg-[#F7F8FA] flex items-center justify-center">
         <Loader />
@@ -255,17 +268,40 @@ export default function WorkoutSessionPage() {
     );
   }
 
-  if (isError) {
+  if (isError || !localSession) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] p-6 text-center text-red-500 font-medium flex items-center justify-center">
-        Failed to load workout session. Please try again.
+      <div className="min-h-screen bg-[#F7F8FA] p-6 flex flex-col items-center justify-center text-center gap-4">
+        <p className="text-red-600 font-semibold">{getErrorMessage(loadError)}</p>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          className="rounded-xl border border-[#E5E7EB] bg-white px-5 py-2.5 text-sm font-bold text-[#111827] hover:bg-[#F1F3F5] min-h-[44px]"
+        >
+          Try Again
+        </button>
       </div>
     );
   }
 
-  const currentExercise = localSession.exercises[currentExerciseIndex];
-  const isFirstExercise = currentExerciseIndex === 0;
-  const isLastExercise = currentExerciseIndex === localSession.exercises.length - 1;
+  if (localSession.exercises.length === 0) {
+    return (
+      <div className="min-h-screen bg-[#F7F8FA] p-6 flex flex-col items-center justify-center text-center gap-4">
+        <p className="text-[#4B5563] font-medium">This workout session has no exercises.</p>
+        <button
+          type="button"
+          onClick={() => navigate("/workouts")}
+          className="rounded-xl bg-cyan-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-cyan-700 min-h-[44px]"
+        >
+          Back to Workouts
+        </button>
+      </div>
+    );
+  }
+
+  const safeExerciseIndex = Math.min(currentExerciseIndex, localSession.exercises.length - 1);
+  const currentExercise = localSession.exercises[safeExerciseIndex];
+  const isFirstExercise = safeExerciseIndex === 0;
+  const isLastExercise = safeExerciseIndex === localSession.exercises.length - 1;
 
   const activeSets = currentExercise.sets.length > 0 ? currentExercise.sets :
     Array.from({ length: currentExercise.plannedSets }).map((_, i) => ({
@@ -275,65 +311,83 @@ export default function WorkoutSessionPage() {
       completed: false
     }));
 
+  const cloneWithUpdatedExerciseSets = (
+    base: WorkoutSession,
+    updater: (sets: SessionSet[], ex: WorkoutSession["exercises"][number]) => SessionSet[]
+  ): WorkoutSession => {
+    const exercises = base.exercises.map((ex, idx) => {
+      if (idx !== safeExerciseIndex) return ex;
+      const baseSets =
+        ex.sets.length > 0
+          ? ex.sets.map((s) => ({ ...s }))
+          : Array.from({ length: ex.plannedSets }).map((_, i) => ({
+              setNumber: i + 1,
+              weight: ex.plannedWeight || 0,
+              reps: ex.plannedReps,
+              completed: false,
+            }));
+      return {
+        ...ex,
+        sets: updater(baseSets, ex),
+      };
+    });
+    return { ...base, exercises };
+  };
+
   const handleUpdateSet = (setIdx: number, field: keyof SessionSet, value: number | boolean) => {
     let finalValue = value;
     if (typeof value === "number") {
       if (field === "weight") {
-        finalValue = Math.max(0, value);
+        finalValue = Math.max(0, Number.isFinite(value) ? value : 0);
       } else if (field === "reps") {
-        finalValue = Math.max(1, value);
+        finalValue = Math.max(1, Number.isFinite(value) ? value : 1);
       }
     }
 
-    const newSession = { ...localSession };
-    const ex = newSession.exercises[currentExerciseIndex];
-
-    if (ex.sets.length === 0) {
-      ex.sets = Array.from({ length: ex.plannedSets }).map((_, i) => ({
-        setNumber: i + 1,
-        weight: ex.plannedWeight || 0,
-        reps: ex.plannedReps,
-        completed: false
-      }));
-    }
-
-    ex.sets[setIdx] = { ...ex.sets[setIdx], [field]: finalValue };
-    setLocalSession(newSession);
+    setLocalSession((prev) =>
+      prev
+        ? cloneWithUpdatedExerciseSets(prev, (sets) =>
+            sets.map((s, idx) => (idx === setIdx ? { ...s, [field]: finalValue } : s))
+          )
+        : prev
+    );
   };
 
   const handleToggleComplete = (setIdx: number) => {
     if (updateMutation.isPending || isTogglingRef.current) return;
     isTogglingRef.current = true;
 
-    const newSession = { ...localSession };
-    const ex = newSession.exercises[currentExerciseIndex];
+    const currentSets =
+      currentExercise.sets.length > 0
+        ? currentExercise.sets
+        : Array.from({ length: currentExercise.plannedSets }).map((_, i) => ({
+            setNumber: i + 1,
+            weight: currentExercise.plannedWeight || 0,
+            reps: currentExercise.plannedReps,
+            completed: false,
+          }));
+    const isNowCompleted = !currentSets[setIdx]?.completed;
 
-    if (ex.sets.length === 0) {
-      ex.sets = Array.from({ length: ex.plannedSets }).map((_, i) => ({
-        setNumber: i + 1,
-        weight: ex.plannedWeight || 0,
-        reps: ex.plannedReps,
-        completed: false
-      }));
-    }
+    const newSession = cloneWithUpdatedExerciseSets(localSession, (sets) =>
+      sets.map((s, idx) => (idx === setIdx ? { ...s, completed: isNowCompleted } : s))
+    );
 
-    const isNowCompleted = !ex.sets[setIdx].completed;
-    ex.sets[setIdx].completed = isNowCompleted;
     setLocalSession(newSession);
     setUpdatingSetIdx(setIdx);
 
     if (isNowCompleted) {
-        setTimerTrigger(Date.now());
-      }
+      setTimerTrigger(Date.now());
+    }
 
-      const allSetsCompleted = isNowCompleted && ex.sets.every((s, i) => i === setIdx ? true : s.completed);
-      const isLastEx = currentExerciseIndex === newSession.exercises.length - 1;
+    const updatedEx = newSession.exercises[safeExerciseIndex];
+    const allSetsCompleted = isNowCompleted && updatedEx.sets.every((s) => s.completed);
+    const isLastEx = safeExerciseIndex === newSession.exercises.length - 1;
 
-      if (allSetsCompleted && !isLastEx) {
-        setTimeout(() => {
-          setCurrentExerciseIndex(prev => prev + 1);
-        }, 400);
-      }
+    if (allSetsCompleted && !isLastEx) {
+      setTimeout(() => {
+        setCurrentExerciseIndex(prev => prev + 1);
+      }, 400);
+    }
 
     updateMutation.mutate(newSession, {
       onSettled: () => {
@@ -344,26 +398,22 @@ export default function WorkoutSessionPage() {
   };
 
   const handleAddSet = () => {
-    const newSession = { ...localSession };
-    const ex = newSession.exercises[currentExerciseIndex];
-
-    if (ex.sets.length === 0) {
-      ex.sets = Array.from({ length: ex.plannedSets }).map((_, i) => ({
-        setNumber: i + 1,
-        weight: ex.plannedWeight || 0,
-        reps: ex.plannedReps,
-        completed: false
-      }));
-    }
-
-    const lastSet = ex.sets[ex.sets.length - 1];
-    ex.sets.push({
-      setNumber: ex.sets.length + 1,
-      weight: lastSet ? lastSet.weight : ex.plannedWeight || 0,
-      reps: lastSet ? lastSet.reps : ex.plannedReps,
-      completed: false
-    });
-    setLocalSession(newSession);
+    setLocalSession((prev) =>
+      prev
+        ? cloneWithUpdatedExerciseSets(prev, (sets, ex) => {
+            const lastSet = sets[sets.length - 1];
+            return [
+              ...sets,
+              {
+                setNumber: sets.length + 1,
+                weight: lastSet ? lastSet.weight : ex.plannedWeight || 0,
+                reps: lastSet ? lastSet.reps : ex.plannedReps,
+                completed: false,
+              },
+            ];
+          })
+        : prev
+    );
   };
 
   const saveAndGoNext = () => {
@@ -482,7 +532,7 @@ export default function WorkoutSessionPage() {
                 </button>
                 <div className="text-center flex-1 px-2">
                   <p className="text-[10px] font-bold text-cyan-400 uppercase tracking-wider mb-1">
-                    Exercise {currentExerciseIndex + 1} of {localSession.exercises.length}
+                    Exercise {safeExerciseIndex + 1} of {localSession.exercises.length}
                   </p>
                   <h2 className="text-lg font-bold truncate">
                     {currentExercise.exerciseName}

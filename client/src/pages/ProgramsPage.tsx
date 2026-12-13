@@ -1,7 +1,8 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import toast from "react-hot-toast";
 import { useAuth } from "../context/AuthContext";
-import { api } from "../services/api";
+import { api, getErrorMessage } from "../services/api";
 import { startWorkout, getActiveWorkout } from "../services/workoutSession.service";
 import { getProgramAnalytics } from "../services/programAnalytics.service";
 import {
@@ -23,7 +24,7 @@ export default function ProgramsPage() {
   const queryClient = useQueryClient();
 
   // 1. Fetch Today's Schedule (provides authoritative currentWeek and currentDay)
-  const { data: schedule, isLoading: loadingSchedule, error: scheduleError } = useQuery({
+  const { data: schedule, isLoading: loadingSchedule, error: scheduleError, refetch: refetchSchedule } = useQuery({
     queryKey: ["programs", "active", "today", user?.id],
     queryFn: async () => {
       const response = await api.get("/api/programs/active/today");
@@ -34,7 +35,7 @@ export default function ProgramsPage() {
   });
 
   // 2. Fetch All Programs (to find the active one and any others)
-  const { data: programs, isLoading: loadingPrograms } = useQuery({
+  const { data: programs, isLoading: loadingPrograms, refetch: refetchPrograms } = useQuery({
     queryKey: ["programs", user?.id],
     queryFn: async () => {
       const response = await api.get("/api/programs");
@@ -82,8 +83,8 @@ export default function ProgramsPage() {
       queryClient.invalidateQueries({ queryKey: ["activeWorkout"] });
       navigate(`/workouts/session/${session.id}`);
     },
-    onError: (err: any) => {
-      alert(err.message || "Failed to start workout");
+    onError: (err: unknown) => {
+      toast.error(getErrorMessage(err));
     },
   });
 
@@ -123,11 +124,15 @@ export default function ProgramsPage() {
         <Info className="mx-auto text-red-500 mb-3" size={32} />
         <h3 className="text-base font-bold text-[#111827] mb-2">Error Loading Programs</h3>
         <p className="text-sm text-[#6B7280] mb-5">
-          {(scheduleError as any).response?.data?.message || "We could not load your program data."}
+          {getErrorMessage(scheduleError)}
         </p>
         <button
-          onClick={() => window.location.reload()}
-          className="inline-block rounded-lg bg-[#F1F3F5] px-6 py-3 font-semibold text-[#111827] transition hover:bg-[#E5E7EB]"
+          type="button"
+          onClick={() => {
+            void refetchSchedule();
+            void refetchPrograms();
+          }}
+          className="inline-block rounded-lg bg-[#F1F3F5] px-6 py-3 font-semibold text-[#111827] transition hover:bg-[#E5E7EB] min-h-[44px]"
         >
           Try Again
         </button>

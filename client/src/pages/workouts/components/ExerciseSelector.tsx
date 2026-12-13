@@ -52,8 +52,10 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
       <div className="flex items-center justify-between p-5 border-b border-slate-800 bg-slate-950/50">
         <h3 className="text-lg font-bold text-white">Select Exercise</h3>
         <button
+          type="button"
           onClick={onCancel}
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+          aria-label="Close exercise selector"
+          className="rounded-lg p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
@@ -81,9 +83,10 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
             <span>Filters</span>
           </div>
           <select
+            aria-label="Filter by muscle group"
             value={muscle}
             onChange={handleFilterChange(setMuscle)}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-1.5 outline-none cursor-pointer hover:border-slate-600 transition-colors"
+            className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[40px] outline-none cursor-pointer hover:border-slate-600 transition-colors"
           >
             <option value="">Muscle: All</option>
             <option value="chest">Chest</option>
@@ -96,9 +99,10 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
           </select>
 
           <select
+            aria-label="Filter by equipment"
             value={equipment}
             onChange={handleFilterChange(setEquipment)}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-1.5 outline-none cursor-pointer hover:border-slate-600 transition-colors"
+            className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[40px] outline-none cursor-pointer hover:border-slate-600 transition-colors"
           >
             <option value="">Equipment: All</option>
             <option value="body only">Bodyweight</option>
@@ -110,9 +114,10 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
           </select>
 
           <select
+            aria-label="Filter by difficulty"
             value={difficulty}
             onChange={handleFilterChange(setDifficulty)}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-1.5 outline-none cursor-pointer hover:border-slate-600 transition-colors"
+            className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[40px] outline-none cursor-pointer hover:border-slate-600 transition-colors"
           >
             <option value="">Difficulty: All</option>
             <option value="beginner">Beginner</option>

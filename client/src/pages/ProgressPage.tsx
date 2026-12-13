@@ -7,6 +7,7 @@ import { getProgressHistory, getProgressSummary, createProgressEntry, deleteProg
 import Button from "../components/ui/Button";
 import Input from "../components/ui/Input";
 import { getErrorMessage } from "../services/api";
+import { getLocalDateString, formatShortDateLabel, formatFriendlyDateLabel } from "../utils/date";
 import type { ProgressEntry, CreateProgressEntryRequest, UpdateProgressEntryRequest } from "../types";
 import PersonalRecordsSection from "../components/common/PersonalRecordsSection";
 import { ProgressAnalysisSection } from "../components/dashboard/ProgressAnalysisSection";
@@ -36,16 +37,18 @@ ChartJS.register(
 );
 
 const formatDate = (dateStr: string, format: "short" | "long" = "long") => {
-  const d = new Date(dateStr);
+  if (!dateStr) return "-";
   if (format === "short") {
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return formatShortDateLabel(dateStr);
   }
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return formatFriendlyDateLabel(dateStr);
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 };
 
 export default function ProgressPage() {
   const queryClient = useQueryClient();
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
+  const [date, setDate] = useState(() => getLocalDateString());
   const [weight, setWeight] = useState("");
   const [bodyFat, setBodyFat] = useState("");
   const [waist, setWaist] = useState("");
@@ -54,12 +57,12 @@ export default function ProgressPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"metrics" | "prs" | "ai">("metrics");
 
-  const { data: summary, isLoading: isLoadingSummary } = useQuery({
+  const { data: summary, isLoading: isLoadingSummary, isError: isErrorSummary, error: summaryError, refetch: refetchSummary } = useQuery({
     queryKey: ["progress", "summary"],
     queryFn: getProgressSummary,
   });
 
-  const { data: history, isLoading: isLoadingHistory } = useQuery({
+  const { data: history, isLoading: isLoadingHistory, isError: isErrorHistory, error: historyError, refetch: refetchHistory } = useQuery({
     queryKey: ["progress", "history"],
     queryFn: getProgressHistory,
   });
@@ -94,7 +97,7 @@ export default function ProgressPage() {
   });
 
   const resetForm = () => {
-    setDate(new Date().toISOString().split("T")[0]);
+    setDate(getLocalDateString());
     setWeight("");
     setBodyFat("");
     setWaist("");
@@ -124,15 +127,49 @@ export default function ProgressPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    const parsedWeight = Number(weight);
+    if (!Number.isFinite(parsedWeight) || parsedWeight < 20 || parsedWeight > 500) {
+      toast.error("Weight must be between 20 and 500 kg");
+      return;
+    }
+
     const data: CreateProgressEntryRequest = {
       date,
-      weight: Number(weight),
+      weight: parsedWeight,
     };
 
-    if (bodyFat) data.bodyFatPercentage = Number(bodyFat);
-    if (waist) data.waist = Number(waist);
-    if (chest) data.chest = Number(chest);
-    if (arm) data.arm = Number(arm);
+    if (bodyFat) {
+      const val = Number(bodyFat);
+      if (!Number.isFinite(val)) {
+        toast.error("Please enter a valid body fat percentage");
+        return;
+      }
+      data.bodyFatPercentage = val;
+    }
+    if (waist) {
+      const val = Number(waist);
+      if (!Number.isFinite(val)) {
+        toast.error("Please enter a valid waist measurement");
+        return;
+      }
+      data.waist = val;
+    }
+    if (chest) {
+      const val = Number(chest);
+      if (!Number.isFinite(val)) {
+        toast.error("Please enter a valid chest measurement");
+        return;
+      }
+      data.chest = val;
+    }
+    if (arm) {
+      const val = Number(arm);
+      if (!Number.isFinite(val)) {
+        toast.error("Please enter a valid arm measurement");
+        return;
+      }
+      data.arm = val;
+    }
 
     if (editingId) {
       updateMutation.mutate({ id: editingId, data });
@@ -141,13 +178,18 @@ export default function ProgressPage() {
     }
   };
 
+  const validChartEntries = (history || [])
+    .filter((e): e is ProgressEntry => Boolean(e && typeof e.weight === "number" && Number.isFinite(e.weight) && Boolean(e.date)))
+    .slice()
+    .reverse();
+
   // Chart Data preparation (ascending order for the chart)
   const chartData = {
-    labels: (history || []).slice().reverse().map(e => formatDate(e.date, "short")),
+    labels: validChartEntries.map(e => formatDate(e.date, "short")),
     datasets: [
       {
         label: 'Weight (kg)',
-        data: (history || []).slice().reverse().map(e => e.weight),
+        data: validChartEntries.map(e => e.weight),
         borderColor: '#0891b2',
         backgroundColor: 'rgba(8, 145, 178, 0.1)',
         borderWidth: 2,
@@ -221,6 +263,24 @@ export default function ProgressPage() {
           Track your weight, body measurements, and visualize your progress over time.
         </p>
       </div>
+
+      {(isErrorSummary || isErrorHistory) && (
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="alert">
+          <p className="text-sm font-semibold text-red-700">
+            {getErrorMessage(summaryError || historyError)}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void refetchSummary();
+              void refetchHistory();
+            }}
+            className="rounded-lg border border-red-200 bg-white px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-100 transition min-h-[40px] w-fit"
+          >
+            Try Again
+          </button>
+        </div>
+      )}
 
       {/* SUMMARY STATS */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -408,7 +468,7 @@ export default function ProgressPage() {
           <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
             <h2 className="mb-6 text-xl font-bold text-[#111827]">Weight Trend</h2>
             <div className="h-64">
-              {history && history.length > 0 ? (
+              {validChartEntries.length > 0 ? (
                 <Line data={chartData} options={chartOptions} />
               ) : (
                 <div className="flex h-full items-center justify-center text-[#6B7280] font-medium text-sm">

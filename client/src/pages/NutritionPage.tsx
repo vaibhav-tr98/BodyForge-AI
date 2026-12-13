@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useState, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import toast from "react-hot-toast";
 import { ChevronLeft, ChevronRight, PieChart, Search, Edit2, Trash2, Plus, Info, AlertTriangle, Target, Activity } from "lucide-react";
 import {
   getNutritionEntries,
@@ -9,27 +10,13 @@ import {
   deleteNutritionEntry,
   searchFoods
 } from "../services/nutrition.service";
+import { getErrorMessage } from "../services/api";
+import { getLocalDateString, shiftDateString, formatFriendlyDateLabel } from "../utils/date";
 import NaturalLanguageLogger from "../components/nutrition/NaturalLanguageLogger";
 import MealImageLogger from "../components/nutrition/MealImageLogger";
 import NutritionTrendsChart from "../components/nutrition/NutritionTrendsChart";
 import { NutritionAnalysisSection } from "../components/dashboard/NutritionAnalysisSection";
 import type { NutritionEntry, NutritionFood, UpdateNutritionEntryRequest } from "../types";
-
-// Format date nicely (e.g. Today, Yesterday, Sep 12)
-function formatFriendlyDate(dateStr: string) {
-  const d = new Date(dateStr);
-  const now = new Date();
-
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  const dDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-
-  if (dDay.getTime() === today.getTime()) return "Today";
-  if (dDay.getTime() === yesterday.getTime()) return "Yesterday";
-
-  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined };
-  return new Intl.DateTimeFormat(undefined, options).format(d);
-}
 
 function MacroBar({ label, consumed, target, color }: { label: string, consumed: number, target?: number, color: string }) {
   const percentage = target && target > 0 ? Math.min(100, Math.round((consumed / target) * 100)) : 0;
@@ -54,9 +41,13 @@ function MacroBar({ label, consumed, target, color }: { label: string, consumed:
 }
 
 export default function NutritionPage() {
-  const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [date, setDate] = useState(() => getLocalDateString());
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<NutritionEntry | null>(null);
+
+  const foodNameId = useId();
+  const quantityId = useId();
+  const unitId = useId();
 
   // Form state
   const [searchQuery, setSearchQuery] = useState("");
@@ -82,35 +73,48 @@ export default function NutritionPage() {
     queryFn: () => getNutritionEntries(date),
   });
 
-  const { data: foodResults } = useQuery({
+  const { data: foodResults, isError: foodSearchIsError, error: foodSearchError } = useQuery({
     queryKey: ["nutrition", "foods", "search", searchQuery],
     queryFn: () => searchFoods(searchQuery),
-    enabled: searchQuery.length > 0 && isDropdownOpen,
+    enabled: searchQuery.trim().length > 0 && isDropdownOpen,
+    retry: 0,
   });
 
   const addMutation = useMutation({
     mutationFn: createNutritionEntry,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["nutrition", "entries", date] });
-      queryClient.invalidateQueries({ queryKey: ["nutrition", "today-overview", date] });
+      toast.success("Entry logged!");
+      queryClient.invalidateQueries({ queryKey: ["nutrition"] });
+      queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
       resetForm();
+    },
+    onError: (err) => {
+      toast.error(getErrorMessage(err));
     },
   });
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateNutritionEntryRequest }) => updateNutritionEntry(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["nutrition", "entries", date] });
-      queryClient.invalidateQueries({ queryKey: ["nutrition", "today-overview", date] });
+      toast.success("Entry updated!");
+      queryClient.invalidateQueries({ queryKey: ["nutrition"] });
+      queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
       resetForm();
+    },
+    onError: (err) => {
+      toast.error(getErrorMessage(err));
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: deleteNutritionEntry,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["nutrition", "entries", date] });
-      queryClient.invalidateQueries({ queryKey: ["nutrition", "today-overview", date] });
+      toast.success("Entry deleted");
+      queryClient.invalidateQueries({ queryKey: ["nutrition"] });
+      queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
+    },
+    onError: (err) => {
+      toast.error(getErrorMessage(err));
     },
   });
 
@@ -153,6 +157,18 @@ export default function NutritionPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!searchQuery.trim()) {
+      toast.error("Please enter a food name.");
+      return;
+    }
+    if (!unit.trim()) {
+      toast.error("Please specify a unit.");
+      return;
+    }
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      setQuantityError("Quantity must be greater than 0.");
+      return;
+    }
     if (!isMeasurementUnit(unit) && !Number.isInteger(quantity)) {
       setQuantityError(`Quantity for "${unit}" must be a whole number.`);
       return;
@@ -161,9 +177,9 @@ export default function NutritionPage() {
 
     const data = {
       date,
-      foodName: searchQuery,
+      foodName: searchQuery.trim(),
       quantity,
-      unit,
+      unit: unit.trim(),
     };
 
     if (editingEntry) {
@@ -174,10 +190,13 @@ export default function NutritionPage() {
   };
 
   const changeDate = (offset: number) => {
-    const d = new Date(date);
-    d.setDate(d.getDate() + offset);
-    setDate(d.toISOString().split("T")[0]);
+    setDate((prev) => shiftDateString(prev, offset));
   };
+
+  const analysisDateObj = (() => {
+    const [y, m, d] = date.split("-").map(Number);
+    return y && m && d ? new Date(y, m - 1, d) : new Date();
+  })();
 
   // Local Macro Preview Calculation
   let preview: { calories: number; protein: number; carbs: number; fat: number } | null = null;
@@ -220,13 +239,23 @@ export default function NutritionPage() {
 
         {/* Date Navigation */}
         <div className="flex items-center gap-2 bg-[#FFFFFF] border border-[#E5E7EB] rounded-lg p-1 shadow-sm w-fit">
-          <button onClick={() => changeDate(-1)} className="p-2 text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-md">
+          <button
+            type="button"
+            onClick={() => changeDate(-1)}
+            aria-label="Previous day"
+            className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-md"
+          >
             <ChevronLeft size={20} />
           </button>
           <div className="px-4 py-1 font-bold text-[#111827] min-w-[100px] text-center">
-            {formatFriendlyDate(date)}
+            {formatFriendlyDateLabel(date)}
           </div>
-          <button onClick={() => changeDate(1)} className="p-2 text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-md">
+          <button
+            type="button"
+            onClick={() => changeDate(1)}
+            aria-label="Next day"
+            className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-md"
+          >
             <ChevronRight size={20} />
           </button>
         </div>
@@ -306,12 +335,13 @@ export default function NutritionPage() {
 
                 <div className="grid gap-4 sm:grid-cols-12 mb-5">
                   <div className="sm:col-span-6 relative">
-                    <label className="block text-sm font-bold text-[#111827] mb-1.5">Food Name</label>
+                    <label htmlFor={foodNameId} className="block text-sm font-bold text-[#111827] mb-1.5">Food Name</label>
                     <div className="relative">
                       <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                         <Search size={16} className="text-[#6B7280]" />
                       </div>
                       <input
+                        id={foodNameId}
                         required
                         type="text"
                         value={searchQuery}
@@ -326,20 +356,26 @@ export default function NutritionPage() {
                       />
                     </div>
 
-                    {isDropdownOpen && searchQuery.length > 0 && foodResults && (
+                    {isDropdownOpen && searchQuery.trim().length > 0 && (foodResults || foodSearchIsError) && (
                       <div className="absolute z-50 mt-1 w-full bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl shadow-xl overflow-hidden">
-                        {foodResults.length > 0 ? (
+                        {foodSearchIsError ? (
+                          <div className="px-4 py-3 text-xs text-red-600 font-medium" role="alert">
+                            {getErrorMessage(foodSearchError)}
+                          </div>
+                        ) : foodResults && foodResults.length > 0 ? (
                           <ul className="max-h-60 overflow-y-auto">
                             {foodResults.map((food, i) => (
-                              <li
-                                key={i}
-                                onClick={() => handleSelectFood(food)}
-                                className="px-4 py-3 hover:bg-[#F7F8FA] cursor-pointer text-[#111827] border-b border-[#E5E7EB] last:border-0 transition"
-                              >
-                                <div className="font-bold">{food.name}</div>
-                                <div className="text-xs text-[#6B7280] font-medium mt-0.5">
-                                  {food.calories} kcal / {food.baseQuantity}{food.baseUnit}
-                                </div>
+                              <li key={food._id || i} className="border-b border-[#E5E7EB] last:border-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectFood(food)}
+                                  className="w-full text-left px-4 py-3 hover:bg-[#F7F8FA] cursor-pointer text-[#111827] transition focus:outline-none focus:bg-[#F1F3F5]"
+                                >
+                                  <div className="font-bold">{food.name}</div>
+                                  <div className="text-xs text-[#6B7280] font-medium mt-0.5">
+                                    {food.calories} kcal / {food.baseQuantity}{food.baseUnit}
+                                  </div>
+                                </button>
                               </li>
                             ))}
                           </ul>
@@ -351,8 +387,9 @@ export default function NutritionPage() {
                   </div>
 
                   <div className="sm:col-span-3">
-                    <label className="block text-sm font-bold text-[#111827] mb-1.5">Quantity</label>
+                    <label htmlFor={quantityId} className="block text-sm font-bold text-[#111827] mb-1.5">Quantity</label>
                     <input
+                      id={quantityId}
                       required
                       type="number"
                       min="0.1"
@@ -361,12 +398,13 @@ export default function NutritionPage() {
                       onChange={e => setQuantity(parseFloat(e.target.value) || 0)}
                       className={`w-full bg-[#F7F8FA] border ${quantityError ? 'border-red-500' : 'border-[#E5E7EB]'} rounded-xl px-4 py-2.5 text-[#111827] font-medium focus:outline-none focus:border-cyan-500 focus:bg-[#FFFFFF] transition min-h-[44px]`}
                     />
-                    {quantityError && <p className="text-red-500 text-xs mt-1 font-medium">{quantityError}</p>}
+                    {quantityError && <p className="text-red-600 text-xs mt-1 font-medium" role="alert">{quantityError}</p>}
                   </div>
 
                   <div className="sm:col-span-3">
-                    <label className="block text-sm font-bold text-[#111827] mb-1.5">Unit</label>
+                    <label htmlFor={unitId} className="block text-sm font-bold text-[#111827] mb-1.5">Unit</label>
                     <input
+                      id={unitId}
                       required
                       type="text"
                       value={unit}
@@ -418,7 +456,9 @@ export default function NutritionPage() {
                   </button>
                 </div>
                 {(addMutation.isError || updateMutation.isError) && (
-                  <p className="text-red-500 text-sm mt-3 text-right font-medium">Error saving entry. Please verify food name and unit.</p>
+                  <p className="text-red-600 text-sm mt-3 text-right font-medium" role="alert">
+                    {getErrorMessage(addMutation.error || updateMutation.error)}
+                  </p>
                 )}
               </form>
             )}
@@ -506,7 +546,7 @@ export default function NutritionPage() {
              </div>
           )}
           {/* AI Nutrition Analysis */}
-          <NutritionAnalysisSection date={new Date(date)} />
+          <NutritionAnalysisSection date={analysisDateObj} />
         </div>
       </div>
     </div>

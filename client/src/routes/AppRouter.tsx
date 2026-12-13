@@ -1,4 +1,3 @@
-import ProgramAnalyticsPage from "../pages/ProgramAnalyticsPage";
 import { createBrowserRouter } from "react-router-dom";
 
 import MainLayout from "../components/layout/MainLayout";
@@ -9,22 +8,26 @@ import ProtectedLayout from "../components/layout/ProtectedLayout";
 import HomePage from "../pages/HomePage";
 import LoginPage from "../pages/LoginPage";
 import RegisterPage from "../pages/RegisterPage";
-import DashboardPage from "../pages/DashboardPage";
-import OnboardingPage from "../pages/OnboardingPage";
-import ProfilePage from "../pages/ProfilePage";
 import NotFoundPage from "../pages/NotFoundPage";
-import NutritionPage from "../pages/NutritionPage";
-import ProgressPage from "../pages/ProgressPage";
-import ProgramsPage from "../pages/ProgramsPage";
-import ProgramBuilderPage from "../pages/ProgramBuilderPage";
-import WorkoutListPage from "../pages/workouts/WorkoutListPage";
-import WorkoutCreatePage from "../pages/workouts/WorkoutCreatePage";
-import WorkoutDetailPage from "../pages/workouts/WorkoutDetailPage";
-import WorkoutEditPage from "../pages/workouts/WorkoutEditPage";
-import WorkoutSessionPage from "../pages/workouts/WorkoutSessionPage";
-import WorkoutHistoryPage from "../pages/workouts/WorkoutHistoryPage";
-import WorkoutSessionDetailPage from "../pages/workouts/WorkoutSessionDetailPage";
-import AICoachPage from "../pages/AICoachPage";
+
+import {
+  DashboardRoute,
+  AICoachRoute,
+  OnboardingRoute,
+  ProfileRoute,
+  NutritionRoute,
+  ProgressRoute,
+  ProgramsRoute,
+  ProgramBuilderRoute,
+  ProgramAnalyticsRoute,
+  WorkoutListRoute,
+  WorkoutCreateRoute,
+  WorkoutDetailRoute,
+  WorkoutEditRoute,
+  WorkoutSessionRoute,
+  WorkoutHistoryRoute,
+  WorkoutSessionDetailRoute,
+} from "./lazyRoutes";
 
 export const router = createBrowserRouter([
   // ── Public website ──────────────────────────────────────────────────────────
@@ -36,6 +39,10 @@ export const router = createBrowserRouter([
       {
         index: true,
         element: <HomePage />,
+      },
+      {
+        path: "*",
+        element: <NotFoundPage />,
       },
     ],
   },
@@ -66,71 +73,71 @@ export const router = createBrowserRouter([
     children: [
       {
         path: "/dashboard",
-        element: <DashboardPage />,
+        element: <DashboardRoute />,
       },
       {
         path: "/coach",
-        element: <AICoachPage />,
+        element: <AICoachRoute />,
       },
       {
         path: "/ai-coach",
-        element: <AICoachPage />,
+        element: <AICoachRoute />,
       },
       {
         path: "/onboarding",
-        element: <OnboardingPage />,
+        element: <OnboardingRoute />,
       },
       {
         path: "/profile",
-        element: <ProfilePage />,
+        element: <ProfileRoute />,
       },
       {
         path: "/nutrition",
-        element: <NutritionPage />,
+        element: <NutritionRoute />,
       },
       {
         path: "/progress",
-        element: <ProgressPage />,
+        element: <ProgressRoute />,
       },
       {
         path: "/programs",
-        element: <ProgramsPage />,
+        element: <ProgramsRoute />,
       },
       {
         path: "/programs/builder",
-        element: <ProgramBuilderPage />,
+        element: <ProgramBuilderRoute />,
       },
       {
         path: "/programs/:id/analytics",
-        element: <ProgramAnalyticsPage />,
+        element: <ProgramAnalyticsRoute />,
       },
       {
         path: "/workouts",
-        element: <WorkoutListPage />,
+        element: <WorkoutListRoute />,
       },
       {
         path: "/workouts/new",
-        element: <WorkoutCreatePage />,
+        element: <WorkoutCreateRoute />,
       },
       {
         path: "/workouts/:id",
-        element: <WorkoutDetailPage />,
+        element: <WorkoutDetailRoute />,
       },
       {
         path: "/workouts/:id/edit",
-        element: <WorkoutEditPage />,
+        element: <WorkoutEditRoute />,
       },
       {
         path: "/workouts/session/:id",
-        element: <WorkoutSessionPage />,
+        element: <WorkoutSessionRoute />,
       },
       {
         path: "/workouts/history",
-        element: <WorkoutHistoryPage />,
+        element: <WorkoutHistoryRoute />,
       },
       {
         path: "/workouts/session/:id/detail",
-        element: <WorkoutSessionDetailPage />,
+        element: <WorkoutSessionDetailRoute />,
       },
     ],
   },

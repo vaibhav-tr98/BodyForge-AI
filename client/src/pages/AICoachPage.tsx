@@ -169,7 +169,7 @@ export const AICoachPage: React.FC = () => {
   return (
     <div
       className="flex flex-col h-[calc(100dvh-8rem)] md:h-[calc(100vh-6.5rem)] rounded-2xl border border-gray-200 bg-white shadow-xs overflow-hidden"
-      role="main"
+      role="region"
       aria-label="AI Coach Conversation"
     >
       <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -209,7 +209,7 @@ export const AICoachPage: React.FC = () => {
                 <h1 className="text-sm font-bold text-gray-900 truncate leading-tight">
                   {headerTitle}
                 </h1>
-                <p className="text-[11px] text-gray-400 truncate">
+                <p className="text-[11px] text-[#6B7280] truncate">
                   Personalized fitness coaching intelligence
                 </p>
               </div>

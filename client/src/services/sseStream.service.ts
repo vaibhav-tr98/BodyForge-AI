@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { getSafeHttpStatusMessage } from "./apiHelpers";
 import type {
   GenerateResponse,
   SSEChunkPayload,
@@ -182,20 +183,19 @@ export async function streamAICoachingResponse(
 
   // Handle HTTP error responses
   if (!response.ok) {
-    let errorMessage = `HTTP ${response.status}: ${response.statusText || "Request failed"}`;
+    let parsedBody: unknown;
     try {
-      const errorJson = await response.json();
-      if (errorJson && typeof errorJson.message === "string") {
-        errorMessage = errorJson.message;
-      }
+      parsedBody = await response.json();
     } catch {
       try {
-        const errorText = await response.text();
-        if (errorText) errorMessage = errorText;
+        parsedBody = await response.text();
       } catch {
-        // Fall back to status text
+        parsedBody = undefined;
       }
     }
+
+    const fallbackMsg = `HTTP ${response.status}: ${response.statusText || "Request failed"}`;
+    const errorMessage = getSafeHttpStatusMessage(response.status, parsedBody, fallbackMsg);
 
     const httpError = new SSEStreamError(errorMessage, response.status);
     callbacks?.onError?.(httpError);

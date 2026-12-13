@@ -139,9 +139,13 @@ describe("Nutrition Service - analyzeMealImage (M4.2.4)", () => {
 
     const result: AnalyzeLogResponse = await analyzeLog("2 boiled eggs");
 
-    expect(api.post).toHaveBeenCalledWith("/api/nutrition/analyze-log", {
-      text: "2 boiled eggs",
-    });
+    expect(api.post).toHaveBeenCalledWith(
+      "/api/nutrition/analyze-log",
+      {
+        text: "2 boiled eggs",
+      },
+      { timeout: 45000 }
+    );
     expect(result).toEqual(mockLogResponse);
   });
 });

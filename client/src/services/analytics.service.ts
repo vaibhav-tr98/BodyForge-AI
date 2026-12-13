@@ -60,7 +60,10 @@ class AnalyticsService {
   }
 
   public async getProgressAnalysis(date: string): Promise<import("../types/progressAnalysis.types").ProgressAnalysisDTO> {
-    const response = await api.get<ApiResponse<import("../types/progressAnalysis.types").ProgressAnalysisDTO>>(`/api/analytics/progress-analysis?date=${encodeURIComponent(date)}`);
+    const response = await api.get<ApiResponse<import("../types/progressAnalysis.types").ProgressAnalysisDTO>>(
+      `/api/analytics/progress-analysis?date=${encodeURIComponent(date)}`,
+      { timeout: 45000 }
+    );
     if (!response.data.success || !response.data.data) {
       throw new Error(response.data.message || "Failed to fetch progress analysis");
     }
@@ -68,7 +71,10 @@ class AnalyticsService {
   }
 
   public async getNutritionAnalysis(date: string): Promise<import("../types/nutritionAnalysis.types").NutritionAnalysisDTO> {
-    const response = await api.get<ApiResponse<import("../types/nutritionAnalysis.types").NutritionAnalysisDTO>>(`/api/analytics/nutrition-analysis?date=${encodeURIComponent(date)}`);
+    const response = await api.get<ApiResponse<import("../types/nutritionAnalysis.types").NutritionAnalysisDTO>>(
+      `/api/analytics/nutrition-analysis?date=${encodeURIComponent(date)}`,
+      { timeout: 45000 }
+    );
     if (!response.data.success || !response.data.data) {
       throw new Error(response.data.message || "Failed to fetch nutrition analysis");
     }
@@ -76,14 +82,20 @@ class AnalyticsService {
   }
 
   public async getWorkoutAnalysis(date: string): Promise<import("../types/workoutAnalysis.types").WorkoutAnalysisDTO> {
-    const response = await api.get<ApiResponse<import("../types/workoutAnalysis.types").WorkoutAnalysisDTO>>(`/api/analytics/workout-analysis?date=${encodeURIComponent(date)}`);
+    const response = await api.get<ApiResponse<import("../types/workoutAnalysis.types").WorkoutAnalysisDTO>>(
+      `/api/analytics/workout-analysis?date=${encodeURIComponent(date)}`,
+      { timeout: 45000 }
+    );
     if (!response.data.success || !response.data.data) {
       throw new Error(response.data.message || "Failed to fetch workout analysis");
     }
     return response.data.data;
   }
   public async getDailySummary(date: string): Promise<import("../types/dailySummary.types").DailySummaryDTO> {
-    const response = await api.get<ApiResponse<import("../types/dailySummary.types").DailySummaryDTO>>(`/api/analytics/daily-summary?date=${encodeURIComponent(date)}`);
+    const response = await api.get<ApiResponse<import("../types/dailySummary.types").DailySummaryDTO>>(
+      `/api/analytics/daily-summary?date=${encodeURIComponent(date)}`,
+      { timeout: 45000 }
+    );
     if (!response.data.success || !response.data.data) {
       throw new Error(response.data.message || "Failed to fetch daily summary");
     }

@@ -1,8 +1,10 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Edit3 } from "lucide-react";
+import toast from "react-hot-toast";
 import { getWorkoutById, getTodayRecommendation } from "../../services/workout.service";
 import { startWorkout, getActiveWorkout } from "../../services/workoutSession.service";
+import { getErrorMessage } from "../../services/api";
 import Loader from "../../components/ui/Loader";
 import ProgressionTargetPreview from "./components/ProgressionTargetPreview";
 
@@ -20,7 +22,7 @@ export default function WorkoutDetailPage() {
 
   const isRecommended = recommendationData?.recommendation?.workoutId === id;
 
-  const { data: workout, isLoading, isError } = useQuery({
+  const { data: workout, isLoading, isError, error: loadError, refetch } = useQuery({
     queryKey: ["workouts", id],
     queryFn: () => getWorkoutById(id!),
     enabled: !!id,
@@ -37,8 +39,8 @@ export default function WorkoutDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["activeWorkout"] });
       navigate(`/workouts/session/${session.id}`);
     },
-    onError: (error: any) => {
-      alert(error.message || "Failed to start workout");
+    onError: (error: unknown) => {
+      toast.error(getErrorMessage(error));
     },
   });
 
@@ -52,8 +54,15 @@ export default function WorkoutDetailPage() {
 
   if (isError || !workout) {
     return (
-      <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-6 text-center text-red-400">
-        Failed to load workout details. Please try again.
+      <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-700 space-y-3">
+        <p className="font-semibold">{getErrorMessage(loadError)}</p>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-white px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-100 min-h-[40px]"
+        >
+          Try Again
+        </button>
       </div>
     );
   }

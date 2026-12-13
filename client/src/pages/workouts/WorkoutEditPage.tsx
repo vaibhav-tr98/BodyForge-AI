@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getWorkoutById, updateWorkout } from "../../services/workout.service";
+import { getErrorMessage } from "../../services/api";
 import WorkoutForm from "./components/WorkoutForm";
 import Loader from "../../components/ui/Loader";
 
@@ -10,7 +11,7 @@ export default function WorkoutEditPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const { data: workout, isLoading, isError } = useQuery({
+  const { data: workout, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["workouts", id],
     queryFn: () => getWorkoutById(id!),
     enabled: !!id,
@@ -24,8 +25,8 @@ export default function WorkoutEditPage() {
       queryClient.invalidateQueries({ queryKey: ["workouts", id] });
       navigate(`/workouts/${id}`);
     },
-    onError: (error) => {
-      toast.error(error.message || "Failed to update workout");
+    onError: (err) => {
+      toast.error(getErrorMessage(err));
     },
   });
 
@@ -39,8 +40,15 @@ export default function WorkoutEditPage() {
 
   if (isError || !workout) {
     return (
-      <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-6 text-center text-red-400">
-        Failed to load workout. Please try again.
+      <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-700 space-y-3">
+        <p className="font-semibold">{getErrorMessage(error)}</p>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-white px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-100 min-h-[40px]"
+        >
+          Try Again
+        </button>
       </div>
     );
   }

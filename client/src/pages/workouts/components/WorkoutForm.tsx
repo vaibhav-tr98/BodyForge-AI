@@ -247,7 +247,14 @@ export default function WorkoutForm({
                     <input
                       type="number"
                       step="0.5"
-                      {...register(`exercises.${index}.weight`, { valueAsNumber: true })}
+                      min={0}
+                      {...register(`exercises.${index}.weight`, {
+                        setValueAs: (v) => {
+                          if (v === "" || v === null || v === undefined) return undefined;
+                          const num = Number(v);
+                          return Number.isNaN(num) ? undefined : num;
+                        },
+                      })}
                       className="mt-1 block w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 py-2 text-base sm:text-sm text-[#111827] placeholder-[#9CA3AF] focus:border-cyan-500 focus:bg-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-cyan-500 transition"
                       placeholder="Optional"
                     />
@@ -284,8 +291,19 @@ export default function WorkoutForm({
 
       {/* ── Exercise Selector Modal ──────────────────────────────────────── */}
       {selectingExerciseIndex !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-3xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select exercise"
+          onClick={() => setSelectingExerciseIndex(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setSelectingExerciseIndex(null);
+            }
+          }}
+        >
+          <div className="w-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
             <ExerciseSelector
               onSelect={(exercise) => {
                 setValue(`exercises.${selectingExerciseIndex}.name`, exercise.name, {

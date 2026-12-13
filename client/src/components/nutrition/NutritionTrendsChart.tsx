@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { TrendingUp, Utensils } from "lucide-react";
 import { getNutritionHistory } from "../../services/nutrition.service";
+import { formatShortDateLabel } from "../../utils/date";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -26,10 +27,8 @@ ChartJS.register(
   Filler
 );
 
-function formatShortDate(dateStr: string): string {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  const d = new Date(Date.UTC(year, month - 1, day));
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+function toFiniteNonNegative(val: unknown): number {
+  return typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : 0;
 }
 
 export default function NutritionTrendsChart() {
@@ -42,16 +41,18 @@ export default function NutritionTrendsChart() {
     staleTime: 5 * 60 * 1000,
   });
 
-  const dayList = history?.days || [];
-  const labels = dayList.map((d) => formatShortDate(d.date));
-  const hasData = dayList.some((d) => d.calories > 0 || d.protein > 0);
+  const dayList = (history?.days || []).filter(Boolean);
+  const labels = dayList.map((d) => formatShortDateLabel(d.date));
+  const hasData = dayList.some(
+    (d) => toFiniteNonNegative(d.calories) > 0 || toFiniteNonNegative(d.protein) > 0
+  );
 
   const caloriesChartData = {
     labels,
     datasets: [
       {
         label: "Calories (kcal)",
-        data: dayList.map((d) => d.calories),
+        data: dayList.map((d) => toFiniteNonNegative(d.calories)),
         borderColor: "#0891b2", // cyan-600
         backgroundColor: "rgba(8, 145, 178, 0.1)",
         borderWidth: 2.5,
@@ -70,7 +71,7 @@ export default function NutritionTrendsChart() {
     datasets: [
       {
         label: "Protein (g)",
-        data: dayList.map((d) => d.protein),
+        data: dayList.map((d) => toFiniteNonNegative(d.protein)),
         borderColor: "#10b981", // emerald-500
         backgroundColor: "rgba(16, 185, 129, 0.05)",
         borderWidth: 2,
@@ -82,7 +83,7 @@ export default function NutritionTrendsChart() {
       },
       {
         label: "Carbs (g)",
-        data: dayList.map((d) => d.carbs),
+        data: dayList.map((d) => toFiniteNonNegative(d.carbs)),
         borderColor: "#f59e0b", // amber-500
         backgroundColor: "rgba(245, 158, 11, 0.05)",
         borderWidth: 2,
@@ -94,7 +95,7 @@ export default function NutritionTrendsChart() {
       },
       {
         label: "Fat (g)",
-        data: dayList.map((d) => d.fat),
+        data: dayList.map((d) => toFiniteNonNegative(d.fat)),
         borderColor: "#ec4899", // pink-500
         backgroundColor: "rgba(236, 72, 153, 0.05)",
         borderWidth: 2,
@@ -223,7 +224,7 @@ export default function NutritionTrendsChart() {
               Avg Daily Calories
             </span>
             <span className="text-lg sm:text-xl font-bold text-[#111827]">
-              {history.averageCalories.toLocaleString()} <span className="text-xs font-normal text-[#6B7280]">kcal</span>
+              {toFiniteNonNegative(history.averageCalories).toLocaleString()} <span className="text-xs font-normal text-[#6B7280]">kcal</span>
             </span>
           </div>
 
@@ -232,7 +233,7 @@ export default function NutritionTrendsChart() {
               Avg Protein
             </span>
             <span className="text-lg sm:text-xl font-bold text-emerald-900">
-              {history.averageProtein} <span className="text-xs font-normal text-emerald-700">g</span>
+              {toFiniteNonNegative(history.averageProtein)} <span className="text-xs font-normal text-emerald-700">g</span>
             </span>
           </div>
 
@@ -241,7 +242,7 @@ export default function NutritionTrendsChart() {
               Avg Carbs
             </span>
             <span className="text-lg sm:text-xl font-bold text-amber-900">
-              {history.averageCarbs} <span className="text-xs font-normal text-amber-700">g</span>
+              {toFiniteNonNegative(history.averageCarbs)} <span className="text-xs font-normal text-amber-700">g</span>
             </span>
           </div>
 
@@ -250,7 +251,7 @@ export default function NutritionTrendsChart() {
               Avg Fat
             </span>
             <span className="text-lg sm:text-xl font-bold text-pink-900">
-              {history.averageFat} <span className="text-xs font-normal text-pink-700">g</span>
+              {toFiniteNonNegative(history.averageFat)} <span className="text-xs font-normal text-pink-700">g</span>
             </span>
           </div>
         </div>

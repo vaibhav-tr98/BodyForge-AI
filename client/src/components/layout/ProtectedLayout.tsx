@@ -45,6 +45,13 @@ export default function ProtectedLayout() {
     { name: "Progress", path: "/progress", icon: LineChart },
   ];
 
+  const desktopNavItems = [
+    navItems[0],
+    navItems[1],
+    { name: "Programs", path: "/programs", icon: Dumbbell },
+    ...navItems.slice(2),
+  ];
+
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-[#111827]">
       {/* Top navigation - App Shell Header */}
@@ -60,16 +67,16 @@ export default function ProtectedLayout() {
             </Link>
 
             {/* Desktop Navigation (>= 768px) */}
-            <nav className="hidden items-center gap-6 md:flex" id="main-nav">
-              {navItems.map((item) => {
+            <nav className="hidden items-center gap-5 lg:gap-6 md:flex" id="main-nav" aria-label="Main navigation">
+              {desktopNavItems.map((item) => {
                 const active = isActive(item.path);
                 return (
                   <Link
                     key={item.path}
                     to={item.path}
                     aria-current={active ? "page" : undefined}
-                    className={`text-sm font-medium transition-colors ${
-                      active ? "text-cyan-600" : "text-[#6B7280] hover:text-[#111827]"
+                    className={`text-sm font-medium transition-colors rounded-md px-1 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
+                      active ? "text-cyan-700 font-semibold" : "text-[#4B5563] hover:text-[#111827]"
                     }`}
                   >
                     {item.name}
@@ -84,8 +91,8 @@ export default function ProtectedLayout() {
               {/* Profile Link (Desktop & Mobile) */}
               <Link
                 to="/profile"
-                className="flex items-center gap-2 rounded-full p-1 transition-colors hover:bg-[#F1F3F5] sm:pr-3 sm:pl-1"
-                aria-label="Profile"
+                className="flex items-center gap-2 rounded-full p-1 transition-colors hover:bg-[#F1F3F5] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 sm:pr-3 sm:pl-1 min-h-[40px]"
+                aria-label={user?.name ? `Profile (${user.name})` : "Profile"}
               >
                 <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F1F3F5] text-cyan-700">
                   <User size={18} />

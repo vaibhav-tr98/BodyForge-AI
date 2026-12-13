@@ -2,13 +2,14 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAICoaching } from '../../hooks/useAICoaching';
 import { Sparkles, Target, ArrowRight } from 'lucide-react';
+import { getLocalDateString } from '../../utils/date';
 
 interface BodyForgeCoachSectionProps {
   date?: Date;
 }
 
 export const BodyForgeCoachSection: React.FC<BodyForgeCoachSectionProps> = ({ date = new Date() }) => {
-  const dateString = date.toISOString().split('T')[0];
+  const dateString = getLocalDateString(date);
   const { data, isLoading, isError } = useAICoaching(dateString);
 
   if (isLoading) {

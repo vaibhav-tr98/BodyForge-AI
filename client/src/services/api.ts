@@ -1,6 +1,11 @@
 import axios from "axios";
 import toast from "react-hot-toast";
 import { resolveApiBaseUrl } from "../config/apiConfig";
+import { getErrorMessage, shouldRetryColdStartError } from "./apiHelpers";
+import { queryClient } from "../lib/queryClient";
+import { clearBodyForgeCache } from "../lib/queryPersister";
+
+export { getErrorMessage };
 
 const API_URL = resolveApiBaseUrl(import.meta.env.VITE_API_URL, import.meta.env.PROD);
 
@@ -10,29 +15,36 @@ export const api = axios.create({
   timeout: 15000,
 });
 
+let unauthorizedHandler: (() => Promise<void> | void) | null = null;
+let isHandlingUnauthorized = false;
+
+export function registerUnauthorizedHandler(handler: (() => Promise<void> | void) | null) {
+  unauthorizedHandler = handler;
+}
+
 // Attach JWT from localStorage on every request
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
+  const token = typeof localStorage !== "undefined" ? localStorage.getItem("token") : null;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
-// Handle timeouts, cold starts, and 401s globally
+// Handle safe idempotent cold-start timeouts and 401 session cleanup globally
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error.config;
+    const originalRequest = error?.config;
 
-    // Handle Axios timeout (Render cold start)
-    if (error.code === 'ECONNABORTED' && error.message.includes('timeout') && !originalRequest._retry) {
+    // Only retry safe idempotent requests on cold-start timeout
+    if (shouldRetryColdStartError(error) && originalRequest) {
       originalRequest._retry = true;
       toast.loading("Waking up server... this may take up to 60 seconds.", { id: "cold-start-toast" });
-      
+
       // Increase timeout for the retry to give Render time to spin up
       originalRequest.timeout = 60000;
-      
+
       try {
         const response = await api(originalRequest);
         toast.success("Server is awake!", { id: "cold-start-toast" });
@@ -43,39 +55,30 @@ api.interceptors.response.use(
       }
     }
 
-    if (error.response?.status === 401) {
-      // Avoid infinite redirects if already on login page
-      if (window.location.pathname !== "/login" && window.location.pathname !== "/register") {
-        localStorage.removeItem("token");
-        window.location.href = "/login";
+    if (error?.response?.status === 401) {
+      if (
+        typeof window !== "undefined" &&
+        window.location.pathname !== "/login" &&
+        window.location.pathname !== "/register" &&
+        !isHandlingUnauthorized
+      ) {
+        isHandlingUnauthorized = true;
+        try {
+          if (typeof localStorage !== "undefined") {
+            localStorage.removeItem("token");
+          }
+          if (unauthorizedHandler) {
+            await unauthorizedHandler();
+          } else {
+            queryClient.clear();
+            await clearBodyForgeCache().catch(() => undefined);
+          }
+        } finally {
+          window.location.href = "/login";
+        }
       }
     }
+
     return Promise.reject(error);
   }
 );
-
-/**
- * Extract a human-readable error message from an API error.
- * Prefers the backend's `message` field when available.
- */
-export function getErrorMessage(error: unknown): string {
-  if (axios.isAxiosError(error)) {
-    if (!error.response) {
-      if (error.message === "Network Error") {
-        return "Unable to connect to BodyForge AI server. Please try again.";
-      }
-      return error.message;
-    }
-    const data = error.response.data as
-      | { success: false; message?: string }
-      | undefined;
-    if (data?.message) {
-      return data.message;
-    }
-    return error.message || "An unexpected error occurred";
-  }
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return "An unexpected error occurred";
-}

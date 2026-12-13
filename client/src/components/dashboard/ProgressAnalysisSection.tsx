@@ -1,13 +1,14 @@
 import React from "react";
 import { Sparkles, CheckCircle2, AlertTriangle, ArrowRightCircle, RefreshCw } from "lucide-react";
 import { useProgressAnalysis } from "../../hooks/useProgressAnalysis";
+import { getLocalDateString } from "../../utils/date";
 
 interface ProgressAnalysisSectionProps {
   date?: Date;
 }
 
 export const ProgressAnalysisSection: React.FC<ProgressAnalysisSectionProps> = ({ date = new Date() }) => {
-  const dateString = date.toISOString().split("T")[0];
+  const dateString = getLocalDateString(date);
   const { data, isLoading, isError, refetch } = useProgressAnalysis(dateString);
 
   if (isLoading) {

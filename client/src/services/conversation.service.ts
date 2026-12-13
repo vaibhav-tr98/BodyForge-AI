@@ -129,7 +129,8 @@ class ConversationService {
   ): Promise<GenerateResponse> {
     const response = await api.post<ApiResponse<GenerateResponse>>(
       `/api/conversations/${encodeURIComponent(id)}/generate`,
-      { message, stream: false }
+      { message, stream: false },
+      { timeout: 45000 }
     );
     if (!response.data.success || !response.data.data) {
       throw new Error(response.data.message || "Failed to generate AI response");

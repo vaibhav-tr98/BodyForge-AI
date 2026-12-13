@@ -248,7 +248,7 @@ export default function OnboardingPage() {
           <button
             type="button"
             onClick={() => navigate("/dashboard")}
-            className="rounded-lg border border-slate-700 px-6 py-3 font-semibold text-slate-300 transition hover:border-slate-500"
+            className="rounded-lg border border-[#D1D5DB] bg-[#FFFFFF] px-6 py-3 font-semibold text-[#374151] transition hover:border-[#9CA3AF] hover:bg-[#F7F8FA] min-h-[44px]"
             id="onboarding-skip"
           >
             Skip

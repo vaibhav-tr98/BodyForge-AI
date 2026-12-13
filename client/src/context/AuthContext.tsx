@@ -3,12 +3,15 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import type { ReactNode } from "react";
+import axios from "axios";
 import type { User } from "../types";
 import { loginUser, registerUser } from "../services/auth.service";
 import { getProfile } from "../services/user.service";
+import { registerUnauthorizedHandler } from "../services/api";
 import { queryClient } from "../lib/queryClient";
 import { clearBodyForgeCache } from "../lib/queryPersister";
 
@@ -30,101 +33,144 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 const TOKEN_KEY = "token";
 
+function shouldInvalidateSessionOnError(error: unknown): boolean {
+  if (axios.isAxiosError(error) && error.response) {
+    const status = error.response.status;
+    return status === 401 || status === 403 || status === 404;
+  }
+  return false;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [hasValidTokenFallback, setHasValidTokenFallback] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(() =>
+    Boolean(typeof localStorage !== "undefined" && localStorage.getItem(TOKEN_KEY))
+  );
+  const currentUserIdRef = useRef<string | null>(null);
 
-  // ── helpers ─────────────────────────────────────────────────────────────────
+  const syncUser = useCallback(async (nextUser: User | null) => {
+    currentUserIdRef.current = nextUser?.id ?? null;
+    setUser(nextUser);
+    const { setSyncUserId } = await import("../lib/syncQueue");
+    setSyncUserId(nextUser?.id ?? null);
+  }, []);
 
   const clearAuth = useCallback(async () => {
-    localStorage.removeItem(TOKEN_KEY);
-    setUser((prevUser) => {
-      if (prevUser?.id) {
-        import("../lib/syncQueue").then(({ clearUserQueue }) => {
-          clearUserQueue(prevUser.id).catch(console.error);
-        });
-      }
-      return null;
-    });
+    const prevUserId = currentUserIdRef.current;
+    currentUserIdRef.current = null;
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+    setUser(null);
+    setHasValidTokenFallback(false);
     queryClient.clear();
-    clearBodyForgeCache().catch(console.error);
-    const { setSyncUserId } = await import("../lib/syncQueue");
+    await clearBodyForgeCache().catch(() => undefined);
+    const { clearUserQueue, setSyncUserId } = await import("../lib/syncQueue");
+    if (prevUserId) {
+      await clearUserQueue(prevUserId).catch(() => undefined);
+    }
     setSyncUserId(null);
   }, []);
 
+  const resetCacheForNewSession = useCallback(async () => {
+    queryClient.clear();
+    await clearBodyForgeCache().catch(() => undefined);
+  }, []);
+
   const storeToken = (token: string) => {
-    localStorage.setItem(TOKEN_KEY, token);
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(TOKEN_KEY, token);
+    }
   };
 
   // ── public API ──────────────────────────────────────────────────────────────
 
   const logout = useCallback(() => {
-    clearAuth();
+    void clearAuth();
   }, [clearAuth]);
 
   const refreshUser = useCallback(async () => {
     try {
       const userData = await getProfile();
-      setUser(userData);
-      const { setSyncUserId } = await import("../lib/syncQueue");
-      setSyncUserId(userData.id);
-    } catch (error: any) {
-      if (error?.response?.status === 401) {
-        clearAuth();
+      setHasValidTokenFallback(false);
+      await syncUser(userData);
+    } catch (error: unknown) {
+      if (shouldInvalidateSessionOnError(error)) {
+        await clearAuth();
       }
     }
-  }, [clearAuth]);
+  }, [clearAuth, syncUser]);
 
   const login = useCallback(
     async (email: string, password: string) => {
+      await resetCacheForNewSession();
       const { user: userData, token } = await loginUser(email, password);
       storeToken(token);
-      setUser(userData);
-      const { setSyncUserId } = await import("../lib/syncQueue");
-      setSyncUserId(userData.id);
+      setHasValidTokenFallback(false);
+      await syncUser(userData);
     },
-    [],
+    [resetCacheForNewSession, syncUser],
   );
 
   const register = useCallback(
     async (name: string, email: string, password: string) => {
+      await resetCacheForNewSession();
       const { user: userData, token } = await registerUser(
         name,
         email,
         password,
       );
       storeToken(token);
-      setUser(userData);
-      const { setSyncUserId } = await import("../lib/syncQueue");
-      setSyncUserId(userData.id);
+      setHasValidTokenFallback(false);
+      await syncUser(userData);
     },
-    [],
+    [resetCacheForNewSession, syncUser],
   );
+
+  // Register global 401 handler so api interceptor triggers deterministic cache eviction
+  useEffect(() => {
+    registerUnauthorizedHandler(clearAuth);
+    return () => registerUnauthorizedHandler(null);
+  }, [clearAuth]);
 
   // ── validate stored token on mount ──────────────────────────────────────────
 
   useEffect(() => {
-    const storedToken = localStorage.getItem(TOKEN_KEY);
+    let cancelled = false;
+    const storedToken = typeof localStorage !== "undefined" ? localStorage.getItem(TOKEN_KEY) : null;
     if (!storedToken) {
-      setIsLoading(false);
       queryClient.clear();
-      clearBodyForgeCache().catch(console.error);
-      import("../lib/syncQueue").then(m => m.setSyncUserId(null));
+      clearBodyForgeCache().catch(() => undefined);
+      import("../lib/syncQueue").then((m) => m.setSyncUserId(null)).catch(() => undefined);
       return;
     }
 
     getProfile()
-      .then((userData) => {
-        setUser(userData);
-        import("../lib/syncQueue").then(m => m.setSyncUserId(userData.id));
+      .then(async (userData) => {
+        if (cancelled) return;
+        setHasValidTokenFallback(false);
+        await syncUser(userData);
       })
-      .catch((error: any) => {
-        if (error?.response?.status === 401) {
-          clearAuth();
+      .catch(async (error: unknown) => {
+        if (cancelled) return;
+        if (shouldInvalidateSessionOnError(error)) {
+          await clearAuth();
+        } else {
+          // Only retain offline token session when unreachable/transient server error
+          setHasValidTokenFallback(true);
         }
       })
-      .finally(() => setIsLoading(false));
-  }, [clearAuth]);
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clearAuth, syncUser]);
 
   // ── render ──────────────────────────────────────────────────────────────────
 
@@ -132,7 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
-        isAuthenticated: !!user || !!localStorage.getItem(TOKEN_KEY),
+        isAuthenticated: Boolean(user) || hasValidTokenFallback,
         isLoading,
         login,
         register,

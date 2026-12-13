@@ -1,7 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { Link } from "react-router-dom";
 import { Play, Calendar, CheckCircle, Info } from "lucide-react";
-import { api } from "../../services/api";
+import toast from "react-hot-toast";
+import { api, getErrorMessage } from "../../services/api";
 import { startWorkout } from "../../services/workoutSession.service";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../context/AuthContext";
@@ -21,7 +22,7 @@ export default function TodayScheduleSection() {
     retry: 1,
   });
 
-  const error = queryError ? (queryError as any).response?.data?.message || "Failed to load today's schedule" : "";
+  const error = queryError ? getErrorMessage(queryError) : "";
 
   const startMutation = useMutation({
     mutationFn: () => startWorkout(schedule.workout._id, {
@@ -33,8 +34,8 @@ export default function TodayScheduleSection() {
       queryClient.invalidateQueries({ queryKey: ["activeWorkout"] });
       navigate(`/workouts/session/${session.id}`);
     },
-    onError: (err: any) => {
-      alert(err.message || "Failed to start workout");
+    onError: (err: unknown) => {
+      toast.error(getErrorMessage(err));
     },
   });
 
@@ -134,6 +135,24 @@ export default function TodayScheduleSection() {
           className="flex items-center justify-center w-full rounded-lg bg-[#F1F3F5] px-4 py-3 font-semibold text-[#111827] transition active:bg-[#E5E7EB]"
         >
           Start Ad-Hoc Workout
+        </Link>
+      </div>
+    );
+  }
+
+  if (schedule.currentWeek == null || schedule.currentDay == null) {
+    return (
+      <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-6 text-center shadow-sm">
+        <Calendar className="mx-auto text-cyan-600 mb-3" size={32} />
+        <h3 className="text-base font-bold text-[#111827] mb-2">Program Scheduled</h3>
+        <p className="text-sm text-[#6B7280] mb-5">
+          Your active training program starts soon.
+        </p>
+        <Link
+          to="/programs"
+          className="inline-block w-full rounded-lg bg-[#F1F3F5] px-4 py-3 font-semibold text-[#111827] transition active:bg-[#E5E7EB] min-h-[44px]"
+        >
+          View Program
         </Link>
       </div>
     );

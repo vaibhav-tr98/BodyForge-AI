@@ -7,6 +7,7 @@ import {
   Title,
   Tooltip,
   Legend,
+  type TooltipItem,
 } from "chart.js";
 import { Line } from "react-chartjs-2";
 import type { ExerciseProgress } from "../../types";
@@ -18,10 +19,22 @@ interface ExerciseProgressChartProps {
 }
 
 export default function ExerciseProgressChart({ progress }: ExerciseProgressChartProps) {
+  const validSessions = (progress?.sessions || []).filter(
+    (s) => s && typeof s.weight === "number" && Number.isFinite(s.weight)
+  );
+
+  if (validSessions.length === 0) {
+    return (
+      <div className="flex h-full w-full items-center justify-center text-sm text-[#6B7280]">
+        No valid session progression data available.
+      </div>
+    );
+  }
+
   // Use the last 10 sessions from the API (already ordered chronologically)
-  const labels = progress.sessions.map((_, index) => `S${index + 1}`);
-  
-  const weights = progress.sessions.map((s) => s.weight);
+  const labels = validSessions.map((_, index) => `S${index + 1}`);
+
+  const weights = validSessions.map((s) => s.weight);
 
   const data = {
     labels,
@@ -51,13 +64,14 @@ export default function ExerciseProgressChart({ progress }: ExerciseProgressChar
       },
       tooltip: {
         callbacks: {
-          label: (context: any) => {
+          label: (context: TooltipItem<"line">) => {
             const index = context.dataIndex;
-            const session = progress.sessions[index];
+            const session = validSessions[index];
+            if (!session) return [];
             return [
               `Weight: ${session.weight} kg`,
-              `Total Reps: ${session.totalReps}`,
-              `Volume: ${session.volume} kg`,
+              `Total Reps: ${session.totalReps ?? 0}`,
+              `Volume: ${session.volume ?? 0} kg`,
             ];
           },
         },

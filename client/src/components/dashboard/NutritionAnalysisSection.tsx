@@ -1,13 +1,14 @@
 import React from "react";
 import { Sparkles, CheckCircle2, AlertTriangle, ArrowRightCircle, RefreshCw } from "lucide-react";
 import { useNutritionAnalysis } from "../../hooks/useNutritionAnalysis";
+import { getLocalDateString } from "../../utils/date";
 
 interface NutritionAnalysisSectionProps {
   date?: Date;
 }
 
 export const NutritionAnalysisSection: React.FC<NutritionAnalysisSectionProps> = ({ date = new Date() }) => {
-  const dateString = date.toISOString().split("T")[0];
+  const dateString = getLocalDateString(date);
   const { data, isLoading, isError, refetch } = useNutritionAnalysis(dateString);
 
   if (isLoading) {

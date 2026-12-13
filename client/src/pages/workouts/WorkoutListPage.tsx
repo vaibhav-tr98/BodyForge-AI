@@ -187,11 +187,20 @@ export default function WorkoutListPage() {
                     </div>
                     <div>
                       <h3 className="text-sm font-bold text-[#111827]">Workout Complete</h3>
-                      <p className="text-xs font-medium text-[#6B7280]">
-                        Week {schedule.currentWeek + 1}, Day {schedule.currentDay + 1}
-                      </p>
+                      {schedule.currentWeek != null && schedule.currentDay != null && (
+                        <p className="text-xs font-medium text-[#6B7280]">
+                          Week {schedule.currentWeek + 1}, Day {schedule.currentDay + 1}
+                        </p>
+                      )}
                     </div>
                   </div>
+                </div>
+              ) : schedule.currentWeek == null || schedule.currentDay == null ? (
+                <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm">
+                  <h3 className="text-lg font-bold text-[#111827] mb-1">Program Scheduled</h3>
+                  <p className="text-sm text-[#6B7280]">
+                    Your active program has not started yet. Check the schedule in Programs.
+                  </p>
                 </div>
               ) : schedule.isRestDay ? (
                 <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm">
@@ -381,9 +390,11 @@ export default function WorkoutListPage() {
                   <h3 className="text-sm font-bold text-[#111827]">
                     Current Program
                   </h3>
-                  <span className="text-[10px] font-bold px-2 py-1 bg-cyan-50 text-cyan-700 rounded">
-                    W{schedule.currentWeek + 1} D{schedule.currentDay + 1}
-                  </span>
+                  {schedule.currentWeek != null && schedule.currentDay != null && (
+                    <span className="text-[10px] font-bold px-2 py-1 bg-cyan-50 text-cyan-700 rounded">
+                      W{schedule.currentWeek + 1} D{schedule.currentDay + 1}
+                    </span>
+                  )}
                 </div>
                 <Link
                   to={`/programs/${schedule.programId}/analytics`}

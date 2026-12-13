@@ -10,9 +10,10 @@ import {
   Ruler
 } from 'lucide-react';
 import type { ProgressInsightPriority } from '../../types/progressInsight.types';
+import { getLocalDateString } from '../../utils/date';
 
 export const ProgressInsightSection: React.FC = () => {
-  const today = new Date().toISOString().split('T')[0];
+  const today = getLocalDateString();
   const { data: insight, isLoading, isError } = useProgressInsight(today);
 
   if (isLoading) {

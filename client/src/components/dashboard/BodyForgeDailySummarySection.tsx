@@ -1,13 +1,14 @@
 import React from "react";
 import { Sparkles, CheckCircle2, AlertTriangle, ArrowRightCircle, RefreshCw } from "lucide-react";
 import { useDailySummary } from "../../hooks/useDailySummary";
+import { getLocalDateString } from "../../utils/date";
 
 interface BodyForgeDailySummarySectionProps {
   date?: Date;
 }
 
 export const BodyForgeDailySummarySection: React.FC<BodyForgeDailySummarySectionProps> = ({ date = new Date() }) => {
-  const dateString = date.toISOString().split("T")[0];
+  const dateString = getLocalDateString(date);
   const { data, isLoading, isError, refetch } = useDailySummary(dateString);
 
   if (isLoading) {

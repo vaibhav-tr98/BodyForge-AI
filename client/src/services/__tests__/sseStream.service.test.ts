@@ -579,5 +579,33 @@ describe("SSEStream & SSEParser Unit Tests (M3.4.2)", () => {
       expect(onError).not.toHaveBeenCalled();
       expect(result).toEqual(mockCompleteData);
     });
+
+    it("maps HTML 502 gateway errors cleanly without leaking raw HTML markup", async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 502,
+        statusText: "Bad Gateway",
+        json: async () => {
+          throw new SyntaxError("Unexpected token '<'");
+        },
+        text: async () => "<!DOCTYPE html><html><body><h1>502 Bad Gateway</h1></body></html>",
+      } as unknown as Response);
+
+      const onError = jest.fn();
+
+      await expect(
+        streamAICoachingResponse(mockConversationId, {
+          message: "Gateway failure test",
+          callbacks: { onError },
+        })
+      ).rejects.toThrow("Service is temporarily unavailable. Please try again shortly.");
+
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statusCode: 502,
+          message: "Service is temporarily unavailable. Please try again shortly.",
+        })
+      );
+    });
   });
 });

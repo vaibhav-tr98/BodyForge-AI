@@ -272,7 +272,8 @@ describe("ConversationService Unit Tests (M3.4.2)", () => {
 
       expect(api.post).toHaveBeenCalledWith(
         `/api/conversations/${mockConversationId}/generate`,
-        { message: "How many sets for chest per week?", stream: false }
+        { message: "How many sets for chest per week?", stream: false },
+        { timeout: 45000 }
       );
       expect(result.userMessage.content).toBe("How many sets for chest per week?");
       expect(result.assistantMessage.content).toContain("10 to 20 sets");

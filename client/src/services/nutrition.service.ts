@@ -71,8 +71,15 @@ export const getTodayOverview = async (date?: string): Promise<NutritionOverview
 };
 
 export const analyzeLog = async (text: string): Promise<AnalyzeLogResponse> => {
-  const response = await api.post<ApiResponse<AnalyzeLogResponse>>(`/api/nutrition/analyze-log`, { text });
-  return response.data.data!;
+  const response = await api.post<ApiResponse<AnalyzeLogResponse>>(
+    `/api/nutrition/analyze-log`,
+    { text },
+    { timeout: 45000 }
+  );
+  if (!response.data.success || !response.data.data) {
+    throw new Error(response.data.message || "Meal log analysis failed");
+  }
+  return response.data.data;
 };
 
 export const analyzeMealImage = async (

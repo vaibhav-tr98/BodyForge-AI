@@ -5,21 +5,21 @@ import RegisterForm from "../features/auth/components/RegisterForm";
 export default function RegisterPage() {
   return (
     <>
-      <h1 className="mb-2 text-3xl font-bold text-white">
+      <h1 className="mb-2 text-3xl font-bold text-[#111827]">
         Create Account
       </h1>
 
-      <p className="mb-8 text-slate-400">
+      <p className="mb-8 text-[#4B5563]">
         Start your fitness journey today.
       </p>
 
       <RegisterForm />
 
-      <p className="mt-6 text-center text-sm text-slate-400">
+      <p className="mt-6 text-center text-sm text-[#4B5563]">
         Already have an account?{" "}
         <Link
           to="/login"
-          className="font-semibold text-cyan-400 hover:text-cyan-300"
+          className="font-semibold text-cyan-700 hover:text-cyan-800 underline-offset-2 hover:underline"
         >
           Sign In
         </Link>
