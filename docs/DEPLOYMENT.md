@@ -154,3 +154,99 @@ curl -s http://localhost:5000/ready
 - **API Cache Isolation**: Service Worker caching in [`client/src/config/pwaConfig.ts`](../client/src/config/pwaConfig.ts) uses `NetworkOnly` for `/api/` and excludes `/api/` from SPA `index.html` fallback.
 - **Supported Offline**: Cached read views (`workouts`, `workoutSessions`, `activeWorkout`, `analytics`, `exercises`, `nutrition`, `progress`) and queueing in-progress `WorkoutSession` set updates and session completion for the authenticated user (auto-synced via `syncQueue` when back online).
 - **Requires Online Connectivity**: Authentication, starting new workout sessions, workout/program CRUD, nutrition search/logging, progress entries, image uploads, and all Gemini AI endpoints.
+
+---
+
+## 8. Staging Architecture & Isolation
+
+Staging must mirror production topology while remaining **strictly isolated** from production traffic, databases, credentials, and media assets.
+
+| Layer | Staging Target | Isolation Requirements |
+| :--- | :--- | :--- |
+| **Frontend** | Vercel Preview / Staging project (`client/`) | `VITE_API_URL` must target **only** the staging Render backend URL; production Vite build (`tsc -b && vite build`); SPA rewrite via `client/vercel.json`; `/api/` excluded from Service Worker caching via `NetworkOnly` + `navigateFallbackDenylist`. |
+| **Backend** | Dedicated Render web service (`server/`, e.g. `bodyforge-ai-api-staging`) | Separate Render service from production; `NODE_ENV=staging`; Node `22.14.0` (`>=20.9.0`); build `npm ci --include=dev && npm run build && npm prune --omit=dev`; start `npm start` (`node dist/server.js`); `healthCheckPath: /health`. |
+| **Database** | Dedicated staging MongoDB Atlas cluster or staging database (e.g. `/bodyforge_staging`) | **Never** share production `MONGO_URI` or seed from production dumps; unique/text indexes created cleanly; seeded only after explicit approval via `npm run seed:all:prod`. |
+| **AI (Gemini)** | Separate Gemini API key in Render Staging Env Vars | Key stays strictly server-side (zero `VITE_` prefix); verify `AI_MODEL`, `AI_VISION_MODEL` (`gemini-3.6-flash` or `gemini-3.8-flash`), and `EMBEDDING_MODEL` (`text-embedding-004`) against staging key before traffic. |
+| **Media (Cloudinary)** | Isolated Cloudinary staging cloud/environment (or intentionally unset if upload testing is deferred) | Missing/partial `CLOUDINARY_*` fails safely with `503` on `/api/upload/*` without breaking core workout, nutrition log, or meal image analysis flows. |
+
+In `NODE_ENV=staging`, [env.ts](../server/src/config/env.ts) enforces the same strict fail-closed validation as `production` (non-placeholder `MONGO_URI`, `CLIENT_URL`, `GEMINI_API_KEY`, and `JWT_SECRET` `>= 32` chars), and [app.ts](../server/src/app.ts) blocks arbitrary `http://localhost:*` CORS origins while permitting `CLIENT_URL` and `VERCEL_PREVIEW_ORIGIN_PATTERN`.
+
+---
+
+## 9. Staging Environment Variable Matrix
+
+Never commit secrets or real connection strings. Verify presence via provider dashboards or non-printing length/status checks only.
+
+| Variable | App | Required | Secret | Configured In | Staging Rule & Non-Secret Verification |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `NODE_ENV` | Backend | **Yes** | No | Render Staging Env | Set to `staging`. Unset/unknown fails safe to `production`. Verify health & CORS block `http://localhost:5173`. |
+| `PORT` | Backend | No | No | Render (`5000`) | Integer `1..65535`; confirms startup listen log (`Server running on...`). |
+| `NODE_VERSION` | Backend | Platform | No | Render (`22.14.0`) | Must satisfy `>=20.9.0`; verify in Render deploy logs. |
+| `LOG_LEVEL` | Backend | No | No | Render Staging Env | `info` (or `debug` temporarily in staging); never logs secrets (`logSanitizer`). |
+| `MONGO_URI` | Backend | **Yes** | **Yes** | Render Staging Env | Dedicated staging `mongodb+srv://.../bodyforge_staging` URI (non-placeholder). Verify via `GET /ready` (`mongodb.connected: true`). |
+| `JWT_SECRET` | Backend | **Yes** | **Yes** | Render Staging Env | Dedicated random string `>= 32` chars, distinct from production. Verify auth registration/login returns `201`/`200` and invalid tokens return `401`. |
+| `CLIENT_URL` | Backend | **Yes** | No | Render Staging Env | Exact `https://...` staging/preview frontend origin (no trailing slash). Verify preflight `OPTIONS /health` returns matching `Access-Control-Allow-Origin`. |
+| `VERCEL_PREVIEW_ORIGIN_PATTERN` | Backend | Conditional | No | Render Staging Env | Anchored regex matching staging Vercel preview URLs. Verify preview origin preflight succeeds and unrelated origins omit CORS headers. |
+| `GEMINI_API_KEY` | Backend | **Yes** | **Yes** | Render Staging Env | Separate staging key, non-placeholder. Verify with one controlled text/vision smoke test after deploy. |
+| `AI_MODEL` | Backend | No | No | Render Staging Env | Default `gemini-3.6-flash`. Confirm live staging key supports this model ID. |
+| `AI_VISION_MODEL` | Backend | No | No | Render Staging Env | Allowlisted: `gemini-3.6-flash` or `gemini-3.8-flash` (startup throws otherwise). |
+| `EMBEDDING_MODEL` | Backend | No | No | Render Staging Env | Default `text-embedding-004` (`768`-dimension vector requirement). |
+| `RATE_LIMIT_*` | Backend | No | No | Render Staging Env | `RATE_LIMIT_API_MAX` (`3000`), `AUTH_MAX` (`20`), `ANALYTICS_MAX` (`30`), `CONVERSATION_MAX` (`20`). |
+| `CLOUDINARY_CLOUD_NAME` / `API_KEY` / `API_SECRET` | Backend | Upload feature | API Key / Secret: **Yes** | Render Staging Env | Separate staging credentials; if unset, `/api/upload/*` returns `503` cleanly. |
+| `MAX_INPUT_PIXELS` / `MAX_CONCURRENT_UPLOADS` | Backend | No | No | Render Staging Env | `25000000` (`1M..100M`) and `2` (`1..10`). |
+| `DOCKER_MONGO_URI` | Backend (Compose) | No | If remote | Local shell / Compose | Compose-only override (`mongodb://mongo:27017/bodyforge`). When running `docker-compose.yml` without `./server/.env`, export `JWT_SECRET`, `CLIENT_URL`, and `GEMINI_API_KEY` for default `staging` validation. |
+| `VITE_API_URL` | Frontend | **Yes** | No | Vercel Preview & Staging Env | Exact `https://...` staging Render URL (no trailing slash, no `localhost`). Verify Vercel build succeeds and network calls target staging API. |
+
+---
+
+## 10. Staging Database Readiness & Isolation Checklist
+
+- **`GET /health` is liveness only** (`200 { success: true, status: "ok" }`, zero DB calls).
+- **`GET /ready` is functional readiness** (`200 ready` only when MongoDB is connected **and** both `foods` and `exercises` catalogs are populated; otherwise `503 unavailable` or `503 degraded`).
+
+1. **Pre-seed read-only check (staging DB only):** Confirm `MONGO_URI` targets the staging database, then run the read-only duplicate check and index check in `mongosh` from [`docs/DATABASE.md`](DATABASE.md#2-exercises-exercise-model--serversrcmodelsexercisets) if reusing an existing staging DB.
+2. **Seed staging catalogs (compiled JS, no `ts-node`):**
+   ```bash
+   cd server
+   npm run seed:all:prod
+   ```
+   *(Foods read from bundled `dist/data/*.json`; exercises fetch from `raw.githubusercontent.com/yuhonas/free-exercise-db` with a 30s timeout and idempotent `bulkWrite` upserts.)*
+3. **Verify staging catalog readiness:**
+   ```bash
+   cd server
+   npm run catalog:check:prod
+   ```
+   Then verify `GET https://<staging-api-domain>/ready` returns HTTP `200` with `"status": "ready"`.
+
+---
+
+## 11. Gemini & Cloudinary Staging Acceptance Checklist
+
+Execute controlled acceptance tests only against an authorized staging environment (never during local static audits):
+
+1. **Gemini Model & Quota Acceptance:** Confirm one authenticated `POST /api/conversations/:id/generate` (both JSON and `stream: true` SSE), one `POST /api/nutrition/analyze-log`, and (if enabled) one `POST /api/nutrition/analyze-meal-image` succeed with configured `AI_MODEL` / `AI_VISION_MODEL`, and inspect `EMBEDDING_MODEL` (`768`-dim) if knowledge chunks exist.
+2. **Gemini Failure & Cancel Paths:** Verify empty-food-catalog `analyze-log` / `analyze-meal-image` fail fast with `503 FOOD_CATALOG_UNAVAILABLE` (zero Gemini calls), client disconnect triggers internal `499` cleanup without unhandled rejections, and provider `429`/`503`/`504` normalize without leaking keys or raw stack traces.
+3. **Cloudinary Upload Privacy & Missing-Config Check:** Confirm unauthenticated `POST /api/upload/image` returns `401`; authenticated `progress`/`general`/`coach` uploads ignore client `accessType: "upload"`, upload as `"authenticated"`, return signed `https://` URLs under `bodyforge/users/{userId}/{folder}`, reject cross-user `DELETE /api/upload/image` (`403`), and return `503` cleanly when Cloudinary credentials are absent.
+
+---
+
+## 12. Release, Monitoring & Rollback Runbook
+
+### Pre-Release & Go/No-Go Gates
+- **Code & CI Gates:** `main` TypeScript checks (`server` + `client`), `server` `npm run build` + `npx jest --maxWorkers=2`, `client` `npx jest` + `npm run build` (`VITE_API_URL` non-localhost), and GitHub Actions workflows green.
+- **Staging Go/No-Go Criteria:** All required staging secrets set cleanly on Render/Vercel; `GET /health` = `200`; `GET /ready` = `200 { status: "ready" }`; staging smoke tests (auth isolation, workout/program lifecycle, offline workout queue replay, food search/nutrition logging, SPA deep-link reload, CORS preflight, and controlled AI/upload checks) pass without `500`s or leaked secrets in logs.
+
+### Monitoring & Alerting Requirements (Without Adding Paid Services)
+- Configure external uptime checks against **both** `GET /health` (instance availability) and `GET /ready` (alert on `503 degraded`/`unavailable`).
+- Retain/review Render stdout/stderr logs for `[ERROR]` spikes, `503`, `504`, `429`, and MongoDB connection failures (note: `express-rate-limit` uses in-memory `MemoryStore` per single backend instance and does not log individual `429` rejections; `UploadConcurrencyLimiter` logs `429` saturation warnings).
+- **Known Limitations:** `client` `npm run lint` carries pre-existing lint errors outside CI; `server` and `client` Jest runs emit a worker force-exit notice; Docker and GitHub Actions require container/GitHub runner execution to verify at runtime; `ProgressEntry` schema does not currently persist Cloudinary image references.
+
+### Rollback Triggers & Procedures
+
+| Failure Scope | Trigger | Action |
+| :--- | :--- | :--- |
+| **Application Rollback — Backend (Render)** | Boot crash, `/health` failing, elevated `5xx` regression, or broken API contract | Trigger **Rollback to Last Healthy Deploy** in Render Dashboard; verify `/health` (`200`) and `/ready` (`200`); review Render logs before re-deploying. |
+| **Application Rollback — Frontend (Vercel)** | Broken UI route, auth/API mismatch, runtime crash, or bad `VITE_API_URL` build | Promote previous known-good deployment in Vercel Dashboard (**Instant Rollback**); confirm Workbox `autoUpdate` + `cleanupOutdatedCaches` serves updated bundle on reload. |
+| **Configuration Rollback** | Bad `CLIENT_URL`, `AI_MODEL`, `AI_VISION_MODEL`, or rate-limit env var causing startup failure or `4xx`/`5xx` | Revert the offending env var in Render or Vercel and trigger a restart / redeploy (Vercel bakes `VITE_API_URL` at build time, so changing it requires a redeploy). |
+| **Database / Index Rollback (MongoDB Atlas)** | `E11000` unique index build failure or failed catalog seed | **Never blindly drop collections or delete records.** Roll back backend deploy first if schema-incompatible; inspect `db.exercises.getIndexes()` and run the read-only duplicate aggregation in `mongosh`; manually reconcile duplicate references or drop only the newly added failing index (`db.<col>.dropIndex(...)`); for incomplete/failed catalog seeding, fix connectivity/duplicates and safely re-run idempotent `npm run seed:all:prod`, then check `npm run catalog:check:prod`. |
+| **External Provider Incident — Gemini / Cloudinary** | Upstream `429` quota exhaustion, `503` outage, `504` timeout spikes, or expired API credentials | **Do not roll back app code** unless a release altered model config; non-AI/non-upload features stay live; verify Gemini quota/model status or Cloudinary credentials in provider consoles, update env vars if rotated/changed, and monitor recovery via `/api/analytics/*`, `/api/nutrition/analyze-*`, `/api/conversations/*/generate`, and `/api/upload/*`. |
