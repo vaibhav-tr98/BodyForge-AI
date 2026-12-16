@@ -25,21 +25,99 @@ app.set("trust proxy", 1);
 app.use(helmet());
 
 // Middleware
+const PRODUCTION_FRONTEND_ORIGIN = "https://body-forge-ai-eight.vercel.app";
+// Narrow structural boundary for BodyForge Vercel preview origins (HTTPS only, single preview slug label).
+const BODYFORGE_PREVIEW_ORIGIN_REGEX =
+  /^https:\/\/body-forge-[a-zA-Z0-9-]+-vaibhav-tripathi-s-projects\.vercel\.app$/;
+const PREVIEW_PREFIX_LITERAL = "body-forge-";
+const PREVIEW_SUFFIX_LITERAL = "-vaibhav-tripathi-s-projects\\.vercel\\.app$";
+const MAX_PREVIEW_PATTERN_LENGTH = 200;
+
 const isDevOrTest = env.nodeEnv === "development" || env.nodeEnv === "test";
-const allowedOrigins = [
-  ...(isDevOrTest
+const allowedOriginSet = new Set<string>(
+  isDevOrTest
     ? [
         "http://localhost:5173",
         "http://localhost:5174",
         "http://localhost:5175",
       ]
-    : []),
-  "https://body-forge-ai-eight.vercel.app"
-];
+    : []
+);
+
+// Only implicitly allow the production Vercel origin in production (and test compatibility),
+// never in staging where CLIENT_URL must explicitly declare the staging frontend origin.
+if (env.nodeEnv === "production" || env.nodeEnv === "test") {
+  allowedOriginSet.add(PRODUCTION_FRONTEND_ORIGIN);
+}
 
 if (env.clientUrl) {
-  allowedOrigins.push(env.clientUrl.replace(/\/$/, ""));
+  allowedOriginSet.add(env.clientUrl.replace(/\/+$/, ""));
 }
+
+export const compilePreviewOriginRegex = (pattern: string | undefined): RegExp | null => {
+  if (!pattern) {
+    return null;
+  }
+  const trimmed = pattern.trim();
+  if (!trimmed || trimmed.length > MAX_PREVIEW_PATTERN_LENGTH) {
+    return null;
+  }
+
+  let afterScheme: string | null = null;
+  if (trimmed.startsWith("^https:\\/\\/")) {
+    afterScheme = trimmed.slice("^https:\\/\\/".length);
+  } else if (trimmed.startsWith("^https://")) {
+    afterScheme = trimmed.slice("^https://".length);
+  }
+  if (!afterScheme) {
+    return null;
+  }
+
+  if (!afterScheme.startsWith(PREVIEW_PREFIX_LITERAL) || !afterScheme.endsWith(PREVIEW_SUFFIX_LITERAL)) {
+    return null;
+  }
+
+  const slugPattern = afterScheme.slice(
+    PREVIEW_PREFIX_LITERAL.length,
+    afterScheme.length - PREVIEW_SUFFIX_LITERAL.length
+  );
+  // Require a non-empty slug pattern free of dots, groups, alternations, or escapes
+  if (!slugPattern || /[().|\\^]/.test(slugPattern)) {
+    return null;
+  }
+
+  try {
+    return new RegExp(trimmed);
+  } catch {
+    return null;
+  }
+};
+
+const previewOriginRegex = compilePreviewOriginRegex(env.vercelPreviewOriginPattern);
+
+const isValidPreviewOriginStructure = (origin: string): boolean => {
+  if (!origin.startsWith("https://") || origin.length > 261) {
+    return false;
+  }
+  try {
+    const parsed = new URL(origin);
+    if (
+      parsed.origin !== origin ||
+      parsed.protocol !== "https:" ||
+      parsed.port !== "" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.pathname !== "/" ||
+      parsed.search !== "" ||
+      parsed.hash !== ""
+    ) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return BODYFORGE_PREVIEW_ORIGIN_REGEX.test(origin);
+};
 
 const isAllowedOrigin = (origin: string | undefined): boolean => {
   // Allow server-to-server / tools without origin
@@ -47,24 +125,21 @@ const isAllowedOrigin = (origin: string | undefined): boolean => {
     return true;
   }
 
-  if (allowedOrigins.includes(origin)) {
+  if (allowedOriginSet.has(origin)) {
     return true;
   }
 
-  // BodyForge trusted preview pattern
-  if (env.vercelPreviewOriginPattern) {
-    try {
-      const regex = new RegExp(env.vercelPreviewOriginPattern);
-      if (regex.test(origin)) {
-        return true;
-      }
-    } catch (e) {
-      // Ignore invalid regex silently
-    }
+  // BodyForge trusted preview pattern (HTTPS only, anchored, project-scoped hostname)
+  if (
+    previewOriginRegex &&
+    isValidPreviewOriginStructure(origin) &&
+    previewOriginRegex.test(origin)
+  ) {
+    return true;
   }
 
-  // Also allow any localhost port in development just in case
-  if ((env.nodeEnv === "development" || env.nodeEnv === "test") && /^https?:\/\/localhost:\d+$/.test(origin)) {
+  // Also allow any localhost port in development/test just in case
+  if (isDevOrTest && /^https?:\/\/localhost:\d+$/.test(origin)) {
     return true;
   }
 

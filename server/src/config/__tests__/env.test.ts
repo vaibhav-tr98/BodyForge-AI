@@ -68,7 +68,7 @@ describe("Environment Configuration (AI_VISION_MODEL allowlist)", () => {
         ...ORIGINAL_ENV,
         MONGO_URI: "mongodb://localhost:27017/test-db",
         JWT_SECRET: "prod_test_strong_jwt_secret_minimum_32_characters_!",
-        CLIENT_URL: "http://localhost:5173",
+        CLIENT_URL: "https://app.example.com",
         GEMINI_API_KEY: "valid_dummy_gemini_key_fixture_value_1234567890",
       };
       if (testCase.raw === undefined) {
@@ -185,6 +185,117 @@ describe("Environment Configuration (AI_VISION_MODEL allowlist)", () => {
       expect(env.rateLimitAuthMax).toBe(12);
       expect(env.rateLimitAnalyticsMax).toBe(45);
       expect(env.rateLimitConversationMax).toBe(15);
+    });
+  });
+
+  describe("CLIENT_URL validation and normalization matrix", () => {
+    it("preserves HTTP localhost origins in development and test", () => {
+      for (const mode of ["development", "test"] as const) {
+        jest.resetModules();
+        process.env = {
+          ...ORIGINAL_ENV,
+          NODE_ENV: mode,
+          MONGO_URI: "mongodb://localhost:27017/dev-db",
+          JWT_SECRET: "dev_secret_only",
+          CLIENT_URL: "http://localhost:5173/",
+          GEMINI_API_KEY: "dev_gemini_key_fixture",
+        };
+
+        jest.isolateModules(() => {
+          const { env } = require("../env");
+          expect(env.clientUrl).toBe("http://localhost:5173");
+        });
+      }
+
+      jest.resetModules();
+      process.env = {
+        ...ORIGINAL_ENV,
+        NODE_ENV: "test",
+        CLIENT_URL: "",
+      };
+      jest.isolateModules(() => {
+        const { env } = require("../env");
+        expect(env.clientUrl).toBe("test-dummy-CLIENT_URL");
+      });
+    });
+
+    it("accepts and normalizes valid HTTPS CLIENT_URL values in staging and production", () => {
+      for (const testCase of [
+        { mode: "staging" as const, raw: "https://staging.example.com", expected: "https://staging.example.com" },
+        { mode: "staging" as const, raw: "https://staging.example.com/", expected: "https://staging.example.com" },
+        { mode: "staging" as const, raw: "https://staging.example.com:8443/", expected: "https://staging.example.com:8443" },
+        { mode: "production" as const, raw: "https://app.example.com", expected: "https://app.example.com" },
+        { mode: "production" as const, raw: "https://App.Example.com/", expected: "https://app.example.com" },
+      ]) {
+        jest.resetModules();
+        process.env = {
+          ...ORIGINAL_ENV,
+          NODE_ENV: testCase.mode,
+          MONGO_URI: "mongodb://localhost:27017/db",
+          JWT_SECRET: "prod_test_strong_jwt_secret_minimum_32_characters_!",
+          CLIENT_URL: testCase.raw,
+          GEMINI_API_KEY: "valid_dummy_gemini_key_fixture_value_1234567890",
+        };
+
+        jest.isolateModules(() => {
+          const { env } = require("../env");
+          expect(env.clientUrl).toBe(testCase.expected);
+        });
+      }
+    });
+
+    it("rejects HTTP, localhost, loopback, paths, queries, malformed, credentialed, and fragmented CLIENT_URLs in staging and production without echoing the value", () => {
+      const invalidCases: Array<{ mode: "staging" | "production"; url: string; reason: RegExp }> = [
+        { mode: "staging", url: "http://staging.example.com", reason: /HTTPS protocol/ },
+        { mode: "staging", url: "http://localhost:5173", reason: /HTTPS protocol/ },
+        { mode: "staging", url: "https://localhost:5173", reason: /localhost or loopback/ },
+        { mode: "staging", url: "https://sub.localhost", reason: /localhost or loopback/ },
+        { mode: "staging", url: "https://127.0.0.1", reason: /localhost or loopback/ },
+        { mode: "staging", url: "https://127.0.0.2:8443", reason: /localhost or loopback/ },
+        { mode: "staging", url: "https://[::1]", reason: /localhost or loopback/ },
+        { mode: "staging", url: "https://0.0.0.0", reason: /localhost or loopback/ },
+        { mode: "staging", url: "https://staging-internal.example.com/app", reason: /without a path/ },
+        { mode: "staging", url: "https://staging-internal.example.com/?next=/home", reason: /query string/ },
+        { mode: "production", url: "http://app.example.com", reason: /HTTPS protocol/ },
+        { mode: "production", url: "http://localhost:5173", reason: /HTTPS protocol/ },
+        { mode: "production", url: "https://127.0.0.1:5173", reason: /localhost or loopback/ },
+        { mode: "production", url: "https://secret-internal.example.com/login/", reason: /without a path/ },
+        { mode: "production", url: "https://secret-internal.example.com//", reason: /without a path/ },
+        { mode: "production", url: "https://secret-internal.example.com?env=prod", reason: /query string/ },
+        { mode: "production", url: "https://secret-internal.example.com/?", reason: /query string/ },
+        { mode: "production", url: "not-a-valid-url", reason: /valid HTTPS URL/ },
+        { mode: "production", url: "https://", reason: /valid HTTPS URL/ },
+        { mode: "production", url: "https://user:pass@secret-internal.example.com", reason: /must not contain credentials/ },
+        { mode: "production", url: "https://:@secret-internal.example.com", reason: /must not contain credentials/ },
+        { mode: "production", url: "https://secret-internal.example.com#fragment", reason: /must not contain a fragment/ },
+        { mode: "production", url: "https://secret-internal.example.com/#", reason: /must not contain a fragment/ },
+      ];
+
+      for (const testCase of invalidCases) {
+        jest.resetModules();
+        process.env = {
+          ...ORIGINAL_ENV,
+          NODE_ENV: testCase.mode,
+          MONGO_URI: "mongodb://localhost:27017/db",
+          JWT_SECRET: "prod_test_strong_jwt_secret_minimum_32_characters_!",
+          CLIENT_URL: testCase.url,
+          GEMINI_API_KEY: "valid_dummy_gemini_key_fixture_value_1234567890",
+        };
+
+        let caught: Error | null = null;
+        try {
+          jest.isolateModules(() => {
+            require("../env");
+          });
+        } catch (err) {
+          caught = err as Error;
+        }
+
+        expect(caught).not.toBeNull();
+        expect(caught?.message).toMatch(testCase.reason);
+        expect(caught?.message).not.toContain(testCase.url);
+        expect(caught?.message).not.toContain("secret-internal.example.com");
+      }
     });
   });
 });

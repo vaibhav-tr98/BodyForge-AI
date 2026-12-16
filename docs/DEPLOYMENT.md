@@ -61,8 +61,8 @@ Never commit actual credentials or `.env` files. Only formats and validation con
 | `LOG_LEVEL` | No | `"debug"`, `"info"`, `"warn"`, or `"error"` | `"info"` |
 | `MONGO_URI` | **Yes** | Valid `mongodb://...` or `mongodb+srv://...` connection string (placeholders rejected in staging/prod) | — |
 | `JWT_SECRET` | **Yes** | High-entropy random string; **minimum 32 characters** and non-placeholder in `staging`/`production` | — |
-| `CLIENT_URL` | **Yes** | HTTPS frontend origin without trailing slash (e.g. `https://bodyforge.vercel.app`) | — |
-| `VERCEL_PREVIEW_ORIGIN_PATTERN` | No | Anchored regex string for trusted Vercel preview origins | BodyForge preview regex |
+| `CLIENT_URL` | **Yes** | Required exact `https://` origin in `staging`/`production` (no HTTP, localhost/loopback, paths beyond `/`, `?` queries, credentials, or `#` fragments) | — |
+| `VERCEL_PREVIEW_ORIGIN_PATTERN` | No | Anchored HTTPS regex matching the BodyForge Vercel preview convention (`^https://body-forge-...-vaibhav-tripathi-s-projects\.vercel\.app$`); broad/unanchored/malformed patterns are ignored | BodyForge preview regex |
 | `GEMINI_API_KEY` | **Yes** | Valid Google Gemini API key (non-placeholder in `staging`/`production`) | — |
 | `AI_MODEL` | No | Gemini text model name | `gemini-3.6-flash` |
 | `AI_VISION_MODEL` | No | Allowlisted: `gemini-3.6-flash` or `gemini-3.8-flash` | `gemini-3.6-flash` |
@@ -169,7 +169,7 @@ Staging must mirror production topology while remaining **strictly isolated** fr
 | **AI (Gemini)** | Separate Gemini API key in Render Staging Env Vars | Key stays strictly server-side (zero `VITE_` prefix); verify `AI_MODEL`, `AI_VISION_MODEL` (`gemini-3.6-flash` or `gemini-3.8-flash`), and `EMBEDDING_MODEL` (`text-embedding-004`) against staging key before traffic. |
 | **Media (Cloudinary)** | Isolated Cloudinary staging cloud/environment (or intentionally unset if upload testing is deferred) | Missing/partial `CLOUDINARY_*` fails safely with `503` on `/api/upload/*` without breaking core workout, nutrition log, or meal image analysis flows. |
 
-In `NODE_ENV=staging`, [env.ts](../server/src/config/env.ts) enforces the same strict fail-closed validation as `production` (non-placeholder `MONGO_URI`, `CLIENT_URL`, `GEMINI_API_KEY`, and `JWT_SECRET` `>= 32` chars), and [app.ts](../server/src/app.ts) blocks arbitrary `http://localhost:*` CORS origins while permitting `CLIENT_URL` and `VERCEL_PREVIEW_ORIGIN_PATTERN`.
+In `NODE_ENV=staging`, [env.ts](../server/src/config/env.ts) enforces the same strict fail-closed validation as `production` (non-placeholder `MONGO_URI`, exact HTTPS `CLIENT_URL` without localhost/loopback, paths, queries, credentials, or fragments, `GEMINI_API_KEY`, and `JWT_SECRET` `>= 32` chars). In [app.ts](../server/src/app.ts), `staging` blocks `http://localhost:*`, does **not** implicitly trust the production Vercel origin, requires an explicit staging `CLIENT_URL`, and enforces strict BodyForge preview hostname validation alongside `VERCEL_PREVIEW_ORIGIN_PATTERN`. Rejected origins receive no `Access-Control-Allow-Origin` header and never trigger `500` responses or stack leaks.
 
 ---
 

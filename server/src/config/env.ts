@@ -87,6 +87,82 @@ const validateCredential = (
   }
 };
 
+const isLoopbackOrLocalHostname = (hostname: string): boolean => {
+  const normalized = hostname.toLowerCase();
+  return (
+    normalized === "localhost" ||
+    normalized.endsWith(".localhost") ||
+    normalized === "0.0.0.0" ||
+    normalized === "[::]" ||
+    normalized === "[::1]" ||
+    /^127(?:\.\d{1,3}){3}$/.test(normalized) ||
+    /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/i.test(normalized)
+  );
+};
+
+const validateAndNormalizeClientUrl = (value: string, nodeEnv: NodeEnv): string => {
+  const strictEnv = nodeEnv === "production" || nodeEnv === "staging";
+  if (!strictEnv) {
+    return value.replace(/\/+$/, "");
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(
+      `Configuration error for CLIENT_URL: must be a valid HTTPS URL in ${nodeEnv}`
+    );
+  }
+
+  if (parsed.protocol !== "https:") {
+    throw new Error(
+      `Configuration error for CLIENT_URL: must use HTTPS protocol in ${nodeEnv}`
+    );
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (!hostname) {
+    throw new Error(
+      `Configuration error for CLIENT_URL: must include a valid hostname in ${nodeEnv}`
+    );
+  }
+
+  if (isLoopbackOrLocalHostname(hostname)) {
+    throw new Error(
+      `Configuration error for CLIENT_URL: localhost or loopback origin is not permitted in ${nodeEnv}`
+    );
+  }
+
+  const authorityMatch = value.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#]*)/);
+  const rawAuthority = authorityMatch ? authorityMatch[1] : "";
+  if (parsed.username !== "" || parsed.password !== "" || rawAuthority.includes("@")) {
+    throw new Error(
+      `Configuration error for CLIENT_URL: must not contain credentials in ${nodeEnv}`
+    );
+  }
+
+  if (parsed.pathname !== "/") {
+    throw new Error(
+      `Configuration error for CLIENT_URL: must be an origin without a path in ${nodeEnv}`
+    );
+  }
+
+  if (parsed.search !== "" || value.includes("?")) {
+    throw new Error(
+      `Configuration error for CLIENT_URL: must not contain a query string in ${nodeEnv}`
+    );
+  }
+
+  if (parsed.hash !== "" || value.includes("#")) {
+    throw new Error(
+      `Configuration error for CLIENT_URL: must not contain a fragment in ${nodeEnv}`
+    );
+  }
+
+  return parsed.origin;
+};
+
 const getRequiredEnv = (key: RequiredEnvKey, nodeEnv: NodeEnv): string => {
   const value = process.env[key];
 
@@ -99,6 +175,9 @@ const getRequiredEnv = (key: RequiredEnvKey, nodeEnv: NodeEnv): string => {
 
   const trimmed = value.trim();
   validateCredential(key, trimmed, nodeEnv);
+  if (key === "CLIENT_URL") {
+    return validateAndNormalizeClientUrl(trimmed, nodeEnv);
+  }
   return trimmed;
 };
 

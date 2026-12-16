@@ -1,6 +1,6 @@
 import request from "supertest";
 import express from "express";
-import app from "../app";
+import app, { compilePreviewOriginRegex } from "../app";
 
 describe("CORS Middleware", () => {
   it("allows production origin", async () => {
@@ -107,39 +107,178 @@ describe("CORS Middleware", () => {
     expect(res.headers["access-control-allow-origin"]).toBeUndefined();
   });
 
-  it("rejects arbitrary localhost origins in staging and production environments", async () => {
+  describe("Environment-specific CORS isolation and preview regex hardening", () => {
     const originalEnv = { ...process.env };
-    try {
-      for (const envName of ["staging", "production"] as const) {
-        jest.resetModules();
-        process.env = {
-          ...originalEnv,
-          NODE_ENV: envName,
-          MONGO_URI: "mongodb://localhost:27017/test-db",
-          JWT_SECRET: "prod_test_strong_jwt_secret_minimum_32_characters_!",
-          CLIENT_URL: "https://body-forge-ai-eight.vercel.app",
-          GEMINI_API_KEY: "valid_dummy_gemini_key_fixture_value_1234567890",
-        };
 
-        let isolatedApp: express.Application | undefined;
-        jest.isolateModules(() => {
-          isolatedApp = require("../app").default;
+    const loadIsolatedApp = (overrides: Record<string, string>): express.Application => {
+      jest.resetModules();
+      process.env = {
+        ...originalEnv,
+        MONGO_URI: "mongodb://localhost:27017/test-db",
+        JWT_SECRET: "prod_test_strong_jwt_secret_minimum_32_characters_!",
+        GEMINI_API_KEY: "valid_dummy_gemini_key_fixture_value_1234567890",
+        ...overrides,
+      };
+      let isolatedApp: express.Application | undefined;
+      jest.isolateModules(() => {
+        isolatedApp = require("../app").default;
+      });
+      return isolatedApp!;
+    };
+
+    afterEach(() => {
+      process.env = originalEnv;
+    });
+
+    it("enforces staging CORS isolation and rejects legacy production and localhost origins", async () => {
+      const stagingApp = loadIsolatedApp({
+        NODE_ENV: "staging",
+        CLIENT_URL: "https://staging.example.com/",
+      });
+
+      const stagingAllowedPreflight = await request(stagingApp)
+        .options("/api/auth/login")
+        .set("Origin", "https://staging.example.com")
+        .set("Access-Control-Request-Method", "POST")
+        .set("Access-Control-Request-Headers", "Authorization,Content-Type");
+      expect(stagingAllowedPreflight.headers["access-control-allow-origin"]).toBe(
+        "https://staging.example.com"
+      );
+      expect(stagingAllowedPreflight.headers["access-control-allow-credentials"]).toBe("true");
+      expect(stagingAllowedPreflight.headers["access-control-allow-headers"]).toContain("Authorization");
+
+      const stagingApprovedPreview = await request(stagingApp)
+        .options("/health")
+        .set("Origin", "https://body-forge-pr42-vaibhav-tripathi-s-projects.vercel.app");
+      expect(stagingApprovedPreview.headers["access-control-allow-origin"]).toBe(
+        "https://body-forge-pr42-vaibhav-tripathi-s-projects.vercel.app"
+      );
+
+      // Staging must NOT implicitly trust the production Vercel origin
+      const stagingProdOrigin = await request(stagingApp)
+        .options("/health")
+        .set("Origin", "https://body-forge-ai-eight.vercel.app");
+      expect(stagingProdOrigin.headers["access-control-allow-origin"]).toBeUndefined();
+      expect(stagingProdOrigin.status).not.toBe(500);
+
+      for (const rejectedOrigin of [
+        "http://localhost:5173",
+        "https://random-project.vercel.app",
+        "https://untrusted.example.com",
+        "http://staging.example.com",
+      ]) {
+        const res = await request(stagingApp).options("/health").set("Origin", rejectedOrigin);
+        expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+        expect(res.status).not.toBe(500);
+      }
+
+      const stagingNoOrigin = await request(stagingApp).get("/health");
+      expect(stagingNoOrigin.status).toBe(200);
+      expect(stagingNoOrigin.headers["access-control-allow-origin"]).toBeUndefined();
+    });
+
+    it("preserves production CLIENT_URL, legacy production origin, and development localhost rules", async () => {
+      const prodApp = loadIsolatedApp({
+        NODE_ENV: "production",
+        CLIENT_URL: "https://custom-prod.example.com",
+      });
+
+      const prodConfiguredRes = await request(prodApp)
+        .options("/health")
+        .set("Origin", "https://custom-prod.example.com");
+      expect(prodConfiguredRes.headers["access-control-allow-origin"]).toBe(
+        "https://custom-prod.example.com"
+      );
+
+      const prodLegacyRes = await request(prodApp)
+        .options("/health")
+        .set("Origin", "https://body-forge-ai-eight.vercel.app");
+      expect(prodLegacyRes.headers["access-control-allow-origin"]).toBe(
+        "https://body-forge-ai-eight.vercel.app"
+      );
+
+      const prodLocalhostRes = await request(prodApp)
+        .options("/health")
+        .set("Origin", "http://localhost:5173");
+      expect(prodLocalhostRes.headers["access-control-allow-origin"]).toBeUndefined();
+
+      const devApp = loadIsolatedApp({
+        NODE_ENV: "development",
+        CLIENT_URL: "http://localhost:5173",
+      });
+      const devLocalRes = await request(devApp)
+        .options("/health")
+        .set("Origin", "http://localhost:5173");
+      expect(devLocalRes.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
+    });
+
+    it("supports narrower project-scoped staging preview regex overrides", async () => {
+      const narrowStagingApp = loadIsolatedApp({
+        NODE_ENV: "staging",
+        CLIENT_URL: "https://staging.example.com",
+        VERCEL_PREVIEW_ORIGIN_PATTERN:
+          "^https:\\/\\/body-forge-staging-[a-z0-9-]+-vaibhav-tripathi-s-projects\\.vercel\\.app$",
+      });
+      const narrowPreviewAllowed = await request(narrowStagingApp)
+        .options("/health")
+        .set("Origin", "https://body-forge-staging-pr7-vaibhav-tripathi-s-projects.vercel.app");
+      expect(narrowPreviewAllowed.headers["access-control-allow-origin"]).toBe(
+        "https://body-forge-staging-pr7-vaibhav-tripathi-s-projects.vercel.app"
+      );
+      const nonStagingPreviewRejected = await request(narrowStagingApp)
+        .options("/health")
+        .set("Origin", "https://body-forge-other-pr7-vaibhav-tripathi-s-projects.vercel.app");
+      expect(nonStagingPreviewRejected.headers["access-control-allow-origin"]).toBeUndefined();
+    });
+
+    it("rejects broad, unanchored, HTTP, and malformed preview patterns in compilePreviewOriginRegex", () => {
+      const dangerousPatterns = [
+        "^https://.*$",
+        "^https:\\/\\/.*\\.vercel\\.app$",
+        "^https://.+$",
+        "^https://[^/]+\\.vercel\\.app$",
+        "^https://body-forge-.*$",
+        "^https:\\/\\/body-forge-.*-vaibhav-tripathi-s-projects\\.vercel\\.app$",
+        "^https:\\/\\/body-forge-(a+)+-vaibhav-tripathi-s-projects\\.vercel\\.app$",
+        "^https?:\\/\\/body-forge-[a-z0-9-]+-vaibhav-tripathi-s-projects\\.vercel\\.app$",
+        "^http:\\/\\/body-forge-[a-z0-9-]+-vaibhav-tripathi-s-projects\\.vercel\\.app$",
+        "https://body-forge-abc-vaibhav-tripathi-s-projects.vercel.app",
+        "^https://body-forge-abc-vaibhav-tripathi-s-projects\\.vercel\\.app",
+        "[unclosed(",
+        "   ",
+      ];
+
+      for (const badPattern of dangerousPatterns) {
+        expect(compilePreviewOriginRegex(badPattern)).toBeNull();
+      }
+    });
+
+    it.each([
+      "^https://.*$",
+      "^https:\\/\\/.*\\.vercel\\.app$",
+      "https://body-forge-abc-vaibhav-tripathi-s-projects.vercel.app",
+      "^http:\\/\\/body-forge-[a-z0-9-]+-vaibhav-tripathi-s-projects\\.vercel\\.app$",
+      "[unclosed(",
+    ])(
+      "fails closed in middleware when VERCEL_PREVIEW_ORIGIN_PATTERN is %s",
+      async (badPattern) => {
+        const hardenedApp = loadIsolatedApp({
+          NODE_ENV: "staging",
+          CLIENT_URL: "https://staging.example.com",
+          VERCEL_PREVIEW_ORIGIN_PATTERN: badPattern,
         });
 
-        const localhostRes = await request(isolatedApp!)
-          .options("/health")
-          .set("Origin", "http://localhost:5173");
-        expect(localhostRes.headers["access-control-allow-origin"]).toBeUndefined();
-
-        const prodRes = await request(isolatedApp!)
-          .options("/health")
-          .set("Origin", "https://body-forge-ai-eight.vercel.app");
-        expect(prodRes.headers["access-control-allow-origin"]).toBe(
-          "https://body-forge-ai-eight.vercel.app"
-        );
+        for (const rejectedOrigin of [
+          "https://attacker-app.vercel.app",
+          "https://evil.example.com",
+          "https://unrelated-project-vaibhav-tripathi-s-projects.vercel.app",
+          "http://body-forge-1234abc-vaibhav-tripathi-s-projects.vercel.app",
+        ]) {
+          const res = await request(hardenedApp).options("/health").set("Origin", rejectedOrigin);
+          expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+          expect(res.status).not.toBe(500);
+        }
       }
-    } finally {
-      process.env = originalEnv;
-    }
+    );
   });
 });
