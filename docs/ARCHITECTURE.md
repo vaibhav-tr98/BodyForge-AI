@@ -202,3 +202,19 @@ The exercise library separates preserved dataset attributes from normalized quer
 2. **Single-Record Compound Classification:** Compound exercises derive multiple `bodyParts` and `targetMuscles` entries on a single `Exercise` document (indexed via multikey indexes `{ bodyParts: 1 }` and `{ targetMuscles: 1 }`), avoiding duplicate records while preserving `primaryMuscles` and `secondaryMuscles`.
 3. **Extensible Activity Classification:** Every exercise carries `activityType` (`strength` default, plus `cardio`, `mobility`, `conditioning`), enabling future non-strength, cardio, and mobility workouts to share the unified exercise catalog and filtering endpoints without schema redesign.
 4. **Backward Compatibility:** `ExerciseRepository` translates legacy `muscle` queries (such as `muscle=legs` or `muscle=back`) through `resolveLegacyMuscleFilter()` and applies safe pre-migration fallbacks for un-backfilled MongoDB documents.
+
+---
+
+## 5. Non-Strength Activity Catalogue Architecture (`/api/activities`)
+
+BodyForge AI intentionally separates non-strength training definitions ([`ActivityDefinition`](../server/src/models/ActivityDefinition.ts)) from strength exercises ([`Exercise`](../server/src/models/Exercise.ts)) and strength workout sessions ([`WorkoutSession`](../server/src/models/WorkoutSession.ts)):
+
+1. **Why Separate from `Exercise`:** Strength exercises model anatomical muscle anatomy (`primaryMuscles`, `secondaryMuscles`, `bodyParts`, `targetMuscles`), equipment, and set/rep/weight loads. Cardio (`walking`, `outdoor-running`, `sprint-intervals`, etc.), mobility (`dynamic-warm-up`, `static-stretching`, `mobility-flow`), and conditioning (`hiit`, `circuit-training`, `plyometric-conditioning`) activities share fundamentally different tracking structures (time, distance, intervals, rounds, pace, elevation, RPE) and should not pollute muscle-group selectors or overload strength session models.
+2. **Activity Types & Tracking Profiles:** Each `ActivityDefinition` declares a high-level `activityType` (`cardio`, `mobility`, or `conditioning`) and an explicit `trackingProfile`:
+   - `continuous_cardio` — steady-state or tempo distance/time activities (e.g., walking, outdoor running, cycling, swimming, rowing).
+   - `interval_cardio` — structured work/rest cardio bouts (e.g., sprint intervals, jump rope).
+   - `timed_mobility` — sustained holds, warm-ups, or guided joint flow sessions.
+   - `round_based_conditioning` — multi-round metabolic or plyometric conditioning blocks (e.g., HIIT, circuit training, plyometric conditioning).
+3. **Capability Declarations vs. Captured Sensor Data:** `supportedMetrics` (chosen from `duration`, `distance`, `steps`, `pace`, `speed`, `cadence`, `elevation`, `intervals`, `rounds`, `work_duration`, `rest_duration`, `heart_rate`, `perceived_exertion`) and `inputMode` (`manual` vs. `device_optional`) declare which tracking capabilities an activity supports conceptually — not a guarantee that user hardware supplies automatic telemetry.
+4. **Centralized Source of Truth & Idempotent Seeding:** Canonical definitions live in [`server/src/data/activityCatalog.ts`](../server/src/data/activityCatalog.ts) and are synced idempotently via `$set` upserts keyed by `slug` in [`server/src/scripts/seedActivities.ts`](../server/src/scripts/seedActivities.ts), with `--verify-only` support.
+5. **Clean Read Architecture & Future Sessions:** `GET /api/activities` enforces JWT authentication (`authenticate`), `readLimiter`, strict Zod query validation (`activity.validation.ts`), repository-only queries (`activity.repository.ts`), and safe DTO serialization (`activity.service.ts`). Future activity-session logging will reference stable activity `slug` identifiers independently of strength sessions. **Actual phone/browser sensor collection (GPS, pedometer, HealthKit, Health Connect) and activity session persistence are explicitly deferred to later phases.**

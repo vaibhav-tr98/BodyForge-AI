@@ -204,3 +204,58 @@ Returns `{ success: true, data: { exercises, total, page, limit, totalPages } }`
 `GET /api/exercises/:id`
 
 Returns `{ success: true, data: { exercise } }` with full preserved and normalized taxonomy fields, `400` on invalid Mongo ObjectId format, or `404` when not found.
+
+---
+
+## Non-Strength Activity Catalogue (`/api/activities`)
+
+Separate catalogue endpoints for cardio, mobility, and conditioning activities backed by [`ActivityDefinition`](../server/src/models/ActivityDefinition.ts). Requires `Authorization: Bearer <token>` and `readLimiter`.
+
+> **Phase Scope Note:** Actual device sensor collection (GPS, step counting, HealthKit, Health Connect) and non-strength activity session persistence are **not** implemented in this phase. `supportedMetrics` and `inputMode` are capability declarations describing how future sessions may be tracked.
+
+### 1. List / Filter Activity Definitions
+
+`GET /api/activities`
+
+Supports optional query parameters (strict validation — unrecognized keys and invalid enum/pagination values return `400`):
+
+- `activityType`: `cardio` | `mobility` | `conditioning`
+- `trackingProfile`: `continuous_cardio` | `interval_cardio` | `timed_mobility` | `round_based_conditioning`
+- `q`: Search query string (max 100 chars; matches `name`, `slug`, `category`, or `description` case-insensitively)
+- `page`: Page number (`>= 1`, default `1`)
+- `limit`: Page size (`1`–`100`, default `20`)
+
+**Examples:**
+- `GET /api/activities?activityType=cardio` — lists all active cardio activities (`walking`, `outdoor-running`, `sprint-intervals`, etc.)
+- `GET /api/activities?activityType=cardio&q=running` — filters cardio activities matching `running`
+- `GET /api/activities?activityType=mobility` — lists active mobility activities (`dynamic-warm-up`, `static-stretching`, `mobility-flow`)
+- `GET /api/activities?activityType=conditioning` — lists active conditioning activities (`hiit`, `circuit-training`, `plyometric-conditioning`)
+
+#### Response (`200 OK`)
+Returns `{ success: true, data: { activities, total, page, limit, totalPages } }` sorted stably by `name` then `slug`, excluding inactive entries (`isActive: false`) and internal database metadata (`_id`, `__v`, timestamps):
+
+```json
+{
+  "success": true,
+  "data": {
+    "activities": [
+      {
+        "id": "66f1...",
+        "slug": "walking",
+        "name": "Walking",
+        "description": "Steady-state walking outdoors or indoors for aerobic conditioning, daily movement, and low-impact recovery.",
+        "activityType": "cardio",
+        "category": "low_impact",
+        "isActive": true,
+        "trackingProfile": "continuous_cardio",
+        "supportedMetrics": ["duration", "distance", "steps", "pace"],
+        "inputMode": "device_optional"
+      }
+    ],
+    "total": 12,
+    "page": 1,
+    "limit": 20,
+    "totalPages": 1
+  }
+}
+```

@@ -110,8 +110,19 @@ All seed scripts use idempotent batched `bulkWrite(..., { ordered: false })` ups
 | Production — Verify readiness | `npm run catalog:check:prod` | Compiled `dist/` + Node only (`node dist/scripts/seedAll.js --verify-only`) |
 | Development — Seed all & verify | `npm run seed:all` | `ts-node` devDependency |
 | Development — Foods / Exercises | `npm run seed:foods` / `npm run seed:exercises` | `ts-node` devDependency |
+| Production — Activities only | `npm run seed:activities:prod` | Compiled `dist/` + Node only (`node dist/scripts/seedActivities.js`) |
+| Development — Activities | `npm run seed:activities` | `ts-node` devDependency |
 
 `GET /ready` reports live MongoDB connectivity plus cached (`60s` when ready, `5s` when degraded) `foods` and `exercises` availability without sensitive connection details.
+
+### Activity Catalogue (`activitydefinitions` — `ActivityDefinition` Model — `server/src/models/ActivityDefinition.ts`)
+
+Stores the canonical **18 non-strength activities** (12 cardio, 3 mobility, 3 conditioning) defined centrally in [`server/src/data/activityCatalog.ts`](../server/src/data/activityCatalog.ts). Kept separate from the strength `exercises` collection so non-strength tracking capabilities do not overload strength fields (`primaryMuscles`, `secondaryMuscles`, `equipment`, `difficulty`) or workout set schemas.
+
+- **Key Fields:** `slug` (unique, lowercase kebab-case `^[a-z0-9]+(?:-[a-z0-9]+)*$`), `name`, `description`, `activityType` (`cardio` | `mobility` | `conditioning`), optional `category`, `isActive` (default `true`), `trackingProfile` (`continuous_cardio` | `interval_cardio` | `timed_mobility` | `round_based_conditioning`), non-empty unique `supportedMetrics` capability list (`duration`, `distance`, `steps`, `pace`, `speed`, `cadence`, `elevation`, `intervals`, `rounds`, `work_duration`, `rest_duration`, `heart_rate`, `perceived_exertion`), `inputMode` (`manual` | `device_optional`), `timestamps: true`.
+- **Indexes:** Unique index on `slug`, compound filter index `{ isActive: 1, activityType: 1, trackingProfile: 1, name: 1, slug: 1 }`, `{ activityType: 1, name: 1 }`, `{ trackingProfile: 1, name: 1 }`, text index `{ name: "text", description: "text" }`.
+- **Seed Strategy:** [`server/src/scripts/seedActivities.ts`](../server/src/scripts/seedActivities.ts) performs idempotent `bulkWrite` upserts keyed by stable `slug`, updating managed catalogue fields exclusively via `$set` without creating duplicates or overwriting unrelated fields, and supports `--verify-only` to check missing/drifted entries without writing. Existing `seedExercises.ts` and `seedAll.ts` remain separate and unmodified.
+- **Future Session References:** Future non-strength activity session records will reference a stable `activitySlug` (e.g., `"outdoor-running"`) rather than mutating the strength `WorkoutSession` schema. Actual sensor collection and activity session persistence are not part of this phase.
 
 ---
 
