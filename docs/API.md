@@ -211,7 +211,7 @@ Returns `{ success: true, data: { exercise } }` with full preserved and normaliz
 
 Separate catalogue endpoints for cardio, mobility, and conditioning activities backed by [`ActivityDefinition`](../server/src/models/ActivityDefinition.ts). Requires `Authorization: Bearer <token>` and `readLimiter`.
 
-> **Phase Scope Note:** Actual device sensor collection (GPS, step counting, HealthKit, Health Connect) and non-strength activity session persistence are **not** implemented in this phase. `supportedMetrics` and `inputMode` are capability declarations describing how future sessions may be tracked.
+> **Phase Scope Note:** Actual device sensor collection (GPS, step counting, HealthKit, Health Connect) is **not** implemented in this phase. `supportedMetrics` and `inputMode` declare conceptual capabilities, while session recording uses manual/live server workflows under `/api/activity-sessions`.
 
 ### 1. List / Filter Activity Definitions
 
@@ -259,3 +259,60 @@ Returns `{ success: true, data: { activities, total, page, limit, totalPages } }
   }
 }
 ```
+
+---
+
+## Activity Session Engine (`/api/activity-sessions`)
+
+Authenticated lifecycle and history API for non-strength cardio, mobility, and conditioning sessions backed by [`ActivitySession`](../server/src/models/ActivitySession.ts). Requires `Authorization: Bearer <token>` and `apiMethodLimiter`.
+
+> **Known Limitations (Current Phase):** Live sessions do **not** support pause/resume; elapsed `durationSeconds` is measured from `startedAt` to server `completedAt`. Native device telemetry (GPS paths, pedometer streams, Apple HealthKit, Android Health Connect) is **not** collected, `recordingSource` is locked server-side to `"manual"`, and update/delete endpoints are omitted.
+
+### 1. Start Live Session
+
+`POST /api/activity-sessions/start`
+
+Creates an `in_progress` session resolved from an active `ActivityDefinition`. Ownership (`userId`), snapshots (`activityDefinitionId`, `activitySlug`, `activityName`, `activityType`, `trackingProfile`), `entryMode: "live"`, `recordingSource: "manual"`, and server `startedAt` are derived server-side; client-supplied overrides are rejected (`400`).
+
+- **Body:** `{ "activitySlug": "outdoor-running" }`
+- **Responses:** `201 Created` (`{ success: true, data: { session } }`), `400` (inactive activity or invalid body), `404` (unknown slug), `401`.
+
+### 2. Complete Live Session
+
+`POST /api/activity-sessions/:id/complete`
+
+Atomically transitions an owned `in_progress` session to `completed` (`findOneAndUpdate` guarded on `{ _id, userId, status: "in_progress" }`). Elapsed `durationSeconds` is computed from server timestamps (supplying `metrics.durationSeconds` fails `400`). Submitted `metrics`, `intervals`, and `rounds` are validated against the referenced `ActivityDefinition`'s `supportedMetrics`; interval/round profiles (`interval_cardio`, `round_based_conditioning`) require non-empty `intervals` or `rounds`.
+
+- **Responses:** `200 OK` (`{ success: true, data: { session } }`), `400` (unsupported/invalid metrics, missing intervals/rounds, spoofed duration), `404` (missing or unowned session), `409` (`ERR_SESSION_LIFECYCLE_CONFLICT` if already `completed` or `abandoned`).
+
+### 3. Abandon Live Session
+
+`POST /api/activity-sessions/:id/abandon`
+
+Atomically transitions an owned `in_progress` session to `abandoned`, recording `abandonedAt` while leaving `completedAt: null` and `durationSeconds: null`. Accepts optional `{ notes }`.
+
+- **Responses:** `200 OK`, `404`, `409` (`ERR_SESSION_LIFECYCLE_CONFLICT` if not `in_progress`).
+
+### 4. Log Historical Manual Session
+
+`POST /api/activity-sessions`
+
+Creates a completed historical record (`entryMode: "manual_log"`, `recordingSource: "manual"`) after validating `startedAt` (ISO-8601 with timezone offset, not before `2000-01-01`, not in future), `metrics.durationSeconds` (`1`–`86400`, with computed `completedAt <= now`), supported metrics, and required `intervals`/`rounds` when applicable.
+
+```json
+{
+  "activitySlug": "walking",
+  "startedAt": "2026-12-17T05:30:00.000Z",
+  "metrics": {
+    "durationSeconds": 3600,
+    "distanceMeters": 5200,
+    "steps": 7100
+  },
+  "notes": "Morning walk"
+}
+```
+
+### 5. List Activity History & Get Session by ID
+
+- `GET /api/activity-sessions` — owner-scoped paginated history sorted by `startedAt` descending. Supports optional `activityType`, `activitySlug`, `status` (`in_progress` | `completed` | `abandoned`), `from`, `to` (`YYYY-MM-DD` or ISO datetime with offset), `page`, `limit` (`1`–`100`).
+- `GET /api/activity-sessions/:id` — retrieves an owned session DTO (`404` if missing or owned by another user; `_id` and `__v` omitted).

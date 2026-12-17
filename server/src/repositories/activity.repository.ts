@@ -63,6 +63,16 @@ class ActivityRepository {
       totalPages: Math.ceil(total / limit),
     };
   }
+
+  async findBySlug(slug: string): Promise<IActivityDefinition | null> {
+    return await ActivityDefinition.findOne({
+      slug: slug.trim().toLowerCase(),
+    }).exec();
+  }
+
+  async findById(id: string): Promise<IActivityDefinition | null> {
+    return await ActivityDefinition.findById(id).exec();
+  }
 }
 
 export const activityRepository = new ActivityRepository();

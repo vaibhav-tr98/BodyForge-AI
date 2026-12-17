@@ -122,7 +122,7 @@ Stores the canonical **18 non-strength activities** (12 cardio, 3 mobility, 3 co
 - **Key Fields:** `slug` (unique, lowercase kebab-case `^[a-z0-9]+(?:-[a-z0-9]+)*$`), `name`, `description`, `activityType` (`cardio` | `mobility` | `conditioning`), optional `category`, `isActive` (default `true`), `trackingProfile` (`continuous_cardio` | `interval_cardio` | `timed_mobility` | `round_based_conditioning`), non-empty unique `supportedMetrics` capability list (`duration`, `distance`, `steps`, `pace`, `speed`, `cadence`, `elevation`, `intervals`, `rounds`, `work_duration`, `rest_duration`, `heart_rate`, `perceived_exertion`), `inputMode` (`manual` | `device_optional`), `timestamps: true`.
 - **Indexes:** Unique index on `slug`, compound filter index `{ isActive: 1, activityType: 1, trackingProfile: 1, name: 1, slug: 1 }`, `{ activityType: 1, name: 1 }`, `{ trackingProfile: 1, name: 1 }`, text index `{ name: "text", description: "text" }`.
 - **Seed Strategy:** [`server/src/scripts/seedActivities.ts`](../server/src/scripts/seedActivities.ts) performs idempotent `bulkWrite` upserts keyed by stable `slug`, updating managed catalogue fields exclusively via `$set` without creating duplicates or overwriting unrelated fields, and supports `--verify-only` to check missing/drifted entries without writing. Existing `seedExercises.ts` and `seedAll.ts` remain separate and unmodified.
-- **Future Session References:** Future non-strength activity session records will reference a stable `activitySlug` (e.g., `"outdoor-running"`) rather than mutating the strength `WorkoutSession` schema. Actual sensor collection and activity session persistence are not part of this phase.
+- **Session References:** Non-strength `activitysessions` records store an immutable `activitySlug` and `activityDefinitionId` reference without mutating the strength `WorkoutSession` schema. Actual sensor collection remains out of scope.
 
 ---
 
@@ -135,3 +135,17 @@ Stores user-confirmed daily food logs (`{ user: 1, date: -1 }` index). `POST /ap
 ### 4. `aianalysiscaches` (`AIAnalysisCache` Model — `server/src/models/AIAnalysisCache.ts`)
 
 Stores tenant-isolated cached AI responses (`{ userId: 1, date: 1, type: 1, inputHash: 1 }` unique index, `{ expiresAt: 1 }` TTL index with `expireAfterSeconds: 0`). Raw uploaded images and secrets are never persisted.
+
+### 5. `activitysessions` (`ActivitySession` Model — `server/src/models/ActivitySession.ts`)
+
+Stores authenticated non-strength cardio, mobility, and conditioning sessions separately from strength `WorkoutSession` documents and immutable `ActivityDefinition` catalogue templates.
+
+- **Ownership & Immutable Snapshots:** `userId` (`ObjectId` ref `User`), `activityDefinitionId` (`ObjectId` ref `ActivityDefinition`), `activitySlug`, `activityName`, `activityType`, `trackingProfile`, `entryMode` (`live` | `manual_log`), and `recordingSource` (`manual` only in this phase — extension point for future trusted sensor/health adapters without storing raw GPS points or high-frequency time-series telemetry). Snapshots remain unchanged if the catalogue definition is later renamed or deactivated.
+- **Lifecycle & Timestamps:** `status` (`in_progress` | `completed` | `abandoned`), `startedAt`, `completedAt`, `abandonedAt`, `durationSeconds` (authoritative top-level positive integer `1`–`86400` required when `completed`, `null` when `in_progress`/`abandoned`), optional `notes` (`maxlength: 1000`), `timestamps: true`. Live transitions enforce atomic status predicates (`{ _id, userId, status: "in_progress" }`) and pause/resume is not supported.
+- **Validated Metrics & Nested Intervals/Rounds:** Strict subdocument schemas reject unvalidated keys. Optional stored measurements (`distanceMeters`, `steps`, `elevationGainMeters`, `averageCadencePerMinute`, `averageHeartRateBpm`, `maximumHeartRateBpm >= averageHeartRateBpm`, integer `perceivedExertion` `1`–`10`) are validated against the referenced definition's `supportedMetrics`. Structured `intervals[]` and `rounds[]` (max 100 items, consecutive `sequence` `1..N`) store raw per-bout records without duplicating aggregate totals; `averageSpeedMetersPerSecond`, `averagePaceSecondsPerKm`, and interval/round sums are derived cleanly in DTO responses.
+- **Compound Indexes (Non-Overlapping Review):**
+  - `{ userId: 1, startedAt: -1 }` — default descending user history and date-range pagination (`from`/`to`) without needing `status` or activity filters.
+  - `{ userId: 1, status: 1, startedAt: -1 }` — status-filtered user history (`in_progress`/`completed`/`abandoned`).
+  - `{ userId: 1, activitySlug: 1, startedAt: -1 }` — per-activity user history (`walking`, `sprint-intervals`, etc.).
+  - `{ userId: 1, activityType: 1, startedAt: -1 }` — modality-filtered user history (`cardio`, `mobility`, `conditioning`).
+  Each index diverges cleanly on its second field (`startedAt` vs `status` vs `activitySlug` vs `activityType`), avoiding left-prefix redundancy.
