@@ -46,6 +46,13 @@ Repository configuration: [`client/vercel.json`](../client/vercel.json)
 - Configure `VITE_API_URL` in Vercel for **both** **Production** (e.g. `https://your-prod-api.onrender.com`) and **Preview** (e.g. staging API URL) without trailing slashes.
 - On the backend, configure `CLIENT_URL` to match the primary Vercel production URL and `VERCEL_PREVIEW_ORIGIN_PATTERN` if Vercel preview deployments call a staging backend (`staging` and `production` automatically block arbitrary `http://localhost:*` CORS origins).
 
+### CORS Allowlist & Capacitor Native Origins (`server/src/app.ts`)
+- **Explicit Exact Allowlist (`TRUSTED_CAPACITOR_NATIVE_ORIGINS`)**: The backend explicitly trusts only the exact WebView origins emitted by the Capacitor runtime in `staging`, `production`, `development`, and `test`:
+  - **Android origin**: `https://localhost` (`server.androidScheme = "https"`, no port)
+  - **iOS origin**: `capacitor://localhost` (`server.iosScheme = "capacitor"`)
+- **Strict Matching & No Wildcard Fallback**: Origin checks use exact `Set.has(origin)` equality (never `*`, never arbitrary `null` origins, and never `http://localhost:*` / port regexes in `staging` or `production`). Trailing slashes, alternate schemes (`http://`, `ionic://`), arbitrary ports, and spoofed subdomains are rejected without CORS headers.
+- **Capacitor Relationship & Auth Boundary**: Capacitor WebViews load local bundled assets (`dist/`) rather than Vercel, then send API requests with `Authorization: Bearer <token>` and `credentials: true` to `VITE_API_URL` across origins. CORS enables compliant WebViews to read responses and preflight `Authorization` headers; **CORS does not verify app identity or replace JWT authentication**, which remains strictly enforced by `auth.middleware.ts` on every protected route.
+
 ---
 
 ## 3. Environment Variable Reference
@@ -169,7 +176,7 @@ Staging must mirror production topology while remaining **strictly isolated** fr
 | **AI (Gemini)** | Separate Gemini API key in Render Staging Env Vars | Key stays strictly server-side (zero `VITE_` prefix); verify `AI_MODEL`, `AI_VISION_MODEL` (`gemini-3.6-flash`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite`), and `EMBEDDING_MODEL` (`text-embedding-004`) against staging key before traffic. |
 | **Media (Cloudinary)** | Isolated Cloudinary staging cloud/environment (or intentionally unset if upload testing is deferred) | Missing/partial `CLOUDINARY_*` fails safely with `503` on `/api/upload/*` without breaking core workout, nutrition log, or meal image analysis flows. |
 
-In `NODE_ENV=staging`, [env.ts](../server/src/config/env.ts) enforces the same strict fail-closed validation as `production` (non-placeholder `MONGO_URI`, exact HTTPS `CLIENT_URL` without localhost/loopback, paths, queries, credentials, or fragments, `GEMINI_API_KEY`, and `JWT_SECRET` `>= 32` chars). In [app.ts](../server/src/app.ts), `staging` blocks `http://localhost:*`, does **not** implicitly trust the production Vercel origin, requires an explicit staging `CLIENT_URL`, and enforces strict BodyForge preview hostname validation alongside `VERCEL_PREVIEW_ORIGIN_PATTERN`. Rejected origins receive no `Access-Control-Allow-Origin` header and never trigger `500` responses or stack leaks.
+In `NODE_ENV=staging`, [env.ts](../server/src/config/env.ts) enforces the same strict fail-closed validation as `production` (non-placeholder `MONGO_URI`, exact HTTPS `CLIENT_URL` without localhost/loopback, paths, queries, credentials, or fragments, `GEMINI_API_KEY`, and `JWT_SECRET` `>= 32` chars). In [app.ts](../server/src/app.ts), `staging` blocks `http://localhost:*` and `https://localhost:<port>`, allows only explicit web origins (`CLIENT_URL` and validated BodyForge preview origins) plus exact Capacitor native origins (`https://localhost`, `capacitor://localhost`), and does **not** implicitly trust the production Vercel origin. Rejected origins receive no `Access-Control-Allow-Origin` header and never trigger `500` responses or stack leaks.
 
 ---
 
