@@ -1,6 +1,12 @@
 import dotenv from "dotenv";
 
-dotenv.config();
+const isJestRuntime =
+  process.env.JEST_WORKER_ID !== undefined &&
+  process.env.JEST_WORKER_ID.trim() !== "";
+
+if (!isJestRuntime) {
+  dotenv.config();
+}
 
 type RequiredEnvKey = "MONGO_URI" | "JWT_SECRET" | "CLIENT_URL" | "GEMINI_API_KEY";
 

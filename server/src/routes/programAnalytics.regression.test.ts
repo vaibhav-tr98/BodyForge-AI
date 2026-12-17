@@ -2,6 +2,7 @@
 import request from "supertest";
 import mongoose from "mongoose";
 import app from "../app";
+import { env } from "../config/env";
 import User from "../models/User";
 import Program from "../models/Program";
 import WorkoutSession from "../models/WorkoutSession";
@@ -25,15 +26,20 @@ describe("Phase 8.2 Program Analytics Historical Adherence", () => {
       password: "password123",
     });
 
-    token = jwt.sign({ id: user._id.toString() }, process.env.JWT_SECRET || "fallback_secret", {
+    token = jwt.sign({ id: user._id.toString() }, env.jwtSecret, {
       expiresIn: "1h",
     });
   });
 
   afterAll(async () => {
     await User.deleteMany({ email: "analytics.regression@test.com" });
-    await Program.deleteMany({ user: user._id });
-    await WorkoutSession.deleteMany({ user: user._id });
+    if (user?._id) {
+      await Program.deleteMany({ user: user._id });
+      await WorkoutSession.deleteMany({ user: user._id });
+    }
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+    }
   });
 
   it("should preserve completed session adherence even if program schedule is later changed", async () => {

@@ -1,9 +1,3 @@
-jest.mock("dotenv", () => ({
-  __esModule: true,
-  default: { config: jest.fn() },
-  config: jest.fn(),
-}));
-
 describe("Environment Configuration (AI_VISION_MODEL allowlist)", () => {
   const ORIGINAL_ENV = process.env;
 
@@ -115,6 +109,56 @@ describe("Environment Configuration (AI_VISION_MODEL allowlist)", () => {
         expect(env.nodeEnv).toBe(testCase.expected);
       });
     }
+  });
+
+  it("skips dotenv.config during Jest runtime even when NODE_ENV is unset and invokes it outside Jest runtime", () => {
+    jest.resetModules();
+    process.env = {
+      ...ORIGINAL_ENV,
+      MONGO_URI: "mongodb://localhost:27017/test-db",
+      JWT_SECRET: "prod_test_strong_jwt_secret_minimum_32_characters_!",
+      CLIENT_URL: "https://app.example.com",
+      GEMINI_API_KEY: "valid_dummy_gemini_key_fixture_value_1234567890",
+    };
+    delete process.env.NODE_ENV;
+    expect(process.env.JEST_WORKER_ID).toBeDefined();
+
+    jest.isolateModules(() => {
+      const dotenv = require("dotenv");
+      const configSpy = jest.spyOn(dotenv, "config");
+      try {
+        const { env } = require("../env");
+        expect(configSpy).not.toHaveBeenCalled();
+        expect(env.nodeEnv).toBe("production");
+      } finally {
+        configSpy.mockRestore();
+      }
+    });
+
+    jest.resetModules();
+    process.env = {
+      ...ORIGINAL_ENV,
+      NODE_ENV: "development",
+      MONGO_URI: "mongodb://localhost:27017/dev-db",
+      JWT_SECRET: "dev_secret_only",
+      CLIENT_URL: "http://localhost:5173",
+      GEMINI_API_KEY: "dev_gemini_key_fixture",
+    };
+    delete process.env.JEST_WORKER_ID;
+
+    jest.isolateModules(() => {
+      const dotenv = require("dotenv");
+      const configSpy = jest
+        .spyOn(dotenv, "config")
+        .mockImplementation(() => ({ parsed: {} }));
+      try {
+        const { env } = require("../env");
+        expect(configSpy).toHaveBeenCalledTimes(1);
+        expect(env.nodeEnv).toBe("development");
+      } finally {
+        configSpy.mockRestore();
+      }
+    });
   });
 
   it("rejects weak or placeholder JWT_SECRET and placeholder credentials in production and staging without leaking values", () => {
