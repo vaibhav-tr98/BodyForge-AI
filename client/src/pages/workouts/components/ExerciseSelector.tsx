@@ -1,8 +1,23 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, Loader2, X, Filter, AlertCircle, RefreshCw, Plus } from "lucide-react";
-import { getExercises } from "../../../services/exercise.service";
+import {
+  buildExerciseQueryKey,
+  getExercises,
+} from "../../../services/exercise.service";
 import type { Exercise } from "../../../services/exercise.service";
+import {
+  BODY_PART_LABELS,
+  BODY_PART_OPTIONS,
+  TARGET_MUSCLE_LABELS,
+  filterCompatibleTargetMuscles,
+  getTargetMuscleOptionsForBodyPart,
+  toggleTargetMuscleSelection,
+} from "../../../types/exerciseTaxonomy";
+import type {
+  BodyPartGroup,
+  TargetMuscleGroup,
+} from "../../../types/exerciseTaxonomy";
 
 interface ExerciseSelectorProps {
   onSelect: (exercise: Exercise) => void;
@@ -12,37 +27,69 @@ interface ExerciseSelectorProps {
 export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
-  const [muscle, setMuscle] = useState("");
+  const [bodyPart, setBodyPart] = useState<BodyPartGroup | "">("");
+  const [targetMuscles, setTargetMuscles] = useState<TargetMuscleGroup[]>([]);
   const [equipment, setEquipment] = useState("");
   const [difficulty, setDifficulty] = useState<"beginner" | "intermediate" | "advanced" | "">("");
   const [page, setPage] = useState(1);
+  const prevSearchRef = useRef(searchTerm);
 
   // Debounce search term
   useEffect(() => {
+    if (prevSearchRef.current === searchTerm) {
+      return;
+    }
     const timer = setTimeout(() => {
+      prevSearchRef.current = searchTerm;
       setDebouncedSearchTerm(searchTerm);
       setPage(1);
     }, 300);
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
+  const queryParams = {
+    q: debouncedSearchTerm,
+    bodyPart,
+    targetMuscles,
+    equipment,
+    difficulty,
+    page,
+    limit: 20,
+  };
+
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["exercises", debouncedSearchTerm, muscle, equipment, difficulty, page],
-    queryFn: () =>
-      getExercises({
-        q: debouncedSearchTerm,
-        muscle,
-        equipment,
-        difficulty: difficulty as any,
-        page,
-        limit: 20,
-      }),
+    queryKey: buildExerciseQueryKey(queryParams),
+    queryFn: () => getExercises(queryParams),
   });
 
-  const handleFilterChange = (setter: React.Dispatch<React.SetStateAction<any>>) => (
-    e: React.ChangeEvent<HTMLSelectElement>
-  ) => {
-    setter(e.target.value);
+  const targetMuscleOptions = getTargetMuscleOptionsForBodyPart(bodyPart);
+
+  const handleBodyPartChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const nextBodyPart = e.target.value as BodyPartGroup | "";
+    setBodyPart(nextBodyPart);
+    setTargetMuscles((prev) => filterCompatibleTargetMuscles(nextBodyPart, prev));
+    setPage(1);
+  };
+
+  const handleToggleTargetMuscle = (muscle: TargetMuscleGroup) => {
+    setTargetMuscles((prev) => toggleTargetMuscleSelection(prev, muscle));
+    setPage(1);
+  };
+
+  const handleClearTargetMuscles = () => {
+    setTargetMuscles([]);
+    setPage(1);
+  };
+
+  const handleEquipmentChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    setEquipment(e.target.value);
+    setPage(1);
+  };
+
+  const handleDifficultyChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    setDifficulty(
+      e.target.value as "beginner" | "intermediate" | "advanced" | ""
+    );
     setPage(1);
   };
 
@@ -83,25 +130,23 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
             <span>Filters</span>
           </div>
           <select
-            aria-label="Filter by muscle group"
-            value={muscle}
-            onChange={handleFilterChange(setMuscle)}
+            aria-label="Filter by body part"
+            value={bodyPart}
+            onChange={handleBodyPartChange}
             className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[40px] outline-none cursor-pointer hover:border-slate-600 transition-colors"
           >
-            <option value="">Muscle: All</option>
-            <option value="chest">Chest</option>
-            <option value="back">Back</option>
-            <option value="shoulders">Shoulders</option>
-            <option value="biceps">Biceps</option>
-            <option value="triceps">Triceps</option>
-            <option value="legs">Legs</option>
-            <option value="abdominals">Abs</option>
+            <option value="">Body Part: All</option>
+            {BODY_PART_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
 
           <select
             aria-label="Filter by equipment"
             value={equipment}
-            onChange={handleFilterChange(setEquipment)}
+            onChange={handleEquipmentChange}
             className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[40px] outline-none cursor-pointer hover:border-slate-600 transition-colors"
           >
             <option value="">Equipment: All</option>
@@ -116,7 +161,7 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
           <select
             aria-label="Filter by difficulty"
             value={difficulty}
-            onChange={handleFilterChange(setDifficulty)}
+            onChange={handleDifficultyChange}
             className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[40px] outline-none cursor-pointer hover:border-slate-600 transition-colors"
           >
             <option value="">Difficulty: All</option>
@@ -125,6 +170,49 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
             <option value="advanced">Advanced</option>
           </select>
         </div>
+
+        {bodyPart && targetMuscleOptions.length > 0 && (
+          <div
+            role="group"
+            aria-label={`Target muscles for ${BODY_PART_LABELS[bodyPart]}`}
+            className="flex flex-wrap items-center gap-2 pt-1"
+          >
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 mr-1">
+              Muscles:
+            </span>
+            <button
+              type="button"
+              aria-pressed={targetMuscles.length === 0}
+              onClick={handleClearTargetMuscles}
+              className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium border transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500 ${
+                targetMuscles.length === 0
+                  ? "bg-cyan-500/20 border-cyan-500 text-cyan-300"
+                  : "bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500"
+              }`}
+            >
+              All {BODY_PART_LABELS[bodyPart]}
+            </button>
+            {targetMuscleOptions.map((option) => {
+              const isSelected = targetMuscles.includes(option.value);
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  data-muscle={option.value}
+                  aria-pressed={isSelected}
+                  onClick={() => handleToggleTargetMuscle(option.value)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium border transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500 ${
+                    isSelected
+                      ? "bg-cyan-500/20 border-cyan-500 text-cyan-300"
+                      : "bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Results List */}
@@ -142,6 +230,7 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
               <p className="text-sm">We couldn't reach the server right now.</p>
             </div>
             <button
+              type="button"
               onClick={() => refetch()}
               className="flex items-center gap-2 px-4 py-2 mt-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg transition-colors border border-slate-700"
             >
@@ -157,34 +246,41 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
           </div>
         ) : (
           <ul className="space-y-2 p-2">
-            {data?.exercises.map((exercise) => (
-              <li key={exercise.id}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(exercise)}
-                  className="w-full text-left p-4 bg-slate-900 border border-slate-800 rounded-xl hover:border-cyan-600 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition-all group flex items-center justify-between"
-                >
-                  <div>
-                    <div className="font-semibold text-white group-hover:text-cyan-400 transition-colors">
-                      {exercise.name}
+            {data?.exercises.map((exercise) => {
+              const displayMuscles =
+                exercise.primaryMuscles.length > 0
+                  ? exercise.primaryMuscles
+                  : (exercise.targetMuscles ?? []).map((m) => TARGET_MUSCLE_LABELS[m]);
+
+              return (
+                <li key={exercise.id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(exercise)}
+                    className="w-full text-left p-4 bg-slate-900 border border-slate-800 rounded-xl hover:border-cyan-600 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition-all group flex items-center justify-between"
+                  >
+                    <div>
+                      <div className="font-semibold text-white group-hover:text-cyan-400 transition-colors">
+                        {exercise.name}
+                      </div>
+                      <div className="text-sm text-slate-400 flex items-center flex-wrap gap-x-2 gap-y-1 mt-1.5">
+                        {displayMuscles.length > 0 && (
+                          <span className="capitalize">{displayMuscles.join(", ")}</span>
+                        )}
+                        {displayMuscles.length > 0 && exercise.equipment && <span>·</span>}
+                        {exercise.equipment && <span className="capitalize">{exercise.equipment}</span>}
+                        {(exercise.equipment || displayMuscles.length > 0) && <span>·</span>}
+                        <span className="capitalize">{exercise.difficulty}</span>
+                      </div>
                     </div>
-                    <div className="text-sm text-slate-400 flex items-center flex-wrap gap-x-2 gap-y-1 mt-1.5">
-                      {exercise.primaryMuscles.length > 0 && (
-                        <span className="capitalize">{exercise.primaryMuscles.join(", ")}</span>
-                      )}
-                      {(exercise.primaryMuscles.length > 0 && exercise.equipment) && <span>·</span>}
-                      {exercise.equipment && <span className="capitalize">{exercise.equipment}</span>}
-                      {(exercise.equipment || exercise.primaryMuscles.length > 0) && <span>·</span>}
-                      <span className="capitalize">{exercise.difficulty}</span>
+                    <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-cyan-400 font-medium text-sm opacity-0 group-hover:opacity-100 transition-opacity">
+                      <Plus className="w-4 h-4" />
+                      Select
                     </div>
-                  </div>
-                  <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-cyan-400 font-medium text-sm opacity-0 group-hover:opacity-100 transition-opacity">
-                    <Plus className="w-4 h-4" />
-                    Select
-                  </div>
-                </button>
-              </li>
-            ))}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
@@ -193,8 +289,9 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
       {data && data.totalPages > 1 && (
         <div className="p-4 border-t border-slate-800 bg-slate-900 flex items-center justify-between">
           <button
+            type="button"
             disabled={page === 1}
-            onClick={() => setPage(p => p - 1)}
+            onClick={() => setPage((p) => p - 1)}
             className="px-4 py-2 text-sm font-medium border border-slate-700 bg-slate-800 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-700 transition-colors text-slate-300"
           >
             Previous
@@ -203,8 +300,9 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
             Page {page} of {data.totalPages}
           </span>
           <button
+            type="button"
             disabled={page === data.totalPages}
-            onClick={() => setPage(p => p + 1)}
+            onClick={() => setPage((p) => p + 1)}
             className="px-4 py-2 text-sm font-medium border border-slate-700 bg-slate-800 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-700 transition-colors text-slate-300"
           >
             Next
