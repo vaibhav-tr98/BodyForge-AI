@@ -156,3 +156,51 @@ Analyzes a single uploaded meal photo using the shared `VisionService` (`FOOD_RE
 - **`POST /api/nutrition`**: Persists a single confirmed food entry into `NutritionEntry` after explicit user review (`{ date, foodName, quantity, unit }`; `foodName` 1–200 chars; client-supplied macros or user IDs are stripped by Zod and recomputed deterministically via `FoodService.calculateMacros`).
 - **`POST /api/nutrition/analyze-log`**: Parses natural-language meal text and proposes deterministic database-backed entries without auto-saving.
 - **`POST /api/upload/image`** & **`DELETE /api/upload/image?publicId=...`**: Authenticated Cloudinary media upload/deletion for user profile avatars and progress photos (not used for transient meal photo analysis).
+
+---
+
+## Exercise Library & Normalized Taxonomy (`/api/exercises`)
+
+Public read-only endpoints backed by `ExerciseRepository` and the centralized taxonomy module (`server/src/utils/exerciseTaxonomy.ts`).
+
+### 1. Search & Filter Exercises
+
+`GET /api/exercises`
+
+Supports searching and filtering by broad body-part region, one or more specific anatomical target muscles, activity classification, legacy `muscle` parameter, equipment, difficulty, and pagination without duplicating exercise records.
+
+#### Body-Part Groups vs. Target Muscle Groups
+- **`bodyPart` (broad training regions):** `chest`, `back`, `shoulders`, `arms`, `legs`, `core`, `full_body`. Use this for high-level split or selector filtering (e.g., `bodyPart=legs` matches all leg-region movements across quadriceps, hamstrings, glutes, calves, adductors, and abductors).
+- **`targetMuscles` (specific anatomical muscles):** `chest`, `lats`, `middle_back`, `lower_back`, `traps`, `shoulders`, `neck`, `biceps`, `triceps`, `forearms`, `quadriceps`, `hamstrings`, `glutes`, `calves`, `adductors`, `abductors`, `abdominals`. Multiple muscles use **OR** semantics (e.g., `targetMuscles=quadriceps,hamstrings` returns exercises targeting either muscle), combined via **AND** with other active query parameters such as `bodyPart`, `activityType`, `equipment`, `difficulty`, and `q`.
+- **Compound exercises:** Multi-joint exercises belong to every applicable `bodyParts` and `targetMuscles` value on a single canonical `Exercise` document (for example, `Barbell Bench Press` belongs to `["chest", "shoulders", "arms"]`).
+
+#### Query Parameters
+
+| Parameter | Type | Validation / Behavior |
+| :--- | :--- | :--- |
+| `q` | `string` | Optional full-text search against exercise `name` (max `100` chars; sorted by text relevance when present) |
+| `bodyPart` | `BodyPartGroup` | Optional (`chest`, `back`, `shoulders`, `arms`, `legs`, `core`, `full_body`); blank `""` is treated as unset; invalid values return `400` |
+| `targetMuscles` | `string \| string[]` | Optional comma-separated list (`quadriceps,hamstrings`) or repeated params (`?targetMuscles=quadriceps&targetMuscles=hamstrings`, max `20` entries, **OR** semantics); invalid muscles return `400` |
+| `activityType` | `ActivityType` | Optional (`strength`, `cardio`, `mobility`, `conditioning`); `strength` matches both explicit `strength` records and legacy records missing `activityType`; invalid values return `400` |
+| `muscle` | `string` | **Legacy compatibility:** broad values (`legs`, `back`, `arms`, `core`, `full_body`, `chest`, `shoulders`) resolve to normalized `bodyParts` (including pre-migration fallback); specific values (`biceps`, `abdominals`, `quadriceps`, `middle back`, etc.) resolve to `targetMuscles` + raw fallback |
+| `equipment` | `string` | Optional exact equipment filter (max `50` chars) |
+| `difficulty` | `string` | Optional `"beginner"`, `"intermediate"`, or `"advanced"` |
+| `page` | `integer` | Page number `>= 1` (default `1`) |
+| `limit` | `integer` | Page size `1..1000` (default `20`) |
+
+#### Example Requests
+- `GET /api/exercises?bodyPart=legs` — returns all leg-group exercises (`quadriceps`, `hamstrings`, `glutes`, `calves`, `adductors`, `abductors`).
+- `GET /api/exercises?bodyPart=legs&targetMuscles=quadriceps` — returns leg exercises targeting quadriceps.
+- `GET /api/exercises?bodyPart=legs&targetMuscles=quadriceps,hamstrings` — returns leg exercises targeting either quadriceps or hamstrings.
+- `GET /api/exercises?muscle=legs` — legacy query alias resolving to the broad `legs` body-part group.
+- `GET /api/exercises?activityType=cardio` / `GET /api/exercises?activityType=mobility` — filters by non-strength activity classifications.
+- `GET /api/exercises` — returns the normal unfiltered paginated catalogue.
+
+#### Response (`200 OK`)
+Returns `{ success: true, data: { exercises, total, page, limit, totalPages } }`. Each exercise preserves source fields (`id`, `name`, `category`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `difficulty`, `instructions`) and includes normalized taxonomy fields (`activityType`, `bodyParts`, `targetMuscles`).
+
+### 2. Get Exercise by ID
+
+`GET /api/exercises/:id`
+
+Returns `{ success: true, data: { exercise } }` with full preserved and normalized taxonomy fields, `400` on invalid Mongo ObjectId format, or `404` when not found.

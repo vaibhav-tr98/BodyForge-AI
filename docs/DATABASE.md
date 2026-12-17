@@ -43,17 +43,26 @@ Reference exercise library consumed by `/api/exercises`, workout recommendations
 | Field | Type | Notes |
 | :--- | :--- | :--- |
 | `name` | `String` (required, **unique**) | Canonical exercise name (`1–200` chars) |
-| `category` | `String` | Exercise category (e.g., `"strength"`, `"cardio"`) |
+| `category` | `String` | Source category (e.g., `"strength"`, `"cardio"`, `"stretching"`, `"plyometrics"`) |
 | `equipment` | `String` | Required equipment |
-| `primaryMuscles` | `String[]` | Targeted primary muscles |
-| `secondaryMuscles` | `String[]` | Secondary muscles |
+| `primaryMuscles` | `String[]` | Preserved source primary muscles |
+| `secondaryMuscles` | `String[]` | Preserved source secondary muscles |
+| `activityType` | `"strength" \| "cardio" \| "mobility" \| "conditioning"` | Normalized activity classification (defaults to `"strength"` for existing/strength records; future cardio/mobility records use `"cardio"`, `"mobility"`, or `"conditioning"`) |
+| `bodyParts` | `BodyPartGroup[]` | Normalized broad regions (`"chest"`, `"back"`, `"shoulders"`, `"arms"`, `"legs"`, `"core"`, `"full_body"`) derived deterministically without duplicating records |
+| `targetMuscles` | `TargetMuscleGroup[]` | Normalized specific anatomical targets (`"quadriceps"`, `"hamstrings"`, `"glutes"`, `"calves"`, `"adductors"`, `"abductors"`, `"chest"`, `"lats"`, `"middle_back"`, `"lower_back"`, `"traps"`, `"shoulders"`, `"neck"`, `"biceps"`, `"triceps"`, `"forearms"`, `"abdominals"`) |
 | `difficulty` | `"beginner" \| "intermediate" \| "advanced"` | Normalized difficulty tier |
 | `instructions` | `String[]` | Step-by-step form guidance |
 
 **Indexes:**
 - Unique index on `{ name: 1 }`
 - Text index on `{ name: "text" }`
-- Filter indexes on `{ primaryMuscles: 1 }`, `{ equipment: 1 }`, `{ difficulty: 1 }`
+- Filter indexes on `{ primaryMuscles: 1 }`, `{ activityType: 1 }`, `{ bodyParts: 1 }`, `{ targetMuscles: 1 }`, `{ equipment: 1 }`, `{ difficulty: 1 }`
+
+**Normalized Exercise Taxonomy & Seed Idempotency:**
+- `server/src/utils/exerciseTaxonomy.ts` is the single source of truth mapping raw `primaryMuscles`, `secondaryMuscles`, and `category` values into normalized `activityType`, `bodyParts`, and `targetMuscles` arrays.
+- `server/src/scripts/seedExercises.ts` preserves all raw source fields, skips unrecognized muscle names safely without failing validation, and deterministically computes normalized taxonomy fields before running idempotent `bulkWrite` upserts keyed by canonical `name`.
+- Existing pre-migration documents lacking `bodyParts` or `targetMuscles` remain queryable via repository fallback filters and default to `activityType: "strength"`.
+- Future cardio, mobility, and conditioning entries populate `activityType` (`"cardio"`, `"mobility"`, or `"conditioning"`) using the same schema without redesigning the `exercises` collection.
 
 **Existing Database Migration Safety (`unique: true` on `Exercise.name`):**
 - **Important:** A Mongoose `unique: true` schema declaration is **not** a database migration strategy. If an existing `exercises` collection already contains duplicate names (including case-only or whitespace variants), MongoDB will fail unique index creation (`E11000 duplicate key error`), leaving duplicate records unguarded or rejecting writes. Note also that MongoDB's default `{ name: 1 }` index is **case-sensitive**, whereas incoming seed deduplication normalizes whitespace and lowercases keys (`seedExercises.ts`) and workout recommendations match exercise names case-insensitively.

@@ -189,3 +189,16 @@ Client Review UI (`MealImageLogger`)
 1. **Strict Separation of Recognition vs. Nutrition Calculation:** `FoodRecognitionOutputSchema` (`.strict()`) explicitly forbids calorie and macronutrient keys from Gemini. All displayed calories, protein, carbs, and fats come deterministically from `Food` records via `FoodService.calculateMacros`.
 2. **Honest Portion Uncertainty & Ambiguity:** Images without food (`no_food`), obscured/blurry photos (`unsuitable`), mixed dishes, and uncertain portion weights return `null` quantities/grams and `requiresReview: true`. Multiple plausible database matches keep `selectedCandidateId = null` so the user decides.
 3. **Privacy & Tenant Isolation:** `FOOD_RECOGNITION_TASK` mandates `cacheScope: "user"` with a short 15-minute (`900s`) TTL. Raw buffers, base64 payloads, and Cloudinary URLs are never persisted or logged, and no `NutritionEntry` is created automatically on analysis.
+
+---
+
+## 4. Exercise Taxonomy & Multi-Group Classification Architecture
+
+The exercise library separates preserved dataset attributes from normalized query metadata via [`server/src/utils/exerciseTaxonomy.ts`](../server/src/utils/exerciseTaxonomy.ts):
+
+1. **Two-Tier Anatomical Model:**
+   - **Broad `bodyParts`:** `chest`, `back`, `shoulders`, `arms`, `legs`, `core`, `full_body` — supports high-level selector filters (e.g., `bodyPart=legs` returns all quadriceps, hamstrings, glutes, calves, adductors, and abductors exercises).
+   - **Granular `targetMuscles`:** Canonical `snake_case` muscle targets (`quadriceps`, `hamstrings`, `glutes`, `calves`, `adductors`, `abductors`, `chest`, `lats`, `middle_back`, `lower_back`, `traps`, `shoulders`, `neck`, `biceps`, `triceps`, `forearms`, `abdominals`) supporting multi-muscle OR filtering (`targetMuscles=quadriceps,hamstrings`).
+2. **Single-Record Compound Classification:** Compound exercises derive multiple `bodyParts` and `targetMuscles` entries on a single `Exercise` document (indexed via multikey indexes `{ bodyParts: 1 }` and `{ targetMuscles: 1 }`), avoiding duplicate records while preserving `primaryMuscles` and `secondaryMuscles`.
+3. **Extensible Activity Classification:** Every exercise carries `activityType` (`strength` default, plus `cardio`, `mobility`, `conditioning`), enabling future non-strength, cardio, and mobility workouts to share the unified exercise catalog and filtering endpoints without schema redesign.
+4. **Backward Compatibility:** `ExerciseRepository` translates legacy `muscle` queries (such as `muscle=legs` or `muscle=back`) through `resolveLegacyMuscleFilter()` and applies safe pre-migration fallbacks for un-backfilled MongoDB documents.
