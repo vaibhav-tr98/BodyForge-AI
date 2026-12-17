@@ -58,7 +58,7 @@ export default function ProtectedLayout() {
     <div className="min-h-screen bg-[#F7F8FA] text-[#111827]">
       {/* Top navigation - App Shell Header */}
       {!isWorkoutSession && (
-        <header className="sticky top-0 z-50 border-b border-[#E5E7EB] bg-[#FFFFFF] shadow-sm">
+        <header className="sticky top-0 z-50 border-b border-[#E5E7EB] bg-[#FFFFFF] shadow-sm pt-[env(safe-area-inset-top,0px)]">
           <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
             <Link
               to="/dashboard"
@@ -135,9 +135,9 @@ export default function ProtectedLayout() {
       {/* Mobile Bottom Navigation (< 768px) */}
       {!isWorkoutSession && (
         <nav
-          className="md:hidden fixed bottom-0 left-0 right-0 z-50 border-t border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-50 border-t border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]"
         >
-          <div className="flex items-center justify-around px-1 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]">
+          <div className="flex items-center justify-around px-1 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)]">
             {navItems.map((item) => {
               const active = isActive(item.path);
               const Icon = item.icon;

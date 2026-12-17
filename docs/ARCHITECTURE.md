@@ -250,4 +250,28 @@ The React frontend integrates non-strength activity tracking under `/activities`
 4. **Capability-Gated Manual & Live Forms:**
    - [`ActivityMetricsFields`](../client/src/components/activities/ActivityMetricsFields.tsx) and `validateAndBuildActivitySessionPayload()` ([`activity.ts`](../client/src/types/activity.ts)) render and validate only fields supported by the selected `ActivityDefinition`'s `supportedMetrics` and `trackingProfile` (enforcing ordered intervals for `interval_cardio`, ordered rounds for `round_based_conditioning`, omitting elapsed `durationSeconds` on live completions, and requiring valid past `startedAt` + positive `durationSeconds` on manual logs).
 5. **History Display & Deferred Telemetry:**
-   - [`ActivityHistorySection`](../client/src/components/activities/ActivityHistorySection.tsx) defaults to completed sessions (keeping abandoned sessions excluded from completed totals) and displays only returned DTO measurements plus backend-derived `derivedMetrics` (`averagePaceSecondsPerKm`, `averageSpeedMetersPerSecond`, interval/round sums). GPS trails, pedometer streams, HealthKit, Health Connect, and Capacitor integrations remain deferred.
+   - [`ActivityHistorySection`](../client/src/components/activities/ActivityHistorySection.tsx) defaults to completed sessions (keeping abandoned sessions excluded from completed totals) and displays only returned DTO measurements plus backend-derived `derivedMetrics` (`averagePaceSecondsPerKm`, `averageSpeedMetersPerSecond`, interval/round sums). Native GPS trails, pedometer streams, HealthKit, and Health Connect sensor integrations remain deferred.
+
+---
+
+## 8. Capacitor Native Foundation & PWA Coexistence
+
+The same React + TypeScript + Vite SPA powers both the deployed browser PWA and native Android/iOS shells without duplicating application code:
+
+1. **Capacitor Stack & App Identifier:**
+   - Pinned Capacitor `8.7.1` across `@capacitor/core`, `@capacitor/cli`, `@capacitor/android`, and `@capacitor/ios` configured in [`client/capacitor.config.ts`](../client/capacitor.config.ts).
+   - Initial bundle/application ID: `com.bodyforge.ai` (App Name: `BodyForge AI`; subject to confirmation prior to public store release).
+   - Native projects live at `client/android/` (Gradle / Android Studio) and `client/ios/` (Xcode project with Swift Package Manager `CapApp-SPM` pinned to `capacitor-swift-pm` `8.7.1`). Generated build outputs, Gradle caches, and copied `public/` web assets remain gitignored.
+   - `capacitor.config.ts` bundles local `dist/` assets (`webDir: "dist"`) with `androidScheme: "https"` and `iosScheme: "capacitor"`, avoiding remote `server.url` loading, cleartext overrides, or hardcoded credentials.
+2. **PWA Preservation vs. Native Builds (`client/vite.config.ts`):**
+   - `npm run build` (`tsc -b && vite build`) preserves full `vite-plugin-pwa` Service Worker (`dist/sw.js`, `dist/registerSW.js`) and Workbox runtime rules (`BODYFORGE_PWA_WORKBOX_CONFIG`).
+   - `npm run build:native` (`tsc -b && vite build --mode native`) omits `VitePWA` cleanly so native WebView containers never register conflicting Service Workers, followed by `npm run cap:sync` (`cap sync`) to copy bundled assets into Android and iOS.
+3. **Runtime Compatibility & Safe-Area Support:**
+   - [`client/src/utils/platform.ts`](../client/src/utils/platform.ts) wraps `Capacitor.isNativePlatform()` and `Capacitor.getPlatform()` to expose `getAppPlatform()` (`"web" | "android" | "ios"`), `isNativePlatform()`, `isAndroidNative()`, `isIOSNative()`, and `isWebPlatform()`.
+   - [`client/index.html`](../client/index.html) (`viewport-fit=cover`), [`client/src/index.css`](../client/src/index.css) (`env(safe-area-inset-*)` variables & keyboard `scroll-padding-bottom`), and [`ProtectedLayout.tsx`](../client/src/components/layout/ProtectedLayout.tsx) provide notch/bottom-bar safe-area padding without altering desktop/browser PWA geometry.
+4. **Native Build Workflows & Host Prerequisites:**
+   - **Android Debug Workflow:** Install Android Studio / Android SDK (API 36 `compileSdkVersion`), set `ANDROID_HOME`, run `npm run build:native && npm run cap:sync:android`, then run `.\android\gradlew.bat assembleDebug` (or open via `npm run cap:open:android`). *(Android SDK/Studio is not installed on the current Windows host, so APKs must be compiled on a machine or CI runner with Android SDK configured.)*
+   - **iOS Build Prerequisites:** Requires macOS with Xcode installed (`CapApp-SPM` resolves Swift packages automatically on macOS); open via `npm run cap:open:ios`. Compiling and code-signing iOS builds are unsupported on Windows.
+5. **API Connectivity & Backend CORS Follow-Up:**
+   - Read-only inspection of `server/src/app.ts` confirms backend CORS allows `http://localhost:5173–5175` / `https?://localhost:\d+` in `development`/`test` and Vercel origins in `production`/`staging`. Because Capacitor WebViews emit `Origin: https://localhost` (Android `https` scheme without port) and `Origin: capacitor://localhost` (iOS custom scheme), a separate backend follow-up must explicitly add both trusted native origins to the staging/production CORS allow-list without loosening wildcard rules. Both web and native builds rely on `VITE_API_URL` resolved through `resolveApiBaseUrl()`.
+6. **Deferred Integrations:** GPS trails, step counters, HealthKit, Health Connect, camera, motion plugins, and background recording remain intentionally omitted in this foundation phase.
