@@ -67,6 +67,7 @@ describe("GeminiVisionProvider Tests", () => {
     it("excludes deprecated Gemini 1.5 and 2.5 models from the approved allowlist", () => {
       expect(ALLOWED_GEMINI_VISION_MODELS).toContain("gemini-3.6-flash");
       expect(ALLOWED_GEMINI_VISION_MODELS).toContain("gemini-3.8-flash");
+      expect(ALLOWED_GEMINI_VISION_MODELS).toContain("gemini-3.5-flash-lite");
       expect(ALLOWED_GEMINI_VISION_MODELS as readonly string[]).not.toContain(
         "gemini-1.5-flash"
       );
@@ -75,6 +76,22 @@ describe("GeminiVisionProvider Tests", () => {
       );
       expect(ALLOWED_GEMINI_VISION_MODELS as readonly string[]).not.toContain(
         "gemini-2.5-pro"
+      );
+    });
+
+    it("accepts gemini-3.5-flash-lite as configured defaultModel and sends it to generateContent", async () => {
+      const stagingProvider = new GeminiVisionProvider("gemini-3.5-flash-lite");
+      expect(stagingProvider.defaultModel).toBe("gemini-3.5-flash-lite");
+
+      generateContentMock.mockResolvedValueOnce({
+        text: '{"result": "ok"}',
+        candidates: [{ finishReason: "STOP" }],
+      });
+
+      const result = await stagingProvider.analyzeImage(mockImage, defaultInstructions);
+      expect(result.modelName).toBe("gemini-3.5-flash-lite");
+      expect(generateContentMock).toHaveBeenCalledWith(
+        expect.objectContaining({ model: "gemini-3.5-flash-lite" })
       );
     });
 

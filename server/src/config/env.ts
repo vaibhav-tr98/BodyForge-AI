@@ -11,6 +11,7 @@ export const DEFAULT_AI_VISION_MODEL = "gemini-3.6-flash";
 export const ALLOWED_AI_VISION_MODELS = [
   "gemini-3.6-flash",
   "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
 ] as const;
 export type AllowedAiVisionModel = (typeof ALLOWED_AI_VISION_MODELS)[number];
 

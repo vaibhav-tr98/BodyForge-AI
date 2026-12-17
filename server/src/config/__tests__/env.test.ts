@@ -1,3 +1,9 @@
+jest.mock("dotenv", () => ({
+  __esModule: true,
+  default: { config: jest.fn() },
+  config: jest.fn(),
+}));
+
 describe("Environment Configuration (AI_VISION_MODEL allowlist)", () => {
   const ORIGINAL_ENV = process.env;
 
@@ -7,6 +13,7 @@ describe("Environment Configuration (AI_VISION_MODEL allowlist)", () => {
       ...ORIGINAL_ENV,
       NODE_ENV: "test",
     };
+    delete process.env.AI_MODEL;
     delete process.env.AI_VISION_MODEL;
   });
 
@@ -29,10 +36,36 @@ describe("Environment Configuration (AI_VISION_MODEL allowlist)", () => {
   });
 
   it("accepts approved AI_VISION_MODEL overrides from the allowlist", () => {
-    process.env.AI_VISION_MODEL = "  gemini-3.8-flash  ";
+    for (const [raw, expected] of [
+      ["gemini-3.6-flash", "gemini-3.6-flash"],
+      ["  gemini-3.8-flash  ", "gemini-3.8-flash"],
+      ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite"],
+      ["  gemini-3.5-flash-lite  ", "gemini-3.5-flash-lite"],
+    ] as const) {
+      process.env.AI_VISION_MODEL = raw;
+      jest.isolateModules(() => {
+        const { env } = require("../env");
+        expect(env.aiVisionModel).toBe(expected);
+      });
+    }
+  });
+
+  it("defaults AI_MODEL to gemini-3.6-flash and accepts gemini-3.5-flash-lite override", () => {
     jest.isolateModules(() => {
       const { env } = require("../env");
-      expect(env.aiVisionModel).toBe("gemini-3.8-flash");
+      expect(env.aiModel).toBe("gemini-3.6-flash");
+    });
+
+    process.env.AI_MODEL = "   ";
+    jest.isolateModules(() => {
+      const { env } = require("../env");
+      expect(env.aiModel).toBe("gemini-3.6-flash");
+    });
+
+    process.env.AI_MODEL = "  gemini-3.5-flash-lite  ";
+    jest.isolateModules(() => {
+      const { env } = require("../env");
+      expect(env.aiModel).toBe("gemini-3.5-flash-lite");
     });
   });
 

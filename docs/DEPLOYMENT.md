@@ -65,7 +65,7 @@ Never commit actual credentials or `.env` files. Only formats and validation con
 | `VERCEL_PREVIEW_ORIGIN_PATTERN` | No | Anchored HTTPS regex matching the BodyForge Vercel preview convention (`^https://body-forge-...-vaibhav-tripathi-s-projects\.vercel\.app$`); broad/unanchored/malformed patterns are ignored | BodyForge preview regex |
 | `GEMINI_API_KEY` | **Yes** | Valid Google Gemini API key (non-placeholder in `staging`/`production`) | — |
 | `AI_MODEL` | No | Gemini text model name | `gemini-3.6-flash` |
-| `AI_VISION_MODEL` | No | Allowlisted: `gemini-3.6-flash` or `gemini-3.8-flash` | `gemini-3.6-flash` |
+| `AI_VISION_MODEL` | No | Allowlisted: `gemini-3.6-flash`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite` | `gemini-3.6-flash` |
 | `EMBEDDING_MODEL` | No | Embedding model ID (`768` dimensions expected by knowledge retrieval) | `text-embedding-004` |
 | `RATE_LIMIT_API_MAX` | No | Integer `1..100000` per 15 min | `3000` |
 | `RATE_LIMIT_AUTH_MAX` | No | Integer `1..1000` per 15 min | `20` |
@@ -166,7 +166,7 @@ Staging must mirror production topology while remaining **strictly isolated** fr
 | **Frontend** | Vercel Preview / Staging project (`client/`) | `VITE_API_URL` must target **only** the staging Render backend URL; production Vite build (`tsc -b && vite build`); SPA rewrite via `client/vercel.json`; `/api/` excluded from Service Worker caching via `NetworkOnly` + `navigateFallbackDenylist`. |
 | **Backend** | Dedicated Render web service (`server/`, e.g. `bodyforge-ai-api-staging`) | Separate Render service from production; `NODE_ENV=staging`; Node `22.14.0` (`>=20.9.0`); build `npm ci --include=dev && npm run build && npm prune --omit=dev`; start `npm start` (`node dist/server.js`); `healthCheckPath: /health`. |
 | **Database** | Dedicated staging MongoDB Atlas cluster or staging database (e.g. `/bodyforge_staging`) | **Never** share production `MONGO_URI` or seed from production dumps; unique/text indexes created cleanly; seeded only after explicit approval via `npm run seed:all:prod`. |
-| **AI (Gemini)** | Separate Gemini API key in Render Staging Env Vars | Key stays strictly server-side (zero `VITE_` prefix); verify `AI_MODEL`, `AI_VISION_MODEL` (`gemini-3.6-flash` or `gemini-3.8-flash`), and `EMBEDDING_MODEL` (`text-embedding-004`) against staging key before traffic. |
+| **AI (Gemini)** | Separate Gemini API key in Render Staging Env Vars | Key stays strictly server-side (zero `VITE_` prefix); verify `AI_MODEL`, `AI_VISION_MODEL` (`gemini-3.6-flash`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite`), and `EMBEDDING_MODEL` (`text-embedding-004`) against staging key before traffic. |
 | **Media (Cloudinary)** | Isolated Cloudinary staging cloud/environment (or intentionally unset if upload testing is deferred) | Missing/partial `CLOUDINARY_*` fails safely with `503` on `/api/upload/*` without breaking core workout, nutrition log, or meal image analysis flows. |
 
 In `NODE_ENV=staging`, [env.ts](../server/src/config/env.ts) enforces the same strict fail-closed validation as `production` (non-placeholder `MONGO_URI`, exact HTTPS `CLIENT_URL` without localhost/loopback, paths, queries, credentials, or fragments, `GEMINI_API_KEY`, and `JWT_SECRET` `>= 32` chars). In [app.ts](../server/src/app.ts), `staging` blocks `http://localhost:*`, does **not** implicitly trust the production Vercel origin, requires an explicit staging `CLIENT_URL`, and enforces strict BodyForge preview hostname validation alongside `VERCEL_PREVIEW_ORIGIN_PATTERN`. Rejected origins receive no `Access-Control-Allow-Origin` header and never trigger `500` responses or stack leaks.
@@ -188,14 +188,26 @@ Never commit secrets or real connection strings. Verify presence via provider da
 | `CLIENT_URL` | Backend | **Yes** | No | Render Staging Env | Exact `https://...` staging/preview frontend origin (no trailing slash). Verify preflight `OPTIONS /health` returns matching `Access-Control-Allow-Origin`. |
 | `VERCEL_PREVIEW_ORIGIN_PATTERN` | Backend | Conditional | No | Render Staging Env | Anchored regex matching staging Vercel preview URLs. Verify preview origin preflight succeeds and unrelated origins omit CORS headers. |
 | `GEMINI_API_KEY` | Backend | **Yes** | **Yes** | Render Staging Env | Separate staging key, non-placeholder. Verify with one controlled text/vision smoke test after deploy. |
-| `AI_MODEL` | Backend | No | No | Render Staging Env | Default `gemini-3.6-flash`. Confirm live staging key supports this model ID. |
-| `AI_VISION_MODEL` | Backend | No | No | Render Staging Env | Allowlisted: `gemini-3.6-flash` or `gemini-3.8-flash` (startup throws otherwise). |
+| `AI_MODEL` | Backend | No | No | Render Staging Env | Default `gemini-3.6-flash`. Set `gemini-3.5-flash-lite` in staging when evaluating Flash-Lite; confirm live staging key supports the selected model ID. |
+| `AI_VISION_MODEL` | Backend | No | No | Render Staging Env | Allowlisted: `gemini-3.6-flash`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite` (startup throws otherwise). |
 | `EMBEDDING_MODEL` | Backend | No | No | Render Staging Env | Default `text-embedding-004` (`768`-dimension vector requirement). |
 | `RATE_LIMIT_*` | Backend | No | No | Render Staging Env | `RATE_LIMIT_API_MAX` (`3000`), `AUTH_MAX` (`20`), `ANALYTICS_MAX` (`30`), `CONVERSATION_MAX` (`20`). |
 | `CLOUDINARY_CLOUD_NAME` / `API_KEY` / `API_SECRET` | Backend | Upload feature | API Key / Secret: **Yes** | Render Staging Env | Separate staging credentials; if unset, `/api/upload/*` returns `503` cleanly. |
 | `MAX_INPUT_PIXELS` / `MAX_CONCURRENT_UPLOADS` | Backend | No | No | Render Staging Env | `25000000` (`1M..100M`) and `2` (`1..10`). |
 | `DOCKER_MONGO_URI` | Backend (Compose) | No | If remote | Local shell / Compose | Compose-only override (`mongodb://mongo:27017/bodyforge`). When running `docker-compose.yml` without `./server/.env`, export `JWT_SECRET`, `CLIENT_URL`, and `GEMINI_API_KEY` for default `staging` validation. |
 | `VITE_API_URL` | Frontend | **Yes** | No | Vercel Preview & Staging Env | Exact `https://...` staging Render URL (no trailing slash, no `localhost`). Verify Vercel build succeeds and network calls target staging API. |
+
+### Staging Model Configuration Example (Gemini 3.5 Flash-Lite Evaluation)
+
+Configure the following environment variables **only on a separate staging service** (alongside isolated staging `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL`, and `GEMINI_API_KEY` values — never commit real keys or credentials):
+
+```text
+NODE_ENV=staging
+AI_MODEL=gemini-3.5-flash-lite
+AI_VISION_MODEL=gemini-3.5-flash-lite
+```
+
+Production defaults remain unchanged (`AI_MODEL=gemini-3.6-flash` and `AI_VISION_MODEL=gemini-3.6-flash`), so production services continue using the existing defaults unless explicitly overridden.
 
 ---
 
