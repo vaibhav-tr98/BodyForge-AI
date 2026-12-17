@@ -27,6 +27,7 @@ import {
   WorkoutSessionRoute,
   WorkoutHistoryRoute,
   WorkoutSessionDetailRoute,
+  ActivitiesRoute,
 } from "./lazyRoutes";
 
 export const router = createBrowserRouter([
@@ -138,6 +139,10 @@ export const router = createBrowserRouter([
       {
         path: "/workouts/session/:id/detail",
         element: <WorkoutSessionDetailRoute />,
+      },
+      {
+        path: "/activities",
+        element: <ActivitiesRoute />,
       },
     ],
   },

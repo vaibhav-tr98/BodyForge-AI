@@ -1,7 +1,7 @@
 import { Navigate, Outlet, useLocation, Link, useMatch } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import FullScreenLoader from "../ui/FullScreenLoader";
-import { Home, Dumbbell, History, LineChart, Utensils, User, LogOut, Sparkles } from "lucide-react";
+import { Home, Dumbbell, Activity, History, LineChart, Utensils, User, LogOut, Sparkles } from "lucide-react";
 import SyncIndicator from "../ui/SyncIndicator";
 
 /**
@@ -39,6 +39,7 @@ export default function ProtectedLayout() {
   const navItems = [
     { name: "Home", path: "/dashboard", icon: Home },
     { name: "Workouts", path: "/workouts", icon: Dumbbell },
+    { name: "Activities", path: "/activities", icon: Activity },
     { name: "Coach", path: "/coach", icon: Sparkles },
     { name: "History", path: "/workouts/history", icon: History },
     { name: "Nutrition", path: "/nutrition", icon: Utensils },
@@ -48,8 +49,9 @@ export default function ProtectedLayout() {
   const desktopNavItems = [
     navItems[0],
     navItems[1],
+    navItems[2],
     { name: "Programs", path: "/programs", icon: Dumbbell },
-    ...navItems.slice(2),
+    ...navItems.slice(3),
   ];
 
   return (

@@ -16,6 +16,7 @@ const WorkoutEditPageLazy = lazy(() => import("../pages/workouts/WorkoutEditPage
 const WorkoutSessionPageLazy = lazy(() => import("../pages/workouts/WorkoutSessionPage"));
 const WorkoutHistoryPageLazy = lazy(() => import("../pages/workouts/WorkoutHistoryPage"));
 const WorkoutSessionDetailPageLazy = lazy(() => import("../pages/workouts/WorkoutSessionDetailPage"));
+const ActivitiesPageLazy = lazy(() => import("../pages/ActivitiesPage"));
 const AICoachPageLazy = lazy(() => import("../pages/AICoachPage"));
 
 export function LazyRouteBoundary({ children }: { children: ReactNode }) {
@@ -69,4 +70,7 @@ export function WorkoutHistoryRoute() {
 }
 export function WorkoutSessionDetailRoute() {
   return <LazyRouteBoundary><WorkoutSessionDetailPageLazy /></LazyRouteBoundary>;
+}
+export function ActivitiesRoute() {
+  return <LazyRouteBoundary><ActivitiesPageLazy /></LazyRouteBoundary>;
 }

@@ -230,3 +230,24 @@ Non-strength session execution builds on top of `ActivityDefinition` through [`A
 3. **Live Clock vs. Manual Historical Logging:** Live sessions (`entryMode: "live"`) compute `durationSeconds` solely from server `startedAt` and `completedAt` (rejecting client-supplied elapsed duration). Historical logs (`entryMode: "manual_log"`) accept validated past `startedAt` timestamps and positive `metrics.durationSeconds` (`1`–`86400`), derive `completedAt`, and reject future timestamps.
 4. **Centralized Capability Validation & Non-Redundant Derived Metrics:** [`activitySessionMetrics.ts`](../server/src/utils/activitySessionMetrics.ts) maps session measurement fields, `intervals`, and `rounds` against the referenced definition's `supportedMetrics` and `trackingProfile` (`interval_cardio` requires ordered intervals; `round_based_conditioning` requires ordered rounds). Totals and derived pace/speed metrics are calculated in [`activitySession.service.ts`](../server/src/services/activitySession.service.ts) rather than duplicated in MongoDB.
 5. **Boundaries & Known Limitations:** `recordingSource` is restricted server-side to `"manual"` (future native/health adapters will populate trusted server-verified source values without client spoofing). High-frequency GPS tracks, sensor time-series, Capacitor/native tracking plugins, HealthKit/Health Connect sync, update/delete session endpoints, and pause/resume lifecycle states are explicitly out of scope in this phase.
+
+---
+
+## 7. Frontend Activity Tracking Architecture (`/activities`)
+
+The React frontend integrates non-strength activity tracking under `/activities` ([`ActivitiesPage`](../client/src/pages/ActivitiesPage.tsx)) while leaving strength workout pages completely intact:
+
+1. **`ActivityDefinition` vs. `ActivitySession` Separation:**
+   - Catalogue reads are isolated in [`activity.service.ts`](../client/src/services/activity.service.ts) (`GET /api/activities`) and never hardcoded as a duplicate catalogue on the client.
+   - Session lifecycle operations are isolated in [`activitySession.service.ts`](../client/src/services/activitySession.service.ts) (`POST /api/activity-sessions/start`, `POST /:id/complete`, `POST /:id/abandon`, `POST /api/activity-sessions`, `GET /api/activity-sessions`, `GET /:id`). Both services use the shared authenticated Axios client (`api.ts`).
+2. **React Query Keys & Invalidation ([`useActivities.ts`](../client/src/hooks/useActivities.ts)):**
+   - Catalogue queries use `buildActivityQueryKey(filters)` keying across `activityType`, `trackingProfile`, `q`, `page`, and `limit`.
+   - Session queries use `ACTIVITY_SESSION_QUERY_KEYS`: `inProgress()` (`["activitySessions", "inProgress"]`), `history(filters)` (`["activitySessions", "history", normalizedFilters]`), and `detail(id)`.
+   - All lifecycle mutations (`start`, `complete`, `abandon`, `createManual`) prime `detail(session.id)` and invalidate `ACTIVITY_SESSION_QUERY_KEYS.all` so active-session banners and paginated history refresh consistently.
+3. **Live Session Timer & Reload Recovery:**
+   - On page load or reload, `useInProgressActivitySessions()` fetches real `in_progress` server records and restores every active session cleanly (including multiple simultaneous active sessions) without auto-creating duplicate sessions.
+   - [`ActivityElapsedTimer`](../client/src/components/activities/ActivityElapsedTimer.tsx) derives displayed elapsed time strictly from `currentTime - startedAt` (refreshed via interval + `visibilitychange`) rather than accumulating a counter.
+4. **Capability-Gated Manual & Live Forms:**
+   - [`ActivityMetricsFields`](../client/src/components/activities/ActivityMetricsFields.tsx) and `validateAndBuildActivitySessionPayload()` ([`activity.ts`](../client/src/types/activity.ts)) render and validate only fields supported by the selected `ActivityDefinition`'s `supportedMetrics` and `trackingProfile` (enforcing ordered intervals for `interval_cardio`, ordered rounds for `round_based_conditioning`, omitting elapsed `durationSeconds` on live completions, and requiring valid past `startedAt` + positive `durationSeconds` on manual logs).
+5. **History Display & Deferred Telemetry:**
+   - [`ActivityHistorySection`](../client/src/components/activities/ActivityHistorySection.tsx) defaults to completed sessions (keeping abandoned sessions excluded from completed totals) and displays only returned DTO measurements plus backend-derived `derivedMetrics` (`averagePaceSecondsPerKm`, `averageSpeedMetersPerSecond`, interval/round sums). GPS trails, pedometer streams, HealthKit, Health Connect, and Capacitor integrations remain deferred.
