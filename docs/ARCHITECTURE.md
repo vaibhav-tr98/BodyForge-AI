@@ -189,3 +189,105 @@ Client Review UI (`MealImageLogger`)
 1. **Strict Separation of Recognition vs. Nutrition Calculation:** `FoodRecognitionOutputSchema` (`.strict()`) explicitly forbids calorie and macronutrient keys from Gemini. All displayed calories, protein, carbs, and fats come deterministically from `Food` records via `FoodService.calculateMacros`.
 2. **Honest Portion Uncertainty & Ambiguity:** Images without food (`no_food`), obscured/blurry photos (`unsuitable`), mixed dishes, and uncertain portion weights return `null` quantities/grams and `requiresReview: true`. Multiple plausible database matches keep `selectedCandidateId = null` so the user decides.
 3. **Privacy & Tenant Isolation:** `FOOD_RECOGNITION_TASK` mandates `cacheScope: "user"` with a short 15-minute (`900s`) TTL. Raw buffers, base64 payloads, and Cloudinary URLs are never persisted or logged, and no `NutritionEntry` is created automatically on analysis.
+
+---
+
+## 4. Exercise Taxonomy & Multi-Group Classification Architecture
+
+The exercise library separates preserved dataset attributes from normalized query metadata via [`server/src/utils/exerciseTaxonomy.ts`](../server/src/utils/exerciseTaxonomy.ts):
+
+1. **Two-Tier Anatomical Model:**
+   - **Broad `bodyParts`:** `chest`, `back`, `shoulders`, `arms`, `legs`, `core`, `full_body` — supports high-level selector filters (e.g., `bodyPart=legs` returns all quadriceps, hamstrings, glutes, calves, adductors, and abductors exercises).
+   - **Granular `targetMuscles`:** Canonical `snake_case` muscle targets (`quadriceps`, `hamstrings`, `glutes`, `calves`, `adductors`, `abductors`, `chest`, `lats`, `middle_back`, `lower_back`, `traps`, `shoulders`, `neck`, `biceps`, `triceps`, `forearms`, `abdominals`) supporting multi-muscle OR filtering (`targetMuscles=quadriceps,hamstrings`).
+2. **Single-Record Compound Classification:** Compound exercises derive multiple `bodyParts` and `targetMuscles` entries on a single `Exercise` document (indexed via multikey indexes `{ bodyParts: 1 }` and `{ targetMuscles: 1 }`), avoiding duplicate records while preserving `primaryMuscles` and `secondaryMuscles`.
+3. **Extensible Activity Classification:** Every exercise carries `activityType` (`strength` default, plus `cardio`, `mobility`, `conditioning`), enabling future non-strength, cardio, and mobility workouts to share the unified exercise catalog and filtering endpoints without schema redesign.
+4. **Backward Compatibility:** `ExerciseRepository` translates legacy `muscle` queries (such as `muscle=legs` or `muscle=back`) through `resolveLegacyMuscleFilter()` and applies safe pre-migration fallbacks for un-backfilled MongoDB documents.
+
+---
+
+## 5. Non-Strength Activity Catalogue Architecture (`/api/activities`)
+
+BodyForge AI intentionally separates non-strength training definitions ([`ActivityDefinition`](../server/src/models/ActivityDefinition.ts)) from strength exercises ([`Exercise`](../server/src/models/Exercise.ts)) and strength workout sessions ([`WorkoutSession`](../server/src/models/WorkoutSession.ts)):
+
+1. **Why Separate from `Exercise`:** Strength exercises model anatomical muscle anatomy (`primaryMuscles`, `secondaryMuscles`, `bodyParts`, `targetMuscles`), equipment, and set/rep/weight loads. Cardio (`walking`, `outdoor-running`, `sprint-intervals`, etc.), mobility (`dynamic-warm-up`, `static-stretching`, `mobility-flow`), and conditioning (`hiit`, `circuit-training`, `plyometric-conditioning`) activities share fundamentally different tracking structures (time, distance, intervals, rounds, pace, elevation, RPE) and should not pollute muscle-group selectors or overload strength session models.
+2. **Activity Types & Tracking Profiles:** Each `ActivityDefinition` declares a high-level `activityType` (`cardio`, `mobility`, or `conditioning`) and an explicit `trackingProfile`:
+   - `continuous_cardio` — steady-state or tempo distance/time activities (e.g., walking, outdoor running, cycling, swimming, rowing).
+   - `interval_cardio` — structured work/rest cardio bouts (e.g., sprint intervals, jump rope).
+   - `timed_mobility` — sustained holds, warm-ups, or guided joint flow sessions.
+   - `round_based_conditioning` — multi-round metabolic or plyometric conditioning blocks (e.g., HIIT, circuit training, plyometric conditioning).
+3. **Capability Declarations vs. Captured Sensor Data:** `supportedMetrics` (chosen from `duration`, `distance`, `steps`, `pace`, `speed`, `cadence`, `elevation`, `intervals`, `rounds`, `work_duration`, `rest_duration`, `heart_rate`, `perceived_exertion`) and `inputMode` (`manual` vs. `device_optional`) declare which tracking capabilities an activity supports conceptually — not a guarantee that user hardware supplies automatic telemetry.
+4. **Centralized Source of Truth & Idempotent Seeding:** Canonical definitions live in [`server/src/data/activityCatalog.ts`](../server/src/data/activityCatalog.ts) and are synced idempotently via `$set` upserts keyed by `slug` in [`server/src/scripts/seedActivities.ts`](../server/src/scripts/seedActivities.ts), with `--verify-only` support.
+5. **Clean Read Architecture & Future Sessions:** `GET /api/activities` enforces JWT authentication (`authenticate`), `readLimiter`, strict Zod query validation (`activity.validation.ts`), repository-only queries (`activity.repository.ts`), and safe DTO serialization (`activity.service.ts`). Actual phone/browser sensor collection (GPS, pedometer, HealthKit, Health Connect) remains deferred to later phases.
+
+---
+
+## 6. Activity Session Engine Architecture (`/api/activity-sessions`)
+
+Non-strength session execution builds on top of `ActivityDefinition` through [`ActivitySession`](../server/src/models/ActivitySession.ts) while staying strictly isolated from strength [`WorkoutSession`](../server/src/models/WorkoutSession.ts):
+
+1. **`ActivityDefinition` vs. `ActivitySession`:** `ActivityDefinition` acts as the shared read-only template catalogue describing activity metadata and tracking capabilities; `ActivitySession` records user-owned historical and live executions referencing an active definition while snapshotting `activitySlug`, `activityName`, `activityType`, and `trackingProfile` immutably at creation so catalogue updates or deactivations never corrupt user history.
+2. **Server-Derived Lifecycle & Atomicity:** All routes enforce JWT `authenticate` + `apiMethodLimiter` and derive `userId` exclusively from `req.authenticatedUserId`. Repository lookups scope strictly by `{ _id, userId }`, returning `404` for unauthorized IDs. Live completions and abandonments execute atomic `findOneAndUpdate({ _id, userId, status: "in_progress" }, ...)` guards, returning `409 ERR_SESSION_LIFECYCLE_CONFLICT` on duplicate or concurrent conflicting transitions.
+3. **Live Clock vs. Manual Historical Logging:** Live sessions (`entryMode: "live"`) compute `durationSeconds` solely from server `startedAt` and `completedAt` (rejecting client-supplied elapsed duration). Historical logs (`entryMode: "manual_log"`) accept validated past `startedAt` timestamps and positive `metrics.durationSeconds` (`1`–`86400`), derive `completedAt`, and reject future timestamps.
+4. **Centralized Capability Validation & Non-Redundant Derived Metrics:** [`activitySessionMetrics.ts`](../server/src/utils/activitySessionMetrics.ts) maps session measurement fields, `intervals`, and `rounds` against the referenced definition's `supportedMetrics` and `trackingProfile` (`interval_cardio` requires ordered intervals; `round_based_conditioning` requires ordered rounds). Totals and derived pace/speed metrics are calculated in [`activitySession.service.ts`](../server/src/services/activitySession.service.ts) rather than duplicated in MongoDB.
+5. **Boundaries & Known Limitations:** `recordingSource` is restricted server-side to `"manual"` (future native/health adapters will populate trusted server-verified source values without client spoofing). High-frequency GPS tracks, sensor time-series, Capacitor/native tracking plugins, HealthKit/Health Connect sync, update/delete session endpoints, and pause/resume lifecycle states are explicitly out of scope in this phase.
+
+---
+
+## 7. Frontend Activity Tracking Architecture (`/activities`)
+
+The React frontend integrates non-strength activity tracking under `/activities` ([`ActivitiesPage`](../client/src/pages/ActivitiesPage.tsx)) while leaving strength workout pages completely intact:
+
+1. **`ActivityDefinition` vs. `ActivitySession` Separation:**
+   - Catalogue reads are isolated in [`activity.service.ts`](../client/src/services/activity.service.ts) (`GET /api/activities`) and never hardcoded as a duplicate catalogue on the client.
+   - Session lifecycle operations are isolated in [`activitySession.service.ts`](../client/src/services/activitySession.service.ts) (`POST /api/activity-sessions/start`, `POST /:id/complete`, `POST /:id/abandon`, `POST /api/activity-sessions`, `GET /api/activity-sessions`, `GET /:id`). Both services use the shared authenticated Axios client (`api.ts`).
+2. **React Query Keys & Invalidation ([`useActivities.ts`](../client/src/hooks/useActivities.ts)):**
+   - Catalogue queries use `buildActivityQueryKey(filters)` keying across `activityType`, `trackingProfile`, `q`, `page`, and `limit`.
+   - Session queries use `ACTIVITY_SESSION_QUERY_KEYS`: `inProgress()` (`["activitySessions", "inProgress"]`), `history(filters)` (`["activitySessions", "history", normalizedFilters]`), and `detail(id)`.
+   - All lifecycle mutations (`start`, `complete`, `abandon`, `createManual`) prime `detail(session.id)` and invalidate `ACTIVITY_SESSION_QUERY_KEYS.all` so active-session banners and paginated history refresh consistently.
+3. **Live Session Timer & Reload Recovery:**
+   - On page load or reload, `useInProgressActivitySessions()` fetches real `in_progress` server records and restores every active session cleanly (including multiple simultaneous active sessions) without auto-creating duplicate sessions.
+   - [`ActivityElapsedTimer`](../client/src/components/activities/ActivityElapsedTimer.tsx) derives displayed elapsed time strictly from `currentTime - startedAt` (refreshed via interval + `visibilitychange`) rather than accumulating a counter.
+4. **Capability-Gated Manual & Live Forms:**
+   - [`ActivityMetricsFields`](../client/src/components/activities/ActivityMetricsFields.tsx) and `validateAndBuildActivitySessionPayload()` ([`activity.ts`](../client/src/types/activity.ts)) render and validate only fields supported by the selected `ActivityDefinition`'s `supportedMetrics` and `trackingProfile` (enforcing ordered intervals for `interval_cardio`, ordered rounds for `round_based_conditioning`, omitting elapsed `durationSeconds` on live completions, and requiring valid past `startedAt` + positive `durationSeconds` on manual logs).
+5. **History Display & Deferred Telemetry:**
+   - [`ActivityHistorySection`](../client/src/components/activities/ActivityHistorySection.tsx) defaults to completed sessions (keeping abandoned sessions excluded from completed totals) and displays only returned DTO measurements plus backend-derived `derivedMetrics` (`averagePaceSecondsPerKm`, `averageSpeedMetersPerSecond`, interval/round sums). Native GPS trails, pedometer streams, HealthKit, and Health Connect sensor integrations remain deferred.
+
+---
+
+## 8. Capacitor Native Foundation & PWA Coexistence
+
+The same React + TypeScript + Vite SPA powers both the deployed browser PWA and native Android/iOS shells without duplicating application code:
+
+1. **Capacitor Stack & App Identifier:**
+   - Pinned Capacitor `8.7.1` across `@capacitor/core`, `@capacitor/cli`, `@capacitor/android`, and `@capacitor/ios` configured in [`client/capacitor.config.ts`](../client/capacitor.config.ts).
+   - Initial bundle/application ID: `com.bodyforge.ai` (App Name: `BodyForge AI`; subject to confirmation prior to public store release).
+   - Native projects live at `client/android/` (Gradle / Android Studio) and `client/ios/` (Xcode project with Swift Package Manager `CapApp-SPM` pinned to `capacitor-swift-pm` `8.7.1`). Generated build outputs, Gradle caches, and copied `public/` web assets remain gitignored.
+   - `capacitor.config.ts` bundles local `dist/` assets (`webDir: "dist"`) with `androidScheme: "https"` and `iosScheme: "capacitor"`, avoiding remote `server.url` loading, cleartext overrides, or hardcoded credentials.
+2. **PWA Preservation vs. Native Builds (`client/vite.config.ts`):**
+   - `npm run build` (`tsc -b && vite build`) preserves full `vite-plugin-pwa` Service Worker (`dist/sw.js`, `dist/registerSW.js`) and Workbox runtime rules (`BODYFORGE_PWA_WORKBOX_CONFIG`).
+   - `npm run build:native` (`tsc -b && vite build --mode native`) omits `VitePWA` cleanly so native WebView containers never register conflicting Service Workers, followed by `npm run cap:sync` (`cap sync`) to copy bundled assets into Android and iOS.
+3. **Runtime Compatibility & Safe-Area Support:**
+   - [`client/src/utils/platform.ts`](../client/src/utils/platform.ts) wraps `Capacitor.isNativePlatform()` and `Capacitor.getPlatform()` to expose `getAppPlatform()` (`"web" | "android" | "ios"`), `isNativePlatform()`, `isAndroidNative()`, `isIOSNative()`, and `isWebPlatform()`.
+   - [`client/index.html`](../client/index.html) (`viewport-fit=cover`), [`client/src/index.css`](../client/src/index.css) (`env(safe-area-inset-*)` variables & keyboard `scroll-padding-bottom`), and [`ProtectedLayout.tsx`](../client/src/components/layout/ProtectedLayout.tsx) provide notch/bottom-bar safe-area padding without altering desktop/browser PWA geometry.
+4. **Native Build Workflows & Host Prerequisites:**
+   - **Android Debug Workflow:** Install Android Studio / Android SDK (API 36 `compileSdkVersion`), set `ANDROID_HOME`, run `npm run build:native && npm run cap:sync:android`, then run `.\android\gradlew.bat assembleDebug` (or open via `npm run cap:open:android`). *(Android SDK/Studio is not installed on the current Windows host, so APKs must be compiled on a machine or CI runner with Android SDK configured.)*
+   - **iOS Build Prerequisites:** Requires macOS with Xcode installed (`CapApp-SPM` resolves Swift packages automatically on macOS); open via `npm run cap:open:ios`. Compiling and code-signing iOS builds are unsupported on Windows.
+5. **API Connectivity & Native Backend CORS Support (`TRUSTED_CAPACITOR_NATIVE_ORIGINS`):**
+   - `server/src/app.ts` explicitly allows exact Capacitor native WebView origins (`https://localhost` for Android `https` scheme without port, and `capacitor://localhost` for iOS `capacitor` scheme) across `staging`, `production`, `development`, and `test` via exact `Set.has(origin)` lookup, preserving `credentials: true` and `Authorization` preflight headers without wildcards (`*`), arbitrary `null` origins, or port-based localhost patterns in `staging`/`production`.
+   - Web origins (`CLIENT_URL`, production Vercel domain in `production`/`test`, validated preview origins, and local dev ports only in `development`/`test`) remain strictly isolated.
+   - Both web and native builds resolve backend URLs via `resolveApiBaseUrl()`. CORS governs only browser/WebView cross-origin access; it is **not** an authentication control or native client attestation mechanism, and JWT middleware (`auth.middleware.ts`) continues gating all protected routes independently.
+6. **Deferred Integrations:** GPS trails, step counters, HealthKit, Health Connect, camera, motion plugins, and background recording remain intentionally omitted in this foundation phase.
+
+---
+
+## 9. Brand Assets & Reproducible Icon Generation
+
+1. **Authoritative Source:** [`client/assets/branding/bodyforge-app-icon-master.png`](../client/assets/branding/bodyforge-app-icon-master.png) (`1254×1254` square opaque RGB PNG) is the sole source of truth for all web, PWA, Android, and iOS brand icons and native splash assets.
+2. **Reproducible Pipeline (`client/`):**
+   - `npm run icons:generate` executes [`client/scripts/generate-icons.mjs`](../client/scripts/generate-icons.mjs), which validates the master PNG, invokes [`client/scripts/generate-icons.py`](../client/scripts/generate-icons.py) using Python 3 + Pillow (`PIL`), and verifies the master PNG SHA-256 checksum remains unchanged.
+   - Safe-area scaling keeps the full BodyForge emblem and outer green border unclipped inside platform masks: `0.72` scale on dark `#000000` for PWA maskable icons (`80%` safe circle), `0.55` scale for Android adaptive foreground layers (`66dp`/`108dp` safe circle over solid `#000000` background layers), and `0.74` scale for circular `ic_launcher_round.png` assets.
+3. **Generated Outputs:**
+   - **Web & PWA (`client/public/`):** Multi-size `favicon.ico` (`16×16`, `32×32`, `48×48`), `favicon.png` (`32×32`), `apple-touch-icon.png` (`180×180`), `pwa-192x192.png`, `pwa-512x512.png`, `pwa-192x192-maskable.png`, and `pwa-512x512-maskable.png` wired via [`client/index.html`](../client/index.html) and [`client/vite.config.ts`](../client/vite.config.ts).
+   - **Android (`client/android/app/src/main/res/`):** `ic_launcher.png`, `ic_launcher_round.png`, `ic_launcher_foreground.png`, and `ic_launcher_background.png` across `mdpi`–`xxxhdpi`, adaptive XMLs in `mipmap-anydpi-v26/`, `#000000` `values/ic_launcher_background.xml`, and centered dark `splash.png` variants across `drawable*`.
+   - **iOS (`client/ios/App/App/Assets.xcassets/`):** Opaque `1024×1024` RGB `AppIcon-512@2x.png` in `AppIcon.appiconset/` and dark `2732×2732` `Splash.imageset/` launch assets.
+4. **Regenerating After Future Brand Updates:** Replace [`client/assets/branding/bodyforge-app-icon-master.png`](../client/assets/branding/bodyforge-app-icon-master.png) with a square `>= 1024×1024` PNG, ensure Python 3 with Pillow (`pip install pillow`) is installed, then run `cd client && npm run icons:generate && npm run build && npm run build:native && npm run cap:sync`.

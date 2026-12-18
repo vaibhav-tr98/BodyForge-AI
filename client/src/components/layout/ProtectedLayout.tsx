@@ -1,7 +1,7 @@
 import { Navigate, Outlet, useLocation, Link, useMatch } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import FullScreenLoader from "../ui/FullScreenLoader";
-import { Home, Dumbbell, History, LineChart, Utensils, User, LogOut, Sparkles } from "lucide-react";
+import { Home, Dumbbell, Activity, History, LineChart, Utensils, User, LogOut, Sparkles } from "lucide-react";
 import SyncIndicator from "../ui/SyncIndicator";
 
 /**
@@ -39,6 +39,7 @@ export default function ProtectedLayout() {
   const navItems = [
     { name: "Home", path: "/dashboard", icon: Home },
     { name: "Workouts", path: "/workouts", icon: Dumbbell },
+    { name: "Activities", path: "/activities", icon: Activity },
     { name: "Coach", path: "/coach", icon: Sparkles },
     { name: "History", path: "/workouts/history", icon: History },
     { name: "Nutrition", path: "/nutrition", icon: Utensils },
@@ -48,15 +49,16 @@ export default function ProtectedLayout() {
   const desktopNavItems = [
     navItems[0],
     navItems[1],
+    navItems[2],
     { name: "Programs", path: "/programs", icon: Dumbbell },
-    ...navItems.slice(2),
+    ...navItems.slice(3),
   ];
 
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-[#111827]">
       {/* Top navigation - App Shell Header */}
       {!isWorkoutSession && (
-        <header className="sticky top-0 z-50 border-b border-[#E5E7EB] bg-[#FFFFFF] shadow-sm">
+        <header className="sticky top-0 z-50 border-b border-[#E5E7EB] bg-[#FFFFFF] shadow-sm pt-[env(safe-area-inset-top,0px)]">
           <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
             <Link
               to="/dashboard"
@@ -133,9 +135,9 @@ export default function ProtectedLayout() {
       {/* Mobile Bottom Navigation (< 768px) */}
       {!isWorkoutSession && (
         <nav
-          className="md:hidden fixed bottom-0 left-0 right-0 z-50 border-t border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-50 border-t border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]"
         >
-          <div className="flex items-center justify-around px-1 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]">
+          <div className="flex items-center justify-around px-1 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)]">
             {navItems.map((item) => {
               const active = isActive(item.path);
               const Icon = item.icon;

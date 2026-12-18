@@ -156,3 +156,163 @@ Analyzes a single uploaded meal photo using the shared `VisionService` (`FOOD_RE
 - **`POST /api/nutrition`**: Persists a single confirmed food entry into `NutritionEntry` after explicit user review (`{ date, foodName, quantity, unit }`; `foodName` 1–200 chars; client-supplied macros or user IDs are stripped by Zod and recomputed deterministically via `FoodService.calculateMacros`).
 - **`POST /api/nutrition/analyze-log`**: Parses natural-language meal text and proposes deterministic database-backed entries without auto-saving.
 - **`POST /api/upload/image`** & **`DELETE /api/upload/image?publicId=...`**: Authenticated Cloudinary media upload/deletion for user profile avatars and progress photos (not used for transient meal photo analysis).
+
+---
+
+## Exercise Library & Normalized Taxonomy (`/api/exercises`)
+
+Public read-only endpoints backed by `ExerciseRepository` and the centralized taxonomy module (`server/src/utils/exerciseTaxonomy.ts`).
+
+### 1. Search & Filter Exercises
+
+`GET /api/exercises`
+
+Supports searching and filtering by broad body-part region, one or more specific anatomical target muscles, activity classification, legacy `muscle` parameter, equipment, difficulty, and pagination without duplicating exercise records.
+
+#### Body-Part Groups vs. Target Muscle Groups
+- **`bodyPart` (broad training regions):** `chest`, `back`, `shoulders`, `arms`, `legs`, `core`, `full_body`. Use this for high-level split or selector filtering (e.g., `bodyPart=legs` matches all leg-region movements across quadriceps, hamstrings, glutes, calves, adductors, and abductors).
+- **`targetMuscles` (specific anatomical muscles):** `chest`, `lats`, `middle_back`, `lower_back`, `traps`, `shoulders`, `neck`, `biceps`, `triceps`, `forearms`, `quadriceps`, `hamstrings`, `glutes`, `calves`, `adductors`, `abductors`, `abdominals`. Multiple muscles use **OR** semantics (e.g., `targetMuscles=quadriceps,hamstrings` returns exercises targeting either muscle), combined via **AND** with other active query parameters such as `bodyPart`, `activityType`, `equipment`, `difficulty`, and `q`.
+- **Compound exercises:** Multi-joint exercises belong to every applicable `bodyParts` and `targetMuscles` value on a single canonical `Exercise` document (for example, `Barbell Bench Press` belongs to `["chest", "shoulders", "arms"]`).
+
+#### Query Parameters
+
+| Parameter | Type | Validation / Behavior |
+| :--- | :--- | :--- |
+| `q` | `string` | Optional full-text search against exercise `name` (max `100` chars; sorted by text relevance when present) |
+| `bodyPart` | `BodyPartGroup` | Optional (`chest`, `back`, `shoulders`, `arms`, `legs`, `core`, `full_body`); blank `""` is treated as unset; invalid values return `400` |
+| `targetMuscles` | `string \| string[]` | Optional comma-separated list (`quadriceps,hamstrings`) or repeated params (`?targetMuscles=quadriceps&targetMuscles=hamstrings`, max `20` entries, **OR** semantics); invalid muscles return `400` |
+| `activityType` | `ActivityType` | Optional (`strength`, `cardio`, `mobility`, `conditioning`); `strength` matches both explicit `strength` records and legacy records missing `activityType`; invalid values return `400` |
+| `muscle` | `string` | **Legacy compatibility:** broad values (`legs`, `back`, `arms`, `core`, `full_body`, `chest`, `shoulders`) resolve to normalized `bodyParts` (including pre-migration fallback); specific values (`biceps`, `abdominals`, `quadriceps`, `middle back`, etc.) resolve to `targetMuscles` + raw fallback |
+| `equipment` | `string` | Optional exact equipment filter (max `50` chars) |
+| `difficulty` | `string` | Optional `"beginner"`, `"intermediate"`, or `"advanced"` |
+| `page` | `integer` | Page number `>= 1` (default `1`) |
+| `limit` | `integer` | Page size `1..1000` (default `20`) |
+
+#### Example Requests
+- `GET /api/exercises?bodyPart=legs` — returns all leg-group exercises (`quadriceps`, `hamstrings`, `glutes`, `calves`, `adductors`, `abductors`).
+- `GET /api/exercises?bodyPart=legs&targetMuscles=quadriceps` — returns leg exercises targeting quadriceps.
+- `GET /api/exercises?bodyPart=legs&targetMuscles=quadriceps,hamstrings` — returns leg exercises targeting either quadriceps or hamstrings.
+- `GET /api/exercises?muscle=legs` — legacy query alias resolving to the broad `legs` body-part group.
+- `GET /api/exercises?activityType=cardio` / `GET /api/exercises?activityType=mobility` — filters by non-strength activity classifications.
+- `GET /api/exercises` — returns the normal unfiltered paginated catalogue.
+
+#### Response (`200 OK`)
+Returns `{ success: true, data: { exercises, total, page, limit, totalPages } }`. Each exercise preserves source fields (`id`, `name`, `category`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `difficulty`, `instructions`) and includes normalized taxonomy fields (`activityType`, `bodyParts`, `targetMuscles`).
+
+### 2. Get Exercise by ID
+
+`GET /api/exercises/:id`
+
+Returns `{ success: true, data: { exercise } }` with full preserved and normalized taxonomy fields, `400` on invalid Mongo ObjectId format, or `404` when not found.
+
+---
+
+## Non-Strength Activity Catalogue (`/api/activities`)
+
+Separate catalogue endpoints for cardio, mobility, and conditioning activities backed by [`ActivityDefinition`](../server/src/models/ActivityDefinition.ts). Requires `Authorization: Bearer <token>` and `readLimiter`.
+
+> **Phase Scope Note:** Actual device sensor collection (GPS, step counting, HealthKit, Health Connect) is **not** implemented in this phase. `supportedMetrics` and `inputMode` declare conceptual capabilities, while session recording uses manual/live server workflows under `/api/activity-sessions`.
+
+### 1. List / Filter Activity Definitions
+
+`GET /api/activities`
+
+Supports optional query parameters (strict validation — unrecognized keys and invalid enum/pagination values return `400`):
+
+- `activityType`: `cardio` | `mobility` | `conditioning`
+- `trackingProfile`: `continuous_cardio` | `interval_cardio` | `timed_mobility` | `round_based_conditioning`
+- `q`: Search query string (max 100 chars; matches `name`, `slug`, `category`, or `description` case-insensitively)
+- `page`: Page number (`>= 1`, default `1`)
+- `limit`: Page size (`1`–`100`, default `20`)
+
+**Examples:**
+- `GET /api/activities?activityType=cardio` — lists all active cardio activities (`walking`, `outdoor-running`, `sprint-intervals`, etc.)
+- `GET /api/activities?activityType=cardio&q=running` — filters cardio activities matching `running`
+- `GET /api/activities?activityType=mobility` — lists active mobility activities (`dynamic-warm-up`, `static-stretching`, `mobility-flow`)
+- `GET /api/activities?activityType=conditioning` — lists active conditioning activities (`hiit`, `circuit-training`, `plyometric-conditioning`)
+
+#### Response (`200 OK`)
+Returns `{ success: true, data: { activities, total, page, limit, totalPages } }` sorted stably by `name` then `slug`, excluding inactive entries (`isActive: false`) and internal database metadata (`_id`, `__v`, timestamps):
+
+```json
+{
+  "success": true,
+  "data": {
+    "activities": [
+      {
+        "id": "66f1...",
+        "slug": "walking",
+        "name": "Walking",
+        "description": "Steady-state walking outdoors or indoors for aerobic conditioning, daily movement, and low-impact recovery.",
+        "activityType": "cardio",
+        "category": "low_impact",
+        "isActive": true,
+        "trackingProfile": "continuous_cardio",
+        "supportedMetrics": ["duration", "distance", "steps", "pace"],
+        "inputMode": "device_optional"
+      }
+    ],
+    "total": 12,
+    "page": 1,
+    "limit": 20,
+    "totalPages": 1
+  }
+}
+```
+
+---
+
+## Activity Session Engine (`/api/activity-sessions`)
+
+Authenticated lifecycle and history API for non-strength cardio, mobility, and conditioning sessions backed by [`ActivitySession`](../server/src/models/ActivitySession.ts). Requires `Authorization: Bearer <token>` and `apiMethodLimiter`.
+
+> **Known Limitations (Current Phase):** Live sessions do **not** support pause/resume; elapsed `durationSeconds` is measured from `startedAt` to server `completedAt`. Native device telemetry (GPS paths, pedometer streams, Apple HealthKit, Android Health Connect) is **not** collected, `recordingSource` is locked server-side to `"manual"`, and update/delete endpoints are omitted.
+
+### 1. Start Live Session
+
+`POST /api/activity-sessions/start`
+
+Creates an `in_progress` session resolved from an active `ActivityDefinition`. Ownership (`userId`), snapshots (`activityDefinitionId`, `activitySlug`, `activityName`, `activityType`, `trackingProfile`), `entryMode: "live"`, `recordingSource: "manual"`, and server `startedAt` are derived server-side; client-supplied overrides are rejected (`400`).
+
+- **Body:** `{ "activitySlug": "outdoor-running" }`
+- **Responses:** `201 Created` (`{ success: true, data: { session } }`), `400` (inactive activity or invalid body), `404` (unknown slug), `401`.
+
+### 2. Complete Live Session
+
+`POST /api/activity-sessions/:id/complete`
+
+Atomically transitions an owned `in_progress` session to `completed` (`findOneAndUpdate` guarded on `{ _id, userId, status: "in_progress" }`). Elapsed `durationSeconds` is computed from server timestamps (supplying `metrics.durationSeconds` fails `400`). Submitted `metrics`, `intervals`, and `rounds` are validated against the referenced `ActivityDefinition`'s `supportedMetrics`; interval/round profiles (`interval_cardio`, `round_based_conditioning`) require non-empty `intervals` or `rounds`.
+
+- **Responses:** `200 OK` (`{ success: true, data: { session } }`), `400` (unsupported/invalid metrics, missing intervals/rounds, spoofed duration), `404` (missing or unowned session), `409` (`ERR_SESSION_LIFECYCLE_CONFLICT` if already `completed` or `abandoned`).
+
+### 3. Abandon Live Session
+
+`POST /api/activity-sessions/:id/abandon`
+
+Atomically transitions an owned `in_progress` session to `abandoned`, recording `abandonedAt` while leaving `completedAt: null` and `durationSeconds: null`. Accepts optional `{ notes }`.
+
+- **Responses:** `200 OK`, `404`, `409` (`ERR_SESSION_LIFECYCLE_CONFLICT` if not `in_progress`).
+
+### 4. Log Historical Manual Session
+
+`POST /api/activity-sessions`
+
+Creates a completed historical record (`entryMode: "manual_log"`, `recordingSource: "manual"`) after validating `startedAt` (ISO-8601 with timezone offset, not before `2000-01-01`, not in future), `metrics.durationSeconds` (`1`–`86400`, with computed `completedAt <= now`), supported metrics, and required `intervals`/`rounds` when applicable.
+
+```json
+{
+  "activitySlug": "walking",
+  "startedAt": "2026-12-17T05:30:00.000Z",
+  "metrics": {
+    "durationSeconds": 3600,
+    "distanceMeters": 5200,
+    "steps": 7100
+  },
+  "notes": "Morning walk"
+}
+```
+
+### 5. List Activity History & Get Session by ID
+
+- `GET /api/activity-sessions` — owner-scoped paginated history sorted by `startedAt` descending. Supports optional `activityType`, `activitySlug`, `status` (`in_progress` | `completed` | `abandoned`), `from`, `to` (`YYYY-MM-DD` or ISO datetime with offset), `page`, `limit` (`1`–`100`).
+- `GET /api/activity-sessions/:id` — retrieves an owned session DTO (`404` if missing or owned by another user; `_id` and `__v` omitted).

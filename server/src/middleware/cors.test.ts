@@ -1,6 +1,6 @@
 import request from "supertest";
 import express from "express";
-import app, { compilePreviewOriginRegex } from "../app";
+import app, { compilePreviewOriginRegex, TRUSTED_CAPACITOR_NATIVE_ORIGINS } from "../app";
 
 describe("CORS Middleware", () => {
   it("allows production origin", async () => {
@@ -280,5 +280,153 @@ describe("CORS Middleware", () => {
         }
       }
     );
+
+    describe("Capacitor native origins security boundary", () => {
+      it("exposes exact trusted native origins without wildcards", () => {
+        expect(TRUSTED_CAPACITOR_NATIVE_ORIGINS).toEqual([
+          "https://localhost",
+          "capacitor://localhost",
+        ]);
+      });
+
+      it.each(["staging", "production"] as const)(
+        "allows exact Capacitor native origins with credentials and preflight auth headers in %s",
+        async (nodeEnv) => {
+          const isolatedApp = loadIsolatedApp({
+            NODE_ENV: nodeEnv,
+            CLIENT_URL: `https://${nodeEnv}.example.com`,
+          });
+
+          for (const nativeOrigin of TRUSTED_CAPACITOR_NATIVE_ORIGINS) {
+            const preflightRes = await request(isolatedApp)
+              .options("/api/activity-sessions")
+              .set("Origin", nativeOrigin)
+              .set("Access-Control-Request-Method", "POST")
+              .set("Access-Control-Request-Headers", "Authorization,Content-Type");
+
+            expect(preflightRes.status).toBeLessThan(400);
+            expect(preflightRes.headers["access-control-allow-origin"]).toBe(nativeOrigin);
+            expect(preflightRes.headers["access-control-allow-origin"]).not.toBe("*");
+            expect(preflightRes.headers["access-control-allow-credentials"]).toBe("true");
+            expect(preflightRes.headers["access-control-allow-headers"]).toMatch(/authorization/i);
+            expect(preflightRes.headers["access-control-allow-headers"]).toMatch(/content-type/i);
+            expect(preflightRes.headers["access-control-allow-methods"]).toContain("GET");
+            expect(preflightRes.headers["access-control-allow-methods"]).toContain("POST");
+            expect(preflightRes.headers["access-control-allow-methods"]).toContain("PATCH");
+            expect(preflightRes.headers["access-control-allow-methods"]).toContain("DELETE");
+
+            // Validation endpoint responds cleanly with exact CORS headers and no 500
+            const loginRes = await request(isolatedApp)
+              .post("/api/auth/login")
+              .set("Origin", nativeOrigin)
+              .send({});
+            expect(loginRes.status).toBe(400);
+            expect(loginRes.headers["access-control-allow-origin"]).toBe(nativeOrigin);
+            expect(loginRes.headers["access-control-allow-credentials"]).toBe("true");
+
+            // CORS allowlist never weakens JWT authentication on protected routes
+            const unauthActivitiesRes = await request(isolatedApp)
+              .get("/api/activities")
+              .set("Origin", nativeOrigin);
+            expect(unauthActivitiesRes.status).toBe(401);
+            expect(unauthActivitiesRes.headers["access-control-allow-origin"]).toBe(nativeOrigin);
+
+            const unauthStartRes = await request(isolatedApp)
+              .post("/api/activity-sessions/start")
+              .set("Origin", nativeOrigin)
+              .send({ activitySlug: "walking" });
+            expect(unauthStartRes.status).toBe(401);
+            expect(unauthStartRes.headers["access-control-allow-origin"]).toBe(nativeOrigin);
+          }
+        }
+      );
+
+      it.each(["staging", "production"] as const)(
+        "rejects trailing slashes, alternative schemes, arbitrary ports, subdomains, wildcards, and null origins in %s",
+        async (nodeEnv) => {
+          const isolatedApp = loadIsolatedApp({
+            NODE_ENV: nodeEnv,
+            CLIENT_URL: `https://${nodeEnv}.example.com`,
+          });
+
+          const rejectedOrigins = [
+            "https://localhost/",
+            "capacitor://localhost/",
+            "http://localhost",
+            "ionic://localhost",
+            "app://localhost",
+            "https://localhost:5173",
+            "https://localhost:8100",
+            "http://localhost:5173",
+            "capacitor://localhost:8100",
+            "https://localhost.evil.com",
+            "capacitor://evil.localhost",
+            "capacitor://app.example.com",
+            "null",
+            "*",
+            "https://attacker.example.com",
+            "https://evil.body-forge-ai-eight.vercel.app",
+          ];
+
+          for (const rejectedOrigin of rejectedOrigins) {
+            const preflightRes = await request(isolatedApp)
+              .options("/api/activity-sessions")
+              .set("Origin", rejectedOrigin)
+              .set("Access-Control-Request-Method", "GET")
+              .set("Access-Control-Request-Headers", "Authorization");
+
+            expect(preflightRes.headers["access-control-allow-origin"]).toBeUndefined();
+            expect(preflightRes.headers["access-control-allow-credentials"]).toBeUndefined();
+            expect(preflightRes.status).not.toBe(500);
+
+            const getRes = await request(isolatedApp)
+              .get("/health")
+              .set("Origin", rejectedOrigin);
+
+            expect(getRes.headers["access-control-allow-origin"]).toBeUndefined();
+            expect(getRes.headers["access-control-allow-credentials"]).toBeUndefined();
+            expect(getRes.status).not.toBe(500);
+          }
+        }
+      );
+
+      it("supports Capacitor native origins alongside existing localhost ports in development without accepting null or trailing slashes", async () => {
+        const devApp = loadIsolatedApp({
+          NODE_ENV: "development",
+          CLIENT_URL: "http://localhost:5173",
+        });
+
+        for (const allowedOrigin of [
+          ...TRUSTED_CAPACITOR_NATIVE_ORIGINS,
+          "http://localhost:5173",
+        ]) {
+          const res = await request(devApp)
+            .options("/api/workouts")
+            .set("Origin", allowedOrigin)
+            .set("Access-Control-Request-Method", "GET")
+            .set("Access-Control-Request-Headers", "Authorization");
+
+          expect(res.headers["access-control-allow-origin"]).toBe(allowedOrigin);
+          expect(res.headers["access-control-allow-credentials"]).toBe("true");
+          expect(res.headers["access-control-allow-headers"]).toMatch(/authorization/i);
+        }
+
+        for (const rejectedOrigin of [
+          "https://localhost/",
+          "capacitor://localhost/",
+          "capacitor://localhost:8100",
+          "http://localhost",
+          "null",
+          "https://evil.example.com",
+        ]) {
+          const res = await request(devApp)
+            .options("/api/workouts")
+            .set("Origin", rejectedOrigin);
+
+          expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+          expect(res.status).not.toBe(500);
+        }
+      });
+    });
   });
 });

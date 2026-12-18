@@ -170,6 +170,89 @@ describe("Task 2E — Catalog Readiness, Seed Scripts & Nutrition Empty-Catalog 
       const row = prepared.records[1];
       expect(row.name).toBe("Barbell Row");
       expect(row.instructions).toEqual(["Pull bar to waist."]);
+
+      // Verify normalized taxonomy on merged compound records
+      expect(incline.activityType).toBe("strength");
+      expect(incline.bodyParts).toEqual(["chest", "shoulders", "arms"]);
+      expect(incline.targetMuscles).toEqual(["chest", "shoulders", "triceps"]);
+      expect(row.activityType).toBe("strength");
+      expect(row.bodyParts).toEqual(["back"]);
+      expect(row.targetMuscles).toEqual(["middle_back"]);
+    });
+
+    it("produces deterministic normalized taxonomy across repeated seed runs and handles unknown muscles safely", async () => {
+      const sampleInputs = [
+        {
+          name: "Barbell Back Squat",
+          category: "strength",
+          equipment: "barbell",
+          level: "intermediate",
+          primaryMuscles: ["quadriceps"],
+          secondaryMuscles: ["glutes", "hamstrings", "lower back", "unknown_stabilizer"],
+          instructions: ["Squat down and drive up."],
+        },
+        {
+          name: "Kettlebell Thruster",
+          category: "olympic weightlifting",
+          equipment: "kettlebell",
+          level: "advanced",
+          primaryMuscles: ["quadriceps", "shoulders"],
+          secondaryMuscles: ["triceps", "glutes"],
+          instructions: ["Squat and press overhead."],
+        },
+        {
+          name: "Mystery Mobility Drill",
+          category: "stretching",
+          equipment: "body only",
+          level: "beginner",
+          primaryMuscles: ["mystery_tissue"],
+          secondaryMuscles: [],
+          instructions: ["Move gently."],
+        },
+      ];
+
+      const run1 = prepareExerciseSeedRecords(sampleInputs);
+      const run2 = prepareExerciseSeedRecords(sampleInputs);
+      expect(run1).toEqual(run2);
+      expect(run1.records[0]).toMatchObject({
+        name: "Barbell Back Squat",
+        primaryMuscles: ["quadriceps"],
+        secondaryMuscles: ["glutes", "hamstrings", "lower back", "unknown_stabilizer"],
+        activityType: "strength",
+        bodyParts: ["back", "legs"],
+        targetMuscles: ["quadriceps", "glutes", "hamstrings", "lower_back"],
+      });
+      expect(run1.records[1]).toMatchObject({
+        name: "Kettlebell Thruster",
+        activityType: "strength",
+        bodyParts: ["shoulders", "arms", "legs", "full_body"],
+        targetMuscles: ["quadriceps", "shoulders", "triceps", "glutes"],
+      });
+      expect(run1.records[2]).toMatchObject({
+        name: "Mystery Mobility Drill",
+        activityType: "mobility",
+        bodyParts: [],
+        targetMuscles: [],
+      });
+
+      const bulkSpy = jest
+        .spyOn(Exercise, "bulkWrite")
+        .mockResolvedValue({ upsertedCount: 0, modifiedCount: 0, matchedCount: 3 } as any);
+
+      const summary = await runExerciseSeed(sampleInputs);
+      expect(bulkSpy).toHaveBeenCalledTimes(1);
+      const ops = bulkSpy.mock.calls[0][0] as Array<{
+        updateOne: { filter: { name: string }; update: { $set: any }; upsert: boolean };
+      }>;
+      expect(ops[0].updateOne.upsert).toBe(true);
+      expect(ops[0].updateOne.update.$set.bodyParts).toEqual(["back", "legs"]);
+      expect(ops[0].updateOne.update.$set.targetMuscles).toEqual([
+        "quadriceps",
+        "glutes",
+        "hamstrings",
+        "lower_back",
+      ]);
+      expect(summary.unchanged).toBe(3);
     });
   });
 

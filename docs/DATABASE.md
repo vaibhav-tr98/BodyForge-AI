@@ -43,17 +43,26 @@ Reference exercise library consumed by `/api/exercises`, workout recommendations
 | Field | Type | Notes |
 | :--- | :--- | :--- |
 | `name` | `String` (required, **unique**) | Canonical exercise name (`1–200` chars) |
-| `category` | `String` | Exercise category (e.g., `"strength"`, `"cardio"`) |
+| `category` | `String` | Source category (e.g., `"strength"`, `"cardio"`, `"stretching"`, `"plyometrics"`) |
 | `equipment` | `String` | Required equipment |
-| `primaryMuscles` | `String[]` | Targeted primary muscles |
-| `secondaryMuscles` | `String[]` | Secondary muscles |
+| `primaryMuscles` | `String[]` | Preserved source primary muscles |
+| `secondaryMuscles` | `String[]` | Preserved source secondary muscles |
+| `activityType` | `"strength" \| "cardio" \| "mobility" \| "conditioning"` | Normalized activity classification (defaults to `"strength"` for existing/strength records; future cardio/mobility records use `"cardio"`, `"mobility"`, or `"conditioning"`) |
+| `bodyParts` | `BodyPartGroup[]` | Normalized broad regions (`"chest"`, `"back"`, `"shoulders"`, `"arms"`, `"legs"`, `"core"`, `"full_body"`) derived deterministically without duplicating records |
+| `targetMuscles` | `TargetMuscleGroup[]` | Normalized specific anatomical targets (`"quadriceps"`, `"hamstrings"`, `"glutes"`, `"calves"`, `"adductors"`, `"abductors"`, `"chest"`, `"lats"`, `"middle_back"`, `"lower_back"`, `"traps"`, `"shoulders"`, `"neck"`, `"biceps"`, `"triceps"`, `"forearms"`, `"abdominals"`) |
 | `difficulty` | `"beginner" \| "intermediate" \| "advanced"` | Normalized difficulty tier |
 | `instructions` | `String[]` | Step-by-step form guidance |
 
 **Indexes:**
 - Unique index on `{ name: 1 }`
 - Text index on `{ name: "text" }`
-- Filter indexes on `{ primaryMuscles: 1 }`, `{ equipment: 1 }`, `{ difficulty: 1 }`
+- Filter indexes on `{ primaryMuscles: 1 }`, `{ activityType: 1 }`, `{ bodyParts: 1 }`, `{ targetMuscles: 1 }`, `{ equipment: 1 }`, `{ difficulty: 1 }`
+
+**Normalized Exercise Taxonomy & Seed Idempotency:**
+- `server/src/utils/exerciseTaxonomy.ts` is the single source of truth mapping raw `primaryMuscles`, `secondaryMuscles`, and `category` values into normalized `activityType`, `bodyParts`, and `targetMuscles` arrays.
+- `server/src/scripts/seedExercises.ts` preserves all raw source fields, skips unrecognized muscle names safely without failing validation, and deterministically computes normalized taxonomy fields before running idempotent `bulkWrite` upserts keyed by canonical `name`.
+- Existing pre-migration documents lacking `bodyParts` or `targetMuscles` remain queryable via repository fallback filters and default to `activityType: "strength"`.
+- Future cardio, mobility, and conditioning entries populate `activityType` (`"cardio"`, `"mobility"`, or `"conditioning"`) using the same schema without redesigning the `exercises` collection.
 
 **Existing Database Migration Safety (`unique: true` on `Exercise.name`):**
 - **Important:** A Mongoose `unique: true` schema declaration is **not** a database migration strategy. If an existing `exercises` collection already contains duplicate names (including case-only or whitespace variants), MongoDB will fail unique index creation (`E11000 duplicate key error`), leaving duplicate records unguarded or rejecting writes. Note also that MongoDB's default `{ name: 1 }` index is **case-sensitive**, whereas incoming seed deduplication normalizes whitespace and lowercases keys (`seedExercises.ts`) and workout recommendations match exercise names case-insensitively.
@@ -101,8 +110,19 @@ All seed scripts use idempotent batched `bulkWrite(..., { ordered: false })` ups
 | Production — Verify readiness | `npm run catalog:check:prod` | Compiled `dist/` + Node only (`node dist/scripts/seedAll.js --verify-only`) |
 | Development — Seed all & verify | `npm run seed:all` | `ts-node` devDependency |
 | Development — Foods / Exercises | `npm run seed:foods` / `npm run seed:exercises` | `ts-node` devDependency |
+| Production — Activities only | `npm run seed:activities:prod` | Compiled `dist/` + Node only (`node dist/scripts/seedActivities.js`) |
+| Development — Activities | `npm run seed:activities` | `ts-node` devDependency |
 
 `GET /ready` reports live MongoDB connectivity plus cached (`60s` when ready, `5s` when degraded) `foods` and `exercises` availability without sensitive connection details.
+
+### Activity Catalogue (`activitydefinitions` — `ActivityDefinition` Model — `server/src/models/ActivityDefinition.ts`)
+
+Stores the canonical **18 non-strength activities** (12 cardio, 3 mobility, 3 conditioning) defined centrally in [`server/src/data/activityCatalog.ts`](../server/src/data/activityCatalog.ts). Kept separate from the strength `exercises` collection so non-strength tracking capabilities do not overload strength fields (`primaryMuscles`, `secondaryMuscles`, `equipment`, `difficulty`) or workout set schemas.
+
+- **Key Fields:** `slug` (unique, lowercase kebab-case `^[a-z0-9]+(?:-[a-z0-9]+)*$`), `name`, `description`, `activityType` (`cardio` | `mobility` | `conditioning`), optional `category`, `isActive` (default `true`), `trackingProfile` (`continuous_cardio` | `interval_cardio` | `timed_mobility` | `round_based_conditioning`), non-empty unique `supportedMetrics` capability list (`duration`, `distance`, `steps`, `pace`, `speed`, `cadence`, `elevation`, `intervals`, `rounds`, `work_duration`, `rest_duration`, `heart_rate`, `perceived_exertion`), `inputMode` (`manual` | `device_optional`), `timestamps: true`.
+- **Indexes:** Unique index on `slug`, compound filter index `{ isActive: 1, activityType: 1, trackingProfile: 1, name: 1, slug: 1 }`, `{ activityType: 1, name: 1 }`, `{ trackingProfile: 1, name: 1 }`, text index `{ name: "text", description: "text" }`.
+- **Seed Strategy:** [`server/src/scripts/seedActivities.ts`](../server/src/scripts/seedActivities.ts) performs idempotent `bulkWrite` upserts keyed by stable `slug`, updating managed catalogue fields exclusively via `$set` without creating duplicates or overwriting unrelated fields, and supports `--verify-only` to check missing/drifted entries without writing. Existing `seedExercises.ts` and `seedAll.ts` remain separate and unmodified.
+- **Session References:** Non-strength `activitysessions` records store an immutable `activitySlug` and `activityDefinitionId` reference without mutating the strength `WorkoutSession` schema. Actual sensor collection remains out of scope.
 
 ---
 
@@ -115,3 +135,17 @@ Stores user-confirmed daily food logs (`{ user: 1, date: -1 }` index). `POST /ap
 ### 4. `aianalysiscaches` (`AIAnalysisCache` Model — `server/src/models/AIAnalysisCache.ts`)
 
 Stores tenant-isolated cached AI responses (`{ userId: 1, date: 1, type: 1, inputHash: 1 }` unique index, `{ expiresAt: 1 }` TTL index with `expireAfterSeconds: 0`). Raw uploaded images and secrets are never persisted.
+
+### 5. `activitysessions` (`ActivitySession` Model — `server/src/models/ActivitySession.ts`)
+
+Stores authenticated non-strength cardio, mobility, and conditioning sessions separately from strength `WorkoutSession` documents and immutable `ActivityDefinition` catalogue templates.
+
+- **Ownership & Immutable Snapshots:** `userId` (`ObjectId` ref `User`), `activityDefinitionId` (`ObjectId` ref `ActivityDefinition`), `activitySlug`, `activityName`, `activityType`, `trackingProfile`, `entryMode` (`live` | `manual_log`), and `recordingSource` (`manual` only in this phase — extension point for future trusted sensor/health adapters without storing raw GPS points or high-frequency time-series telemetry). Snapshots remain unchanged if the catalogue definition is later renamed or deactivated.
+- **Lifecycle & Timestamps:** `status` (`in_progress` | `completed` | `abandoned`), `startedAt`, `completedAt`, `abandonedAt`, `durationSeconds` (authoritative top-level positive integer `1`–`86400` required when `completed`, `null` when `in_progress`/`abandoned`), optional `notes` (`maxlength: 1000`), `timestamps: true`. Live transitions enforce atomic status predicates (`{ _id, userId, status: "in_progress" }`) and pause/resume is not supported.
+- **Validated Metrics & Nested Intervals/Rounds:** Strict subdocument schemas reject unvalidated keys. Optional stored measurements (`distanceMeters`, `steps`, `elevationGainMeters`, `averageCadencePerMinute`, `averageHeartRateBpm`, `maximumHeartRateBpm >= averageHeartRateBpm`, integer `perceivedExertion` `1`–`10`) are validated against the referenced definition's `supportedMetrics`. Structured `intervals[]` and `rounds[]` (max 100 items, consecutive `sequence` `1..N`) store raw per-bout records without duplicating aggregate totals; `averageSpeedMetersPerSecond`, `averagePaceSecondsPerKm`, and interval/round sums are derived cleanly in DTO responses.
+- **Compound Indexes (Non-Overlapping Review):**
+  - `{ userId: 1, startedAt: -1 }` — default descending user history and date-range pagination (`from`/`to`) without needing `status` or activity filters.
+  - `{ userId: 1, status: 1, startedAt: -1 }` — status-filtered user history (`in_progress`/`completed`/`abandoned`).
+  - `{ userId: 1, activitySlug: 1, startedAt: -1 }` — per-activity user history (`walking`, `sprint-intervals`, etc.).
+  - `{ userId: 1, activityType: 1, startedAt: -1 }` — modality-filtered user history (`cardio`, `mobility`, `conditioning`).
+  Each index diverges cleanly on its second field (`startedAt` vs `status` vs `activitySlug` vs `activityType`), avoiding left-prefix redundancy.

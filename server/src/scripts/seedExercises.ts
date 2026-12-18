@@ -2,6 +2,14 @@ import mongoose from "mongoose";
 import Exercise from "../models/Exercise";
 import { env } from "../config/env";
 import logger from "../utils/logger";
+import {
+  ActivityType,
+  BodyPartGroup,
+  DEFAULT_ACTIVITY_TYPE,
+  TargetMuscleGroup,
+  deriveExerciseTaxonomy,
+  normalizeActivityType,
+} from "../utils/exerciseTaxonomy";
 
 const DATASET_URL =
   "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json";
@@ -19,6 +27,7 @@ export interface ExternalExercise {
   secondaryMuscles?: unknown;
   instructions?: unknown;
   category?: unknown;
+  activityType?: unknown;
   images?: unknown;
 }
 
@@ -28,6 +37,9 @@ export interface NormalizedExerciseRecord {
   equipment?: string;
   primaryMuscles: string[];
   secondaryMuscles: string[];
+  activityType: ActivityType;
+  bodyParts: BodyPartGroup[];
+  targetMuscles: TargetMuscleGroup[];
   difficulty: "beginner" | "intermediate" | "advanced";
   instructions: string[];
 }
@@ -128,8 +140,29 @@ export function prepareExerciseSeedRecords(rawRecords: ExternalExercise[]): {
       if (existing.instructions.length === 0 && instructions.length > 0) {
         existing.instructions = instructions;
       }
+      const explicitActivity =
+        normalizeActivityType(raw.activityType) ??
+        (existing.activityType !== DEFAULT_ACTIVITY_TYPE
+          ? existing.activityType
+          : undefined);
+      const mergedTaxonomy = deriveExerciseTaxonomy({
+        primaryMuscles: existing.primaryMuscles,
+        secondaryMuscles: existing.secondaryMuscles,
+        category: existing.category,
+        activityType: explicitActivity,
+      });
+      existing.activityType = mergedTaxonomy.activityType;
+      existing.bodyParts = mergedTaxonomy.bodyParts;
+      existing.targetMuscles = mergedTaxonomy.targetMuscles;
       continue;
     }
+
+    const taxonomy = deriveExerciseTaxonomy({
+      primaryMuscles,
+      secondaryMuscles,
+      category,
+      activityType: raw.activityType,
+    });
 
     deduped.set(dedupeKey, {
       name,
@@ -137,6 +170,9 @@ export function prepareExerciseSeedRecords(rawRecords: ExternalExercise[]): {
       equipment,
       primaryMuscles,
       secondaryMuscles,
+      activityType: taxonomy.activityType,
+      bodyParts: taxonomy.bodyParts,
+      targetMuscles: taxonomy.targetMuscles,
       difficulty: mapDifficulty(raw.level),
       instructions,
     });

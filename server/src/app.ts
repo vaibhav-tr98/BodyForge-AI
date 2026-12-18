@@ -7,6 +7,8 @@ import authRoutes from "./routes/auth.routes";
 import userRoutes from "./routes/user.routes";
 import workoutRoutes from "./routes/workout.routes";
 import exerciseRoutes from "./routes/exercise.routes";
+import activityRoutes from "./routes/activity.routes";
+import activitySessionRoutes from "./routes/activitySession.routes";
 import workoutSessionRoutes from "./routes/workoutSession.routes";
 import progressionRoutes from "./routes/progression.routes";
 import analyticsRoutes from "./routes/analytics.routes";
@@ -25,6 +27,11 @@ app.set("trust proxy", 1);
 app.use(helmet());
 
 // Middleware
+// Explicit exact WebView origins emitted by Capacitor native apps (Android https scheme, iOS custom scheme).
+export const TRUSTED_CAPACITOR_NATIVE_ORIGINS = [
+  "https://localhost",
+  "capacitor://localhost",
+] as const;
 const PRODUCTION_FRONTEND_ORIGIN = "https://body-forge-ai-eight.vercel.app";
 // Narrow structural boundary for BodyForge Vercel preview origins (HTTPS only, single preview slug label).
 const BODYFORGE_PREVIEW_ORIGIN_REGEX =
@@ -34,15 +41,16 @@ const PREVIEW_SUFFIX_LITERAL = "-vaibhav-tripathi-s-projects\\.vercel\\.app$";
 const MAX_PREVIEW_PATTERN_LENGTH = 200;
 
 const isDevOrTest = env.nodeEnv === "development" || env.nodeEnv === "test";
-const allowedOriginSet = new Set<string>(
-  isDevOrTest
+const allowedOriginSet = new Set<string>([
+  ...TRUSTED_CAPACITOR_NATIVE_ORIGINS,
+  ...(isDevOrTest
     ? [
         "http://localhost:5173",
         "http://localhost:5174",
         "http://localhost:5175",
       ]
-    : []
-);
+    : []),
+]);
 
 // Only implicitly allow the production Vercel origin in production (and test compatibility),
 // never in staging where CLIENT_URL must explicitly declare the staging frontend origin.
@@ -168,6 +176,8 @@ app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/workouts", workoutRoutes);
 app.use("/api/exercises", exerciseRoutes);
+app.use("/api/activities", activityRoutes);
+app.use("/api/activity-sessions", activitySessionRoutes);
 app.use("/api/workout-sessions", workoutSessionRoutes);
 app.use("/api/progression", progressionRoutes);
 app.use("/api/analytics", analyticsRoutes);

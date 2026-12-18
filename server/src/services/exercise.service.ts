@@ -1,6 +1,13 @@
 import { AppError } from "../errors/AppError";
 import { exerciseRepository, ExerciseSearchParams, PaginatedExercises } from "../repositories/exercise.repository";
 import { IExercise } from "../models/Exercise";
+import {
+  ActivityType,
+  BodyPartGroup,
+  TargetMuscleGroup,
+  deriveExerciseTaxonomy,
+  resolveActivityType,
+} from "../utils/exerciseTaxonomy";
 
 export interface SafeExercise {
   id: string;
@@ -9,6 +16,9 @@ export interface SafeExercise {
   equipment?: string;
   primaryMuscles: string[];
   secondaryMuscles: string[];
+  activityType: ActivityType;
+  bodyParts: BodyPartGroup[];
+  targetMuscles: TargetMuscleGroup[];
   difficulty: "beginner" | "intermediate" | "advanced";
   instructions: string[];
 }
@@ -21,16 +31,33 @@ export interface PaginatedSafeExercises {
   totalPages: number;
 }
 
-const toSafeExercise = (exercise: IExercise): SafeExercise => ({
-  id: exercise._id.toString(),
-  name: exercise.name,
-  category: exercise.category,
-  equipment: exercise.equipment,
-  primaryMuscles: exercise.primaryMuscles,
-  secondaryMuscles: exercise.secondaryMuscles,
-  difficulty: exercise.difficulty,
-  instructions: exercise.instructions,
-});
+const toSafeExercise = (exercise: IExercise): SafeExercise => {
+  const hasStoredTaxonomy =
+    (Array.isArray(exercise.bodyParts) && exercise.bodyParts.length > 0) ||
+    (Array.isArray(exercise.targetMuscles) && exercise.targetMuscles.length > 0);
+
+  const fallback = hasStoredTaxonomy
+    ? null
+    : deriveExerciseTaxonomy({
+        primaryMuscles: exercise.primaryMuscles ?? [],
+        secondaryMuscles: exercise.secondaryMuscles ?? [],
+        category: exercise.category,
+      });
+
+  return {
+    id: exercise._id.toString(),
+    name: exercise.name,
+    category: exercise.category,
+    equipment: exercise.equipment,
+    primaryMuscles: exercise.primaryMuscles,
+    secondaryMuscles: exercise.secondaryMuscles,
+    activityType: exercise.activityType ?? resolveActivityType(exercise.category),
+    bodyParts: hasStoredTaxonomy ? exercise.bodyParts : fallback!.bodyParts,
+    targetMuscles: hasStoredTaxonomy ? exercise.targetMuscles : fallback!.targetMuscles,
+    difficulty: exercise.difficulty,
+    instructions: exercise.instructions,
+  };
+};
 
 class ExerciseService {
   async searchExercises(params: ExerciseSearchParams): Promise<PaginatedSafeExercises> {
