@@ -277,3 +277,17 @@ The same React + TypeScript + Vite SPA powers both the deployed browser PWA and 
    - Web origins (`CLIENT_URL`, production Vercel domain in `production`/`test`, validated preview origins, and local dev ports only in `development`/`test`) remain strictly isolated.
    - Both web and native builds resolve backend URLs via `resolveApiBaseUrl()`. CORS governs only browser/WebView cross-origin access; it is **not** an authentication control or native client attestation mechanism, and JWT middleware (`auth.middleware.ts`) continues gating all protected routes independently.
 6. **Deferred Integrations:** GPS trails, step counters, HealthKit, Health Connect, camera, motion plugins, and background recording remain intentionally omitted in this foundation phase.
+
+---
+
+## 9. Brand Assets & Reproducible Icon Generation
+
+1. **Authoritative Source:** [`client/assets/branding/bodyforge-app-icon-master.png`](../client/assets/branding/bodyforge-app-icon-master.png) (`1254×1254` square opaque RGB PNG) is the sole source of truth for all web, PWA, Android, and iOS brand icons and native splash assets.
+2. **Reproducible Pipeline (`client/`):**
+   - `npm run icons:generate` executes [`client/scripts/generate-icons.mjs`](../client/scripts/generate-icons.mjs), which validates the master PNG, invokes [`client/scripts/generate-icons.py`](../client/scripts/generate-icons.py) using Python 3 + Pillow (`PIL`), and verifies the master PNG SHA-256 checksum remains unchanged.
+   - Safe-area scaling keeps the full BodyForge emblem and outer green border unclipped inside platform masks: `0.72` scale on dark `#000000` for PWA maskable icons (`80%` safe circle), `0.55` scale for Android adaptive foreground layers (`66dp`/`108dp` safe circle over solid `#000000` background layers), and `0.74` scale for circular `ic_launcher_round.png` assets.
+3. **Generated Outputs:**
+   - **Web & PWA (`client/public/`):** Multi-size `favicon.ico` (`16×16`, `32×32`, `48×48`), `favicon.png` (`32×32`), `apple-touch-icon.png` (`180×180`), `pwa-192x192.png`, `pwa-512x512.png`, `pwa-192x192-maskable.png`, and `pwa-512x512-maskable.png` wired via [`client/index.html`](../client/index.html) and [`client/vite.config.ts`](../client/vite.config.ts).
+   - **Android (`client/android/app/src/main/res/`):** `ic_launcher.png`, `ic_launcher_round.png`, `ic_launcher_foreground.png`, and `ic_launcher_background.png` across `mdpi`–`xxxhdpi`, adaptive XMLs in `mipmap-anydpi-v26/`, `#000000` `values/ic_launcher_background.xml`, and centered dark `splash.png` variants across `drawable*`.
+   - **iOS (`client/ios/App/App/Assets.xcassets/`):** Opaque `1024×1024` RGB `AppIcon-512@2x.png` in `AppIcon.appiconset/` and dark `2732×2732` `Splash.imageset/` launch assets.
+4. **Regenerating After Future Brand Updates:** Replace [`client/assets/branding/bodyforge-app-icon-master.png`](../client/assets/branding/bodyforge-app-icon-master.png) with a square `>= 1024×1024` PNG, ensure Python 3 with Pillow (`pip install pillow`) is installed, then run `cd client && npm run icons:generate && npm run build && npm run build:native && npm run cap:sync`.

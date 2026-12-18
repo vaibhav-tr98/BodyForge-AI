@@ -15,13 +15,13 @@ export default defineConfig(({ mode }) => {
         ? [
             VitePWA({
               registerType: "autoUpdate",
-              includeAssets: ["favicon.svg", "apple-touch-icon-180x180.png"],
+              includeAssets: ["favicon.ico", "favicon.png", "apple-touch-icon.png"],
               manifest: {
                 name: "BodyForge AI",
                 short_name: "BodyForge",
                 description: "AI-powered progressive workout tracker",
                 theme_color: "#0f172a",
-                background_color: "#0f172a",
+                background_color: "#000000",
                 display: "standalone",
                 start_url: "/",
                 orientation: "portrait",
@@ -39,7 +39,13 @@ export default defineConfig(({ mode }) => {
                     purpose: "any",
                   },
                   {
-                    src: "/maskable-icon-512x512.png",
+                    src: "/pwa-192x192-maskable.png",
+                    sizes: "192x192",
+                    type: "image/png",
+                    purpose: "maskable",
+                  },
+                  {
+                    src: "/pwa-512x512-maskable.png",
                     sizes: "512x512",
                     type: "image/png",
                     purpose: "maskable",
