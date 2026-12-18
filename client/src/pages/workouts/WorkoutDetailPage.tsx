@@ -70,10 +70,10 @@ export default function WorkoutDetailPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-8">
       {/* 🌟 Navigation & Actions ──────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/workouts"
-          className="flex items-center gap-2 text-sm font-semibold text-[#6B7280] transition hover:text-[#111827]"
+          className="min-h-[44px] inline-flex items-center gap-2 text-sm font-semibold text-[#6B7280] transition hover:text-[#111827]"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to Workouts
@@ -81,7 +81,7 @@ export default function WorkoutDetailPage() {
 
         <Link
           to={`/workouts/${workout.id}/edit`}
-          className="flex items-center gap-2 rounded-xl bg-[#FFFFFF] border border-[#E5E7EB] px-4 py-2 text-sm font-semibold text-[#111827] transition hover:bg-[#F7F8FA] shadow-sm"
+          className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#FFFFFF] border border-[#E5E7EB] px-4 py-2 text-sm font-semibold text-[#111827] transition hover:bg-[#F7F8FA] shadow-sm"
         >
           <Edit3 className="h-4 w-4" />
           Edit

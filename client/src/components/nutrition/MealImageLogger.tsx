@@ -123,8 +123,21 @@ export const MealImageLogger: React.FC<MealImageLoggerProps> = ({ date }) => {
     setSaveError(null);
 
     try {
-      const preparedBlob = await compressAndStripClientImage(selectedFile);
+      const preparedBlob = await compressAndStripClientImage(selectedFile, {
+        maxWidth: 1600,
+        maxHeight: 1600,
+        quality: 0.82,
+        outputFormat: "image/jpeg",
+        maxSizeBytes: 1.5 * 1024 * 1024,
+      });
       if (controller.signal.aborted || abortControllerRef.current !== controller) {
+        return;
+      }
+
+      if (preparedBlob.size > 10 * 1024 * 1024) {
+        setAnalysisError(
+          "Image file exceeds the 10MB upload limit. Please select a smaller photo."
+        );
         return;
       }
 

@@ -1,5 +1,6 @@
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import {
+  applyAuthAndFormDataHeaders,
   isSafeColdStartRetryableRequest,
   shouldRetryColdStartError,
   getSafeHttpStatusMessage,
@@ -77,9 +78,15 @@ describe("API Helpers — Idempotent Cold-Start Retries & Safe Error Formatting"
       );
     });
 
-    it("maps 413, 422, 429, 499, 502, 503, and 504 cleanly without raw axios status messages", () => {
+    it("maps 400, 413, 415, 422, 429, 499, 502, 503, and 504 cleanly without raw axios status messages", () => {
+      expect(getErrorMessage(makeAxiosError(400, undefined, undefined, "Request failed with status code 400"))).toMatch(
+        /could not be completed/i
+      );
       expect(getErrorMessage(makeAxiosError(413, undefined, undefined, "Request failed with status code 413"))).toMatch(
         /too large/i
+      );
+      expect(getErrorMessage(makeAxiosError(415, undefined, undefined, "Request failed with status code 415"))).toMatch(
+        /Unsupported file format/i
       );
       expect(getErrorMessage(makeAxiosError(422, undefined, undefined, "Request failed with status code 422"))).toMatch(
         /could not be processed/i
@@ -91,7 +98,7 @@ describe("API Helpers — Idempotent Cold-Start Retries & Safe Error Formatting"
       expect(getErrorMessage(makeAxiosError(504))).toMatch(/too long to respond/i);
     });
 
-    it("handles client cancellations and network/timeout errors", () => {
+    it("handles client cancellations, timeouts, online network errors, and browser offline state", () => {
       const canceled = makeAxiosError(undefined, undefined, "ERR_CANCELED", "canceled");
       expect(getErrorMessage(canceled)).toBe("Request was cancelled.");
 
@@ -100,6 +107,40 @@ describe("API Helpers — Idempotent Cold-Start Retries & Safe Error Formatting"
 
       const offline = makeAxiosError(undefined, undefined, "ERR_NETWORK", "Network Error");
       expect(getErrorMessage(offline)).toMatch(/Unable to connect to BodyForge AI server/i);
+
+      const origNavigator = globalThis.navigator;
+      Object.defineProperty(globalThis, "navigator", {
+        value: { onLine: false },
+        configurable: true,
+      });
+      try {
+        expect(getErrorMessage(offline)).toMatch(/No internet connection detected/i);
+      } finally {
+        Object.defineProperty(globalThis, "navigator", {
+          value: origNavigator,
+          configurable: true,
+        });
+      }
+    });
+  });
+
+  describe("applyAuthAndFormDataHeaders", () => {
+    it("removes default application/json Content-Type on FormData while attaching Bearer JWT", () => {
+      const fd = new FormData();
+      fd.append("image", new Blob(["jpeg-bytes"], { type: "image/jpeg" }), "meal.jpg");
+      const headers = new AxiosHeaders({ "Content-Type": "application/json" });
+      const updated = applyAuthAndFormDataHeaders({ data: fd, headers }, "jwt-secret-1");
+
+      expect(updated.headers?.get("Authorization")).toBe("Bearer jwt-secret-1");
+      expect(updated.headers?.getContentType()).toBeUndefined();
+    });
+
+    it("preserves application/json Content-Type on non-FormData payloads", () => {
+      const headers = new AxiosHeaders({ "Content-Type": "application/json" });
+      const updated = applyAuthAndFormDataHeaders({ data: { text: "2 eggs" }, headers }, "jwt-secret-1");
+
+      expect(updated.headers?.get("Authorization")).toBe("Bearer jwt-secret-1");
+      expect(updated.headers?.getContentType()).toBe("application/json");
     });
   });
 

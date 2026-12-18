@@ -11,28 +11,20 @@ export default function ProgressSnapshotSection() {
 
   if (isLoading) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-6 animate-pulse">
+      <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm animate-pulse">
         <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold text-white flex items-center gap-2">
-            <Activity className="h-5 w-5 text-cyan-500" />
+          <h2 className="text-lg font-bold text-[#111827] flex items-center gap-2">
+            <Activity className="h-5 w-5 text-cyan-600" />
             Progress
           </h2>
         </div>
-        <div className="mt-6">
-          <div className="grid grid-cols-3 gap-4">
-            <div>
-              <div className="h-3 w-16 bg-slate-800 rounded mb-2"></div>
-              <div className="h-8 w-20 bg-slate-800 rounded"></div>
+        <div className="mt-5 grid grid-cols-3 gap-4">
+          {[1, 2, 3].map((i) => (
+            <div key={i}>
+              <div className="h-3 w-16 bg-[#E5E7EB] rounded mb-2" />
+              <div className="h-7 w-20 bg-[#F1F3F5] rounded" />
             </div>
-            <div>
-              <div className="h-3 w-16 bg-slate-800 rounded mb-2"></div>
-              <div className="h-8 w-20 bg-slate-800 rounded"></div>
-            </div>
-            <div>
-              <div className="h-3 w-16 bg-slate-800 rounded mb-2"></div>
-              <div className="h-8 w-20 bg-slate-800 rounded"></div>
-            </div>
-          </div>
+          ))}
         </div>
       </div>
     );
@@ -40,9 +32,9 @@ export default function ProgressSnapshotSection() {
 
   if (isError) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-6">
-        <h2 className="text-xl font-semibold text-white">Progress Snapshot</h2>
-        <div className="mt-4 text-sm text-red-400">Failed to load progress data.</div>
+      <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm">
+        <h2 className="text-lg font-bold text-[#111827]">Progress Snapshot</h2>
+        <div className="mt-3 text-sm text-red-600">Failed to load progress data.</div>
       </div>
     );
   }
@@ -50,52 +42,68 @@ export default function ProgressSnapshotSection() {
   const hasHistory = summary && summary.totalEntries > 0;
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold text-white flex items-center gap-2">
-          <Activity className="h-5 w-5 text-cyan-500" />
+    <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-bold text-[#111827] flex items-center gap-2">
+          <Activity className="h-5 w-5 text-cyan-600" />
           Progress
         </h2>
         {hasHistory && (
-          <Link to="/progress" className="text-sm font-medium text-cyan-500 hover:text-cyan-400">
+          <Link
+            to="/progress"
+            className="text-sm font-semibold text-cyan-700 hover:text-cyan-800"
+          >
             View Details
           </Link>
         )}
       </div>
 
-      <div className="mt-6">
+      <div className="mt-5">
         {hasHistory ? (
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-4">
             <div>
-              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Current</p>
-              <p className="mt-1 text-2xl font-bold text-white">{summary.currentWeight} <span className="text-sm text-slate-500">kg</span></p>
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Change</p>
-              <p className="mt-1 text-2xl font-bold text-white">
-                {summary.weightChange! > 0 ? '+' : ''}{summary.weightChange} <span className="text-sm text-slate-500">kg</span>
+              <p className="text-xs font-bold text-[#6B7280] uppercase tracking-wider">
+                Current
+              </p>
+              <p className="mt-1 text-2xl font-bold text-[#111827]">
+                {summary.currentWeight}{" "}
+                <span className="text-sm font-medium text-[#6B7280]">kg</span>
               </p>
             </div>
             <div>
-              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Trend</p>
+              <p className="text-xs font-bold text-[#6B7280] uppercase tracking-wider">
+                Change
+              </p>
+              <p className="mt-1 text-2xl font-bold text-[#111827]">
+                {summary.weightChange! > 0 ? "+" : ""}
+                {summary.weightChange}{" "}
+                <span className="text-sm font-medium text-[#6B7280]">kg</span>
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-bold text-[#6B7280] uppercase tracking-wider">
+                Trend
+              </p>
               <div className="mt-1 flex items-center gap-1.5">
                 {summary.trend === "losing" ? (
-                  <TrendingDown className="h-5 w-5 text-emerald-500" />
+                  <TrendingDown className="h-5 w-5 text-emerald-600" />
                 ) : summary.trend === "gaining" ? (
-                  <TrendingUp className="h-5 w-5 text-rose-500" />
+                  <TrendingUp className="h-5 w-5 text-rose-600" />
                 ) : (
-                  <Minus className="h-5 w-5 text-slate-400" />
+                  <Minus className="h-5 w-5 text-[#6B7280]" />
                 )}
-                <span className="text-lg font-bold text-white capitalize">{summary.trend}</span>
+                <span className="text-lg font-bold text-[#111827] capitalize">
+                  {summary.trend}
+                </span>
               </div>
             </div>
           </div>
         ) : (
           <div className="text-center py-4">
-            <p className="text-sm text-slate-400 mb-4">No progress history yet.</p>
-            <Link 
-              to="/progress" 
-              className="inline-flex items-center justify-center rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 transition-colors"
+            <p className="text-sm text-[#6B7280] mb-4">No progress history yet.</p>
+            <Link
+              to="/progress"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-700 transition-colors"
             >
               Track Progress
             </Link>

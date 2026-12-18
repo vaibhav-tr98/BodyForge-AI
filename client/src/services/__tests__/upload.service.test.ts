@@ -57,13 +57,13 @@ describe("Upload Service (client/src/services/upload.service.ts - M4.2.2.2 Harde
         "/api/upload/image",
         expect.any(FormData),
         expect.objectContaining({
-          headers: {
-            "Content-Type": "multipart/form-data",
-          },
           signal: controller.signal,
+          timeout: 45000,
           onUploadProgress: expect.any(Function),
         })
       );
+      const callOptionsCheck = (api.post as jest.Mock).mock.calls[0][2];
+      expect(callOptionsCheck.headers).toBeUndefined();
 
       // Verify onUploadProgress calculation
       const callOptions = (api.post as jest.Mock).mock.calls[0][2];

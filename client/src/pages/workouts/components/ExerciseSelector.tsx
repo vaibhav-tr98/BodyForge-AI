@@ -94,29 +94,29 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
   };
 
   return (
-    <div className="bg-slate-900 rounded-xl border border-slate-800 shadow-xl flex flex-col h-[80vh] max-h-[700px] overflow-hidden text-slate-200">
+    <div className="bg-[#FFFFFF] rounded-2xl border border-[#E5E7EB] shadow-xl flex flex-col h-[86dvh] max-h-[86dvh] sm:h-[78dvh] sm:max-h-[700px] overflow-hidden text-[#111827] pb-[env(safe-area-inset-bottom,0px)]">
       {/* Header */}
-      <div className="flex items-center justify-between p-5 border-b border-slate-800 bg-slate-950/50">
-        <h3 className="text-lg font-bold text-white">Select Exercise</h3>
+      <div className="flex items-center justify-between px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[#E5E7EB] bg-[#F9FAFB] shrink-0">
+        <h3 className="text-base sm:text-lg font-bold text-[#111827]">Select Exercise</h3>
         <button
           type="button"
           onClick={onCancel}
           aria-label="Close exercise selector"
-          className="rounded-lg p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+          className="rounded-xl p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-[#6B7280] hover:bg-[#E5E7EB]/60 hover:text-[#111827] transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
       </div>
 
       {/* Search & Filters */}
-      <div className="p-5 border-b border-slate-800 bg-slate-900 space-y-4">
+      <div className="p-4 sm:p-5 border-b border-[#E5E7EB] bg-[#FFFFFF] space-y-3.5 shrink-0">
         <div className="relative">
           <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <Search className="h-5 w-5 text-slate-400" />
+            <Search className="h-5 w-5 text-[#6B7280]" />
           </div>
           <input
             type="text"
-            className="block w-full pl-10 pr-4 py-3 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition-shadow"
+            className="block w-full min-h-[44px] pl-10 pr-4 py-2.5 border border-[#E5E7EB] rounded-xl bg-[#F7F8FA] text-base sm:text-sm text-[#111827] placeholder-[#9CA3AF] focus:outline-none focus:border-cyan-500 focus:bg-[#FFFFFF] focus:ring-1 focus:ring-cyan-500 transition-shadow"
             placeholder="Search exercises..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -124,8 +124,8 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
           />
         </div>
 
-        <div className="flex flex-wrap gap-3">
-          <div className="flex items-center space-x-1.5 text-sm text-slate-400 font-medium mr-2">
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+          <div className="hidden sm:flex items-center space-x-1.5 text-sm text-[#6B7280] font-medium mr-1">
             <Filter className="w-4 h-4" />
             <span>Filters</span>
           </div>
@@ -133,7 +133,7 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
             aria-label="Filter by body part"
             value={bodyPart}
             onChange={handleBodyPartChange}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[40px] outline-none cursor-pointer hover:border-slate-600 transition-colors"
+            className="w-full sm:w-auto bg-[#F7F8FA] border border-[#E5E7EB] text-[#111827] text-sm rounded-xl focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[44px] outline-none cursor-pointer hover:border-[#D1D5DB] transition-colors"
           >
             <option value="">Body Part: All</option>
             {BODY_PART_OPTIONS.map((option) => (
@@ -147,7 +147,7 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
             aria-label="Filter by equipment"
             value={equipment}
             onChange={handleEquipmentChange}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[40px] outline-none cursor-pointer hover:border-slate-600 transition-colors"
+            className="w-full sm:w-auto bg-[#F7F8FA] border border-[#E5E7EB] text-[#111827] text-sm rounded-xl focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[44px] outline-none cursor-pointer hover:border-[#D1D5DB] transition-colors"
           >
             <option value="">Equipment: All</option>
             <option value="body only">Bodyweight</option>
@@ -162,7 +162,7 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
             aria-label="Filter by difficulty"
             value={difficulty}
             onChange={handleDifficultyChange}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[40px] outline-none cursor-pointer hover:border-slate-600 transition-colors"
+            className="w-full sm:w-auto bg-[#F7F8FA] border border-[#E5E7EB] text-[#111827] text-sm rounded-xl focus:ring-cyan-500 focus:border-cyan-500 px-3 py-2 min-h-[44px] outline-none cursor-pointer hover:border-[#D1D5DB] transition-colors"
           >
             <option value="">Difficulty: All</option>
             <option value="beginner">Beginner</option>
@@ -175,19 +175,19 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
           <div
             role="group"
             aria-label={`Target muscles for ${BODY_PART_LABELS[bodyPart]}`}
-            className="flex flex-wrap items-center gap-2 pt-1"
+            className="flex flex-wrap items-center gap-2 pt-1 max-h-24 overflow-y-auto no-scrollbar"
           >
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 mr-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[#6B7280] mr-1">
               Muscles:
             </span>
             <button
               type="button"
               aria-pressed={targetMuscles.length === 0}
               onClick={handleClearTargetMuscles}
-              className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium border transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500 ${
+              className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium border transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500 ${
                 targetMuscles.length === 0
-                  ? "bg-cyan-500/20 border-cyan-500 text-cyan-300"
-                  : "bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500"
+                  ? "bg-cyan-50 border-cyan-500 text-cyan-700"
+                  : "bg-[#F7F8FA] border-[#E5E7EB] text-[#4B5563] hover:border-[#D1D5DB]"
               }`}
             >
               All {BODY_PART_LABELS[bodyPart]}
@@ -201,10 +201,10 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
                   data-muscle={option.value}
                   aria-pressed={isSelected}
                   onClick={() => handleToggleTargetMuscle(option.value)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium border transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500 ${
+                  className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium border transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500 ${
                     isSelected
-                      ? "bg-cyan-500/20 border-cyan-500 text-cyan-300"
-                      : "bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500"
+                      ? "bg-cyan-50 border-cyan-500 text-cyan-700"
+                      : "bg-[#F7F8FA] border-[#E5E7EB] text-[#4B5563] hover:border-[#D1D5DB]"
                   }`}
                 >
                   {option.label}
@@ -216,36 +216,36 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
       </div>
 
       {/* Results List */}
-      <div className="flex-1 overflow-y-auto bg-slate-950/30 p-2">
+      <div className="flex-1 overflow-y-auto bg-[#F7F8FA] p-2 sm:p-3">
         {isLoading ? (
-          <div className="flex flex-col items-center justify-center h-full text-slate-400 space-y-4">
-            <Loader2 className="w-8 h-8 animate-spin text-cyan-500" />
-            <p>Loading exercises...</p>
+          <div className="flex flex-col items-center justify-center h-full text-[#6B7280] space-y-4">
+            <Loader2 className="w-8 h-8 animate-spin text-cyan-600" />
+            <p className="text-sm font-medium">Loading exercises...</p>
           </div>
         ) : isError ? (
-          <div className="flex flex-col items-center justify-center h-full text-slate-400 space-y-4 px-4 text-center">
+          <div className="flex flex-col items-center justify-center h-full text-[#4B5563] space-y-4 px-4 text-center">
             <AlertCircle className="w-10 h-10 text-red-500" />
             <div className="space-y-1">
-              <p className="text-lg font-medium text-slate-300">Failed to load exercises</p>
-              <p className="text-sm">We couldn't reach the server right now.</p>
+              <p className="text-base sm:text-lg font-bold text-[#111827]">Failed to load exercises</p>
+              <p className="text-sm text-[#6B7280]">We couldn't reach the server right now.</p>
             </div>
             <button
               type="button"
               onClick={() => refetch()}
-              className="flex items-center gap-2 px-4 py-2 mt-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg transition-colors border border-slate-700"
+              className="min-h-[44px] flex items-center gap-2 px-4 py-2 mt-2 bg-[#FFFFFF] hover:bg-[#F1F3F5] text-[#111827] font-semibold rounded-xl transition-colors border border-[#E5E7EB] shadow-xs"
             >
               <RefreshCw className="w-4 h-4" />
               Retry
             </button>
           </div>
         ) : data?.exercises.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-slate-500 space-y-2">
-            <Search className="w-8 h-8 text-slate-600 mb-2" />
-            <p className="text-lg font-medium text-slate-400">No exercises found</p>
+          <div className="flex flex-col items-center justify-center h-full text-[#6B7280] space-y-2 p-4 text-center">
+            <Search className="w-8 h-8 text-[#9CA3AF] mb-2" />
+            <p className="text-base sm:text-lg font-bold text-[#111827]">No exercises found</p>
             <p className="text-sm">Try adjusting your filters or search term.</p>
           </div>
         ) : (
-          <ul className="space-y-2 p-2">
+          <ul className="space-y-2">
             {data?.exercises.map((exercise) => {
               const displayMuscles =
                 exercise.primaryMuscles.length > 0
@@ -257,13 +257,13 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
                   <button
                     type="button"
                     onClick={() => onSelect(exercise)}
-                    className="w-full text-left p-4 bg-slate-900 border border-slate-800 rounded-xl hover:border-cyan-600 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition-all group flex items-center justify-between"
+                    className="w-full min-h-[56px] text-left p-3.5 sm:p-4 bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl hover:border-cyan-500 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition-all group flex items-center justify-between gap-3 shadow-2xs"
                   >
-                    <div>
-                      <div className="font-semibold text-white group-hover:text-cyan-400 transition-colors">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-[#111827] group-hover:text-cyan-700 transition-colors truncate">
                         {exercise.name}
                       </div>
-                      <div className="text-sm text-slate-400 flex items-center flex-wrap gap-x-2 gap-y-1 mt-1.5">
+                      <div className="text-xs sm:text-sm text-[#6B7280] flex items-center flex-wrap gap-x-2 gap-y-1 mt-1">
                         {displayMuscles.length > 0 && (
                           <span className="capitalize">{displayMuscles.join(", ")}</span>
                         )}
@@ -273,9 +273,9 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
                         <span className="capitalize">{exercise.difficulty}</span>
                       </div>
                     </div>
-                    <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-cyan-400 font-medium text-sm opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-50 border border-cyan-100 text-cyan-700 font-semibold text-xs sm:text-sm">
                       <Plus className="w-4 h-4" />
-                      Select
+                      <span className="hidden min-[380px]:inline">Select</span>
                     </div>
                   </button>
                 </li>
@@ -287,23 +287,23 @@ export function ExerciseSelector({ onSelect, onCancel }: ExerciseSelectorProps) 
 
       {/* Pagination */}
       {data && data.totalPages > 1 && (
-        <div className="p-4 border-t border-slate-800 bg-slate-900 flex items-center justify-between">
+        <div className="px-4 py-3 border-t border-[#E5E7EB] bg-[#FFFFFF] flex items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             disabled={page === 1}
             onClick={() => setPage((p) => p - 1)}
-            className="px-4 py-2 text-sm font-medium border border-slate-700 bg-slate-800 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-700 transition-colors text-slate-300"
+            className="min-h-[44px] px-4 py-2 text-sm font-semibold border border-[#E5E7EB] bg-[#F7F8FA] rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-[#F1F3F5] transition-colors text-[#111827]"
           >
             Previous
           </button>
-          <span className="text-sm font-medium text-slate-400">
+          <span className="text-xs sm:text-sm font-medium text-[#6B7280]">
             Page {page} of {data.totalPages}
           </span>
           <button
             type="button"
             disabled={page === data.totalPages}
             onClick={() => setPage((p) => p + 1)}
-            className="px-4 py-2 text-sm font-medium border border-slate-700 bg-slate-800 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-700 transition-colors text-slate-300"
+            className="min-h-[44px] px-4 py-2 text-sm font-semibold border border-[#E5E7EB] bg-[#F7F8FA] rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-[#F1F3F5] transition-colors text-[#111827]"
           >
             Next
           </button>

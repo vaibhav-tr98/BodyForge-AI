@@ -3,6 +3,8 @@ import { nutritionService } from "../services/nutrition.service";
 import { AppError } from "../errors/AppError";
 import { foodService } from "../services/food.service";
 import { createRequestAbortContext } from "../utils/requestAbort";
+import { getOrCreateUploadRequestId } from "../middleware/upload.middleware";
+import logger from "../utils/logger";
 
 const getAuthenticatedUserId = (req: Request, res: Response): string | undefined => {
   if (!(req as any).authenticatedUserId) {
@@ -177,6 +179,12 @@ class NutritionController {
    * Enforces authenticated user identity and propagates HTTP disconnect cancellation.
    */
   public analyzeMealImage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const requestId = getOrCreateUploadRequestId(req);
+    const startedAt = Date.now();
+    if (!res.headersSent && typeof res.setHeader === "function") {
+      res.setHeader("X-Request-Id", requestId);
+    }
+
     const abortController = new AbortController();
     const onDisconnect = () => {
       if (!res.writableEnded && !res.writableFinished) {
@@ -225,8 +233,21 @@ class NutritionController {
       });
     } catch (error) {
       if (abortController.signal.aborted || res.writableEnded || res.destroyed) {
+        logger.info("Meal image analysis aborted before response completion", {
+          requestId,
+          durationMs: Date.now() - startedAt,
+        });
         return;
       }
+      logger.warn("Meal image analysis request failed", {
+        requestId,
+        stage: "analyzeMealImage",
+        durationMs: Date.now() - startedAt,
+        statusCode: error instanceof AppError ? error.statusCode : 500,
+        errorCode: error instanceof AppError ? error.code : undefined,
+        mimeType: req.processedImage?.mimeType,
+        sizeBytes: req.processedImage?.size,
+      });
       next(error);
     } finally {
       res.removeListener("close", onDisconnect);

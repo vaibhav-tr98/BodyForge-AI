@@ -152,6 +152,50 @@ describe("POST /api/nutrition/analyze-meal-image Integration & Security Tests (M
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);
     });
+
+    it("accepts image/jpg MIME alias with .jpg filename and sets X-Request-Id header", async () => {
+      (geminiVisionProvider.analyzeImage as jest.Mock).mockResolvedValueOnce({
+        rawText: JSON.stringify({
+          imageAssessment: {
+            status: "suitable",
+            isFoodImage: true,
+            isAmbiguous: false,
+            isObscured: false,
+            overallConfidence: "high",
+            notes: "Chicken plate",
+            uncertaintyReasons: [],
+          },
+          items: [
+            {
+              candidateFoodName: "grilled chicken breast",
+              description: "Grilled chicken",
+              preparationMethod: "grilled",
+              isMixedDish: false,
+              visibleIngredients: ["chicken breast"],
+              estimatedPortion: {
+                quantity: 120,
+                unit: "g",
+                estimatedGrams: 120,
+                portionConfidence: "high",
+              },
+              recognitionConfidence: "high",
+              uncertaintyIndicators: [],
+            },
+          ],
+        }),
+        modelName: "gemini-3.6-flash",
+      });
+
+      const res = await request(app)
+        .post("/api/nutrition/analyze-meal-image")
+        .set("Authorization", `Bearer ${tokenA}`)
+        .set("X-Request-Id", "android-meal-trace-01")
+        .attach("image", validJpegBuffer, { filename: "camera.jpg", contentType: "image/jpg" });
+
+      expect(res.status).toBe(200);
+      expect(res.headers["x-request-id"]).toBe("android-meal-trace-01");
+      expect(res.body.success).toBe(true);
+    });
   });
 
   describe("Analysis, Tenant Cache Isolation & No Auto-Log", () => {

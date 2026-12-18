@@ -1,6 +1,6 @@
 export default function Footer() {
   return (
-    <footer className="border-t border-slate-800 bg-slate-900 py-8 text-center text-slate-400">
+    <footer className="border-t border-slate-800 bg-slate-900 px-4 py-8 text-center text-slate-400">
       <p className="font-medium">
         © 2026 BodyForge AI. All rights reserved.
       </p>

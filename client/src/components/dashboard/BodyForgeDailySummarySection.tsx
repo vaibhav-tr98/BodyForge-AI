@@ -52,49 +52,49 @@ export const BodyForgeDailySummarySection: React.FC<BodyForgeDailySummarySection
   if (!data) return null;
 
   return (
-    <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm relative overflow-hidden">
-      <div className="flex items-center space-x-2 mb-4">
-        <Sparkles className="w-5 h-5 text-cyan-600" />
-        <h3 className="text-base sm:text-lg font-bold text-[#111827] tracking-tight">
+    <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm relative min-w-0">
+      <div className="flex items-center space-x-2 mb-4 min-w-0">
+        <Sparkles className="w-5 h-5 text-cyan-600 shrink-0" />
+        <h3 className="text-base sm:text-lg font-bold text-[#111827] tracking-tight break-words">
           Daily AI Briefing
         </h3>
       </div>
 
-      <div className="space-y-5 text-sm text-[#374151]">
-        <div>
-          <p className="leading-relaxed text-sm sm:text-base text-[#111827] font-medium">
+      <div className="space-y-5 text-sm text-[#374151] min-w-0">
+        <div className="min-w-0">
+          <p className="leading-relaxed text-sm sm:text-base text-[#111827] font-medium break-words [overflow-wrap:anywhere]">
             {data.summary}
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 min-w-0">
+          <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 min-w-0">
             <h4 className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-emerald-800 mb-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>Top Highlight</span>
             </h4>
-            <p className="text-xs sm:text-sm text-emerald-950 font-medium leading-normal">
+            <p className="text-xs sm:text-sm text-emerald-950 font-medium leading-normal break-words [overflow-wrap:anywhere]">
               {data.topPositive}
             </p>
           </div>
 
-          <div className="rounded-xl border border-amber-100 bg-amber-50/60 p-4">
+          <div className="rounded-xl border border-amber-100 bg-amber-50/60 p-4 min-w-0">
             <h4 className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-amber-800 mb-1.5">
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
               <span>Needs Focus</span>
             </h4>
-            <p className="text-xs sm:text-sm text-amber-950 font-medium leading-normal">
+            <p className="text-xs sm:text-sm text-amber-950 font-medium leading-normal break-words [overflow-wrap:anywhere]">
               {data.mainAttention}
             </p>
           </div>
         </div>
 
-        <div className="rounded-xl border border-cyan-100 bg-cyan-50/50 p-4">
+        <div className="rounded-xl border border-cyan-100 bg-cyan-50/50 p-4 min-w-0">
           <h4 className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-cyan-800 mb-1.5">
-            <ArrowRightCircle className="w-4 h-4 text-cyan-600" />
+            <ArrowRightCircle className="w-4 h-4 text-cyan-600 shrink-0" />
             <span>Recommended Next Action</span>
           </h4>
-          <p className="text-xs sm:text-sm text-cyan-950 font-semibold leading-normal">
+          <p className="text-xs sm:text-sm text-cyan-950 font-semibold leading-normal break-words [overflow-wrap:anywhere]">
             {data.nextAction}
           </p>
         </div>

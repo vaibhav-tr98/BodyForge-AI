@@ -24,7 +24,7 @@ describe("Nutrition Service - analyzeMealImage (M4.2.4)", () => {
     jest.clearAllMocks();
   });
 
-  it("submits multipart FormData with image field, AbortSignal, and 45s timeout", async () => {
+  it("submits multipart FormData with image field, automatic boundary (no forced Content-Type), AbortSignal, and 55s timeout", async () => {
     const mockAnalysis = {
       status: "matched",
       imageAssessment: {
@@ -70,11 +70,25 @@ describe("Nutrition Service - analyzeMealImage (M4.2.4)", () => {
       "/api/nutrition/analyze-meal-image",
       expect.any(FormData),
       expect.objectContaining({
-        headers: { "Content-Type": "multipart/form-data" },
         signal: controller.signal,
-        timeout: 45000,
+        timeout: 55000,
       })
     );
+    const callConfig = (api.post as jest.Mock).mock.calls[0][2];
+    expect(callConfig.headers).toBeUndefined();
+  });
+
+  it("normalizes extensionless mobile filenames to valid extensions matching MIME type", async () => {
+    (api.post as jest.Mock).mockResolvedValueOnce({
+      data: { success: true, data: { status: "no_food", proposals: [] } },
+    });
+
+    const extensionlessFile = new File(["png-bytes"], "1000012345", { type: "image/png" });
+    await analyzeMealImage(extensionlessFile);
+
+    const formData = (api.post as jest.Mock).mock.calls[0][1] as FormData;
+    const uploaded = formData.get("image") as File;
+    expect(uploaded.name).toBe("meal.png");
   });
 
   it("throws descriptive error when API responds with success=false", async () => {

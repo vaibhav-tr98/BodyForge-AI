@@ -9,6 +9,7 @@ import {
 import { useConversations } from "../hooks/useConversations";
 import { useConversation } from "../hooks/useConversation";
 import { useAIChatStream } from "../hooks/useAIChatStream";
+import { useVisualViewportKeyboard } from "../hooks/useVisualViewportKeyboard";
 
 export const AICoachPage: React.FC = () => {
   // 1. Conversations list and mutations
@@ -35,6 +36,7 @@ export const AICoachPage: React.FC = () => {
   });
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
+  const { isKeyboardOpen } = useVisualViewportKeyboard();
 
   // 2. Auto-select the most recently active conversation on initial load if none is selected
   useEffect(() => {
@@ -166,9 +168,13 @@ export const AICoachPage: React.FC = () => {
     return "BodyForge AI Coach";
   }, [activeConversation, selectedConversationId, conversations]);
 
+  const heightClasses = isKeyboardOpen
+    ? "h-[calc(100dvh-5rem-env(safe-area-inset-top,0px))] min-h-0 max-h-[calc(100dvh-5rem-env(safe-area-inset-top,0px))] sm:h-[calc(100dvh-3rem)] lg:h-[calc(100dvh-4rem)]"
+    : "h-[calc(100dvh-9rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] min-h-[260px] sm:min-h-[340px] sm:h-[calc(100dvh-3rem)] lg:h-[calc(100dvh-4rem)]";
+
   return (
     <div
-      className="flex flex-col h-[calc(100dvh-8rem)] md:h-[calc(100vh-6.5rem)] rounded-2xl border border-gray-200 bg-white shadow-xs overflow-hidden"
+      className={`flex flex-col ${heightClasses} rounded-2xl border border-gray-200 bg-white shadow-xs overflow-hidden`}
       role="region"
       aria-label="AI Coach Conversation"
     >
@@ -189,13 +195,13 @@ export const AICoachPage: React.FC = () => {
         {/* Main Chat Workstation */}
         <div className="flex flex-col flex-1 min-w-0 bg-[#F9FAFB] relative">
           {/* Chat Header */}
-          <header className="h-14 border-b border-gray-200 bg-white px-4 flex items-center justify-between shrink-0 shadow-2xs">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <header className="min-h-14 border-b border-gray-200 bg-white px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 shadow-2xs">
+            <div className="flex items-center gap-2 min-w-0">
               {/* Mobile Sidebar Toggle Button */}
               <button
                 type="button"
                 onClick={() => setIsMobileSidebarOpen(true)}
-                className="md:hidden p-1.5 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+                className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer shrink-0"
                 aria-label="Open conversation sidebar"
               >
                 <PanelLeft className="w-5 h-5" />
@@ -220,7 +226,7 @@ export const AICoachPage: React.FC = () => {
               type="button"
               onClick={handleNewConversation}
               disabled={isCreating}
-              className="md:hidden p-1.5 text-cyan-600 hover:bg-cyan-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-cyan-600 hover:bg-cyan-50 rounded-xl transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               aria-label="New conversation"
               title="New conversation"
             >
@@ -238,7 +244,7 @@ export const AICoachPage: React.FC = () => {
             isStreaming={chatStream.isStreaming}
             isLoading={isMessagesLoading}
             onSelectPrompt={handleSendMessage}
-            className="flex-1"
+            className="flex-1 min-h-0"
           />
 
           {/* Cancellation Notice Banner */}
@@ -290,7 +296,13 @@ export const AICoachPage: React.FC = () => {
           )}
 
           {/* Anchored Chat Input Area */}
-          <div className="p-3 sm:p-4 bg-white border-t border-gray-200 shrink-0">
+          <div
+            className={`bg-white border-t border-gray-200 shrink-0 ${
+              isKeyboardOpen
+                ? "p-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] sm:p-4 sm:pb-4"
+                : "p-3 sm:p-4"
+            }`}
+          >
             <ChatInputBox
               onSend={handleSendMessage}
               onStop={chatStream.stopGeneration}

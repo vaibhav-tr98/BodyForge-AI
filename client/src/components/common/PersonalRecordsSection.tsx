@@ -54,7 +54,7 @@ export default function PersonalRecordsSection() {
               placeholder="Search exercise..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] text-[#111827] placeholder-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+              className="w-full min-h-[44px] pl-9 pr-3 py-2 text-base sm:text-sm rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] text-[#111827] placeholder-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
             />
           </div>
         )}

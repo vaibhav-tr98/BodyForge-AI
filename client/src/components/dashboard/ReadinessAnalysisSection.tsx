@@ -46,30 +46,30 @@ export const ReadinessAnalysisSection: React.FC = () => {
   if (!data) return null;
 
   return (
-    <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm">
-      <div className="flex items-center space-x-2 mb-4">
-        <Sparkles className="w-5 h-5 text-cyan-600" />
-        <h3 className="text-base sm:text-lg font-bold text-[#111827] tracking-tight">
+    <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm min-w-0">
+      <div className="flex items-center space-x-2 mb-4 min-w-0">
+        <Sparkles className="w-5 h-5 text-cyan-600 shrink-0" />
+        <h3 className="text-base sm:text-lg font-bold text-[#111827] tracking-tight break-words">
           AI Readiness & Recovery Analysis
         </h3>
       </div>
 
-      <div className="space-y-5 text-sm text-[#374151]">
-        <div>
-          <p className="leading-relaxed text-sm sm:text-base text-[#111827] font-medium">
+      <div className="space-y-5 text-sm text-[#374151] min-w-0">
+        <div className="min-w-0">
+          <p className="leading-relaxed text-sm sm:text-base text-[#111827] font-medium break-words [overflow-wrap:anywhere]">
             {data.summary}
           </p>
         </div>
 
         {data.positives && data.positives.length > 0 && (
-          <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
+          <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4 min-w-0">
             <h4 className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-emerald-800 mb-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>Ready for High Intensity</span>
             </h4>
             <ul className="space-y-1.5 list-none pl-4">
               {data.positives.map((item: string, idx: number) => (
-                <li key={idx} className="relative text-xs sm:text-sm text-emerald-950 font-medium before:content-['•'] before:absolute before:-left-3 before:text-emerald-500">
+                <li key={idx} className="relative text-xs sm:text-sm text-emerald-950 font-medium break-words [overflow-wrap:anywhere] before:content-['•'] before:absolute before:-left-3 before:text-emerald-500">
                   {item}
                 </li>
               ))}
@@ -78,14 +78,14 @@ export const ReadinessAnalysisSection: React.FC = () => {
         )}
 
         {data.attention && data.attention.length > 0 && (
-          <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-4">
+          <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-4 min-w-0">
             <h4 className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-amber-800 mb-2">
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
               <span>Fatigued / Needs Recovery</span>
             </h4>
             <ul className="space-y-1.5 list-none pl-4">
               {data.attention.map((item: string, idx: number) => (
-                <li key={idx} className="relative text-xs sm:text-sm text-amber-950 font-medium before:content-['•'] before:absolute before:-left-3 before:text-amber-500">
+                <li key={idx} className="relative text-xs sm:text-sm text-amber-950 font-medium break-words [overflow-wrap:anywhere] before:content-['•'] before:absolute before:-left-3 before:text-amber-500">
                   {item}
                 </li>
               ))}
@@ -94,12 +94,12 @@ export const ReadinessAnalysisSection: React.FC = () => {
         )}
 
         {data.nextAction && (
-          <div className="rounded-xl border border-cyan-100 bg-cyan-50/50 p-4">
+          <div className="rounded-xl border border-cyan-100 bg-cyan-50/50 p-4 min-w-0">
             <h4 className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-cyan-800 mb-1.5">
-              <ArrowRightCircle className="w-4 h-4 text-cyan-600" />
+              <ArrowRightCircle className="w-4 h-4 text-cyan-600 shrink-0" />
               <span>Recommended Action</span>
             </h4>
-            <p className="text-xs sm:text-sm text-cyan-950 font-semibold leading-normal">
+            <p className="text-xs sm:text-sm text-cyan-950 font-semibold leading-normal break-words [overflow-wrap:anywhere]">
               {data.nextAction}
             </p>
           </div>

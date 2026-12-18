@@ -447,6 +447,29 @@ describe("GeminiVisionProvider Tests", () => {
       expect(generateContentMock).toHaveBeenCalledTimes(2);
     });
 
+    it("enforces request timeoutMs as overall deadline so retries exceeding remaining budget are skipped", async () => {
+      const error503 = new Error("503 This model is currently experiencing high demand.");
+      generateContentMock.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            setTimeout(() => reject(error503), 5000);
+          })
+      );
+
+      const promise = provider.analyzeImage(mockImage, {
+        ...defaultInstructions,
+        timeoutMs: 8000,
+      });
+
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Advance past the 5000ms failed attempt; remaining budget is 3000ms < 5000ms backoff so no 2nd attempt runs
+      jest.advanceTimersByTime(5000);
+      await expect(promise).rejects.toThrow(VisionUnavailableError);
+      expect(generateContentMock).toHaveBeenCalledTimes(1);
+    });
+
     it("does not retry on quota exhaustion and immediately throws VisionQuotaExceededError", async () => {
       const errorQuota = new Error("RESOURCE_EXHAUSTED: explicit quota exhaustion reached");
       generateContentMock.mockRejectedValueOnce(errorQuota);

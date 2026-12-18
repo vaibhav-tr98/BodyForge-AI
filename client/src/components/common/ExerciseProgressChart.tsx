@@ -56,13 +56,16 @@ export default function ExerciseProgressChart({ progress }: ExerciseProgressChar
       legend: {
         position: "top" as const,
         labels: {
-          color: "#94a3b8", // slate-400
+          color: "#4B5563",
         },
       },
       title: {
         display: false,
       },
       tooltip: {
+        backgroundColor: "#111827",
+        titleColor: "#FFFFFF",
+        bodyColor: "#F7F8FA",
         callbacks: {
           label: (context: TooltipItem<"line">) => {
             const index = context.dataIndex;
@@ -80,25 +83,25 @@ export default function ExerciseProgressChart({ progress }: ExerciseProgressChar
     scales: {
       y: {
         ticks: {
-          color: "#94a3b8",
+          color: "#6B7280",
         },
         grid: {
-          color: "#1e293b", // slate-800
+          color: "#E5E7EB",
         },
       },
       x: {
         ticks: {
-          color: "#94a3b8",
+          color: "#6B7280",
         },
         grid: {
-          color: "#1e293b",
+          color: "#F1F3F5",
         },
       },
     },
   };
 
   return (
-    <div className="h-full w-full">
+    <div className="h-full w-full min-w-0">
       <Line data={data} options={options} />
     </div>
   );

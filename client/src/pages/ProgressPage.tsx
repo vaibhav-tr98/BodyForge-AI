@@ -335,41 +335,54 @@ export default function ProgressPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-[#E5E7EB] gap-2 overflow-x-auto no-scrollbar">
+      <div
+        role="tablist"
+        aria-label="Progress sections"
+        className="flex flex-wrap gap-1.5 border-b border-[#E5E7EB] sm:gap-2 min-w-0"
+      >
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "metrics"}
           onClick={() => setActiveTab("metrics")}
-          className={`flex items-center gap-2 pb-3 px-3 text-sm font-bold border-b-2 transition whitespace-nowrap ${
+          className={`flex-1 min-w-[calc(50%-0.375rem)] sm:flex-initial sm:min-w-0 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 pt-2 px-2.5 sm:px-3 min-h-[44px] text-xs sm:text-sm font-bold border-b-2 transition whitespace-normal text-center sm:text-left leading-snug rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
             activeTab === "metrics"
-              ? "border-cyan-600 text-cyan-600"
+              ? "border-cyan-600 text-cyan-600 bg-cyan-50/40 sm:bg-transparent"
               : "border-transparent text-[#6B7280] hover:text-[#111827]"
           }`}
         >
-          <Scale size={16} />
-          Body Metrics & Measurements
+          <Scale size={16} className="shrink-0" aria-hidden="true" />
+          <span>Body Metrics &amp; Measurements</span>
         </button>
 
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "prs"}
           onClick={() => setActiveTab("prs")}
-          className={`flex items-center gap-2 pb-3 px-3 text-sm font-bold border-b-2 transition whitespace-nowrap ${
+          className={`flex-1 min-w-[calc(50%-0.375rem)] sm:flex-initial sm:min-w-0 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 pt-2 px-2.5 sm:px-3 min-h-[44px] text-xs sm:text-sm font-bold border-b-2 transition whitespace-normal text-center sm:text-left leading-snug rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
             activeTab === "prs"
-              ? "border-cyan-600 text-cyan-600"
+              ? "border-cyan-600 text-cyan-600 bg-cyan-50/40 sm:bg-transparent"
               : "border-transparent text-[#6B7280] hover:text-[#111827]"
           }`}
         >
-          <Trophy size={16} />
-          Personal Records (PRs)
+          <Trophy size={16} className="shrink-0" aria-hidden="true" />
+          <span>Personal Records (PRs)</span>
         </button>
 
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "ai"}
           onClick={() => setActiveTab("ai")}
-          className={`flex items-center gap-2 pb-3 px-3 text-sm font-bold border-b-2 transition whitespace-nowrap ${
+          className={`w-full sm:w-auto sm:flex-initial flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 pt-2 px-2.5 sm:px-3 min-h-[44px] text-xs sm:text-sm font-bold border-b-2 transition whitespace-normal text-center sm:text-left leading-snug rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
             activeTab === "ai"
-              ? "border-cyan-600 text-cyan-600"
+              ? "border-cyan-600 text-cyan-600 bg-cyan-50/40 sm:bg-transparent"
               : "border-transparent text-[#6B7280] hover:text-[#111827]"
           }`}
         >
-          <Sparkles size={16} />
-          AI Progress Analysis
+          <Sparkles size={16} className="shrink-0" aria-hidden="true" />
+          <span>AI Progress Analysis</span>
         </button>
       </div>
 
@@ -381,7 +394,7 @@ export default function ProgressPage() {
 
       <div className="grid gap-8 lg:grid-cols-3 items-start">
         {/* ADD ENTRY FORM */}
-        <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
+        <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0">
           <h2 className="mb-6 text-xl font-bold text-[#111827]">
             {editingId ? "Edit Entry" : "Record Progress"}
           </h2>
@@ -412,7 +425,7 @@ export default function ProgressPage() {
               min={1}
               max={70}
             />
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-4">
               <Input
                 type="number"
                 step="0.1"
@@ -463,11 +476,11 @@ export default function ProgressPage() {
         </div>
 
         {/* CHART & HISTORY */}
-        <div className="space-y-8 lg:col-span-2">
+        <div className="space-y-8 lg:col-span-2 min-w-0">
           {/* CHART */}
-          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
+          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0">
             <h2 className="mb-6 text-xl font-bold text-[#111827]">Weight Trend</h2>
-            <div className="h-64">
+            <div className="h-56 sm:h-64 w-full min-w-0">
               {validChartEntries.length > 0 ? (
                 <Line data={chartData} options={chartOptions} />
               ) : (
@@ -478,49 +491,94 @@ export default function ProgressPage() {
             </div>
           </div>
 
-          {/* HISTORY TABLE */}
-          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
+          {/* HISTORY LIST (Mobile cards + Tablet/Desktop table) */}
+          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0">
             <h2 className="mb-6 text-xl font-bold text-[#111827]">History</h2>
             {history && history.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-[#E5E7EB] text-[#6B7280]">
-                    <tr>
-                      <th className="pb-3 text-xs font-bold uppercase tracking-wider">Date</th>
-                      <th className="pb-3 text-xs font-bold uppercase tracking-wider">Weight</th>
-                      <th className="pb-3 text-xs font-bold uppercase tracking-wider hidden sm:table-cell">Body Fat</th>
-                      <th className="pb-3 text-xs font-bold uppercase tracking-wider text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E5E7EB] text-[#111827]">
-                    {history.map((entry) => (
-                      <tr key={entry._id} className="group">
-                        <td className="py-4 font-medium">{formatDate(entry.date, "long")}</td>
-                        <td className="py-4 font-bold text-[#111827]">{entry.weight} kg</td>
-                        <td className="py-4 font-medium text-[#6B7280] hidden sm:table-cell">{entry.bodyFatPercentage ? `${entry.bodyFatPercentage}%` : "-"}</td>
-                        <td className="py-4 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <button 
-                              onClick={() => handleEdit(entry)}
-                              className="rounded-lg p-2 text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] transition min-h-[40px] min-w-[40px] flex items-center justify-center"
-                              aria-label="Edit entry"
-                            >
-                              <Edit2 size={16} />
-                            </button>
-                            <button 
-                              onClick={() => handleDelete(entry._id)}
-                              className="rounded-lg p-2 text-[#6B7280] hover:bg-red-50 hover:text-red-500 transition min-h-[40px] min-w-[40px] flex items-center justify-center"
-                              aria-label="Delete entry"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </td>
+              <>
+                <div className="space-y-3 sm:hidden">
+                  {history.map((entry) => (
+                    <div
+                      key={entry._id}
+                      className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-[#6B7280]">
+                          {formatDate(entry.date, "long")}
+                        </p>
+                        <p className="text-base font-bold text-[#111827] mt-0.5">
+                          {entry.weight} kg
+                          {entry.bodyFatPercentage ? (
+                            <span className="ml-2 text-xs font-medium text-[#6B7280]">
+                              · {entry.bodyFatPercentage}% BF
+                            </span>
+                          ) : null}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(entry)}
+                          className="rounded-lg border border-[#E5E7EB] bg-white p-2 text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] transition min-h-[44px] min-w-[44px] flex items-center justify-center"
+                          aria-label="Edit entry"
+                        >
+                          <Edit2 size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(entry._id)}
+                          className="rounded-lg border border-[#E5E7EB] bg-white p-2 text-[#6B7280] hover:bg-red-50 hover:text-red-500 transition min-h-[44px] min-w-[44px] flex items-center justify-center"
+                          aria-label="Delete entry"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-[#E5E7EB] text-[#6B7280]">
+                      <tr>
+                        <th className="pb-3 text-xs font-bold uppercase tracking-wider">Date</th>
+                        <th className="pb-3 text-xs font-bold uppercase tracking-wider">Weight</th>
+                        <th className="pb-3 text-xs font-bold uppercase tracking-wider">Body Fat</th>
+                        <th className="pb-3 text-xs font-bold uppercase tracking-wider text-right">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB] text-[#111827]">
+                      {history.map((entry) => (
+                        <tr key={entry._id} className="group">
+                          <td className="py-4 font-medium">{formatDate(entry.date, "long")}</td>
+                          <td className="py-4 font-bold text-[#111827]">{entry.weight} kg</td>
+                          <td className="py-4 font-medium text-[#6B7280]">{entry.bodyFatPercentage ? `${entry.bodyFatPercentage}%` : "-"}</td>
+                          <td className="py-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleEdit(entry)}
+                                className="rounded-lg p-2 text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] transition min-h-[44px] min-w-[44px] flex items-center justify-center"
+                                aria-label="Edit entry"
+                              >
+                                <Edit2 size={16} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(entry._id)}
+                                className="rounded-lg p-2 text-[#6B7280] hover:bg-red-50 hover:text-red-500 transition min-h-[44px] min-w-[44px] flex items-center justify-center"
+                                aria-label="Delete entry"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             ) : (
               <div className="py-8 text-center text-[#6B7280] font-medium text-sm">
                 No entries found. Start tracking today!

@@ -241,14 +241,14 @@ export default function OnboardingPage() {
           onChange={(e) => setExperience(e.target.value)}
         />
 
-        <div className="flex gap-4 pt-2">
+        <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 pt-2">
           <Button type="submit" loading={saving} id="onboarding-submit">
             Save & Continue
           </Button>
           <button
             type="button"
             onClick={() => navigate("/dashboard")}
-            className="rounded-lg border border-[#D1D5DB] bg-[#FFFFFF] px-6 py-3 font-semibold text-[#374151] transition hover:border-[#9CA3AF] hover:bg-[#F7F8FA] min-h-[44px]"
+            className="w-full sm:w-auto rounded-lg border border-[#D1D5DB] bg-[#FFFFFF] px-6 py-3 font-semibold text-[#374151] transition hover:border-[#9CA3AF] hover:bg-[#F7F8FA] min-h-[44px]"
             id="onboarding-skip"
           >
             Skip

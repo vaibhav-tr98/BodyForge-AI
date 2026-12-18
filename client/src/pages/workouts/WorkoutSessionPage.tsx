@@ -7,6 +7,7 @@ import { getWorkoutSession, updateWorkoutSession, completeWorkoutSession } from 
 import { useSessionSyncState, discardLocal } from "../../lib/syncQueue";
 import { useAuth } from "../../context/AuthContext";
 import { getErrorMessage } from "../../services/api";
+import { useVisualViewportKeyboard } from "../../hooks/useVisualViewportKeyboard";
 import Loader from "../../components/ui/Loader";
 import type { SessionSet, WorkoutSession } from "../../types";
 
@@ -161,6 +162,7 @@ export default function WorkoutSessionPage() {
   const [timerTrigger, setTimerTrigger] = useState(0);
   const [updatingSetIdx, setUpdatingSetIdx] = useState<number | null>(null);
   const isTogglingRef = useRef(false);
+  const { isKeyboardOpen } = useVisualViewportKeyboard();
 
   const resolveOfflineUserId = (sessionData?: WorkoutSession | null): string => {
     if (user?.id) return user.id;
@@ -262,7 +264,7 @@ export default function WorkoutSessionPage() {
 
   if (isLoading || (!isError && !localSession)) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] flex items-center justify-center">
+      <div className="min-h-dvh-safe bg-[#F7F8FA] flex items-center justify-center">
         <Loader />
       </div>
     );
@@ -270,7 +272,7 @@ export default function WorkoutSessionPage() {
 
   if (isError || !localSession) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] p-6 flex flex-col items-center justify-center text-center gap-4">
+      <div className="min-h-dvh-safe bg-[#F7F8FA] p-6 flex flex-col items-center justify-center text-center gap-4">
         <p className="text-red-600 font-semibold">{getErrorMessage(loadError)}</p>
         <button
           type="button"
@@ -285,7 +287,7 @@ export default function WorkoutSessionPage() {
 
   if (localSession.exercises.length === 0) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] p-6 flex flex-col items-center justify-center text-center gap-4">
+      <div className="min-h-dvh-safe bg-[#F7F8FA] p-6 flex flex-col items-center justify-center text-center gap-4">
         <p className="text-[#4B5563] font-medium">This workout session has no exercises.</p>
         <button
           type="button"
@@ -434,16 +436,17 @@ export default function WorkoutSessionPage() {
   const totalVolume = localSession?.exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).reduce((sum, s) => sum + (s.weight * s.reps), 0), 0) || 0;
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#111827] pb-[140px] font-sans">
-      <header className="bg-[#FFFFFF] border-b border-[#E5E7EB] px-4 py-3 sticky top-0 z-50 flex items-center justify-between shadow-sm">
+    <div className={`min-h-dvh-safe bg-[#F7F8FA] text-[#111827] ${isKeyboardOpen ? "pb-8" : "pb-[calc(7rem+env(safe-area-inset-bottom,0px))]"} font-sans`}>
+      <header className="bg-[#FFFFFF] border-b border-[#E5E7EB] px-3 sm:px-4 py-2.5 sm:py-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] sticky top-0 z-50 flex items-center justify-between gap-2 shadow-sm">
         <button
+          type="button"
           onClick={() => navigate(-1)}
           aria-label="Go back"
-          className="text-[#6B7280] p-2 -ml-2 hover:bg-[#F7F8FA] rounded-full transition"
+          className="text-[#6B7280] min-h-[44px] min-w-[44px] flex items-center justify-center p-2 hover:bg-[#F7F8FA] rounded-full transition shrink-0"
         >
           <ChevronLeft size={24} />
         </button>
-        <div className="flex-1 text-center px-2">
+        <div className="flex-1 min-w-0 text-center px-1">
           <h1 className="text-base font-bold text-[#111827] truncate">
             {typeof localSession.workout === 'object' ? localSession.workout.name : "Workout Session"}
           </h1>
@@ -452,13 +455,14 @@ export default function WorkoutSessionPage() {
             <span className="font-bold tabular-nums"><WorkoutTimer startedAt={localSession.startedAt} /></span>
           </p>
         </div>
-        <div className="w-12 flex justify-end">
+        <div className="min-w-[48px] flex justify-end shrink-0">
           {updateMutation.isPending ? (
             <Loader2 size={18} className="animate-spin text-cyan-600 mr-2" />
           ) : (
             <button
+              type="button"
               onClick={() => updateMutation.mutate(localSession)}
-              className="text-cyan-600 text-sm font-bold p-2 -mr-2 transition hover:opacity-80"
+              className="text-cyan-600 text-sm font-bold min-h-[44px] min-w-[44px] px-2 flex items-center justify-center transition hover:opacity-80"
               disabled={updateMutation.isPending}
             >
               Save
@@ -517,39 +521,41 @@ export default function WorkoutSessionPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-12 md:gap-8 items-start px-4 md:px-0">
+        <div className="grid grid-cols-1 md:grid-cols-12 md:gap-8 items-start px-3 sm:px-4 md:px-0">
           {/* MAIN WORKOUT LOGGER */}
-          <div className="md:col-span-8 space-y-6">
-            <div className="bg-[#FFFFFF] border-y border-[#E5E7EB] sm:border sm:rounded-2xl shadow-sm overflow-hidden">
-              <div className="px-4 py-3 sm:py-4 bg-[#111827] text-white flex justify-between items-center">
+          <div className="md:col-span-8 space-y-6 min-w-0">
+            <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl shadow-sm overflow-hidden">
+              <div className="px-3 sm:px-4 py-3 sm:py-4 bg-[#111827] text-white flex justify-between items-center gap-2">
                 <button
+                  type="button"
                   onClick={saveAndGoPrev}
                   disabled={isFirstExercise}
                   aria-label="Previous exercise"
-                  className="p-2 text-white/50 disabled:opacity-30 hover:text-white hover:bg-white/10 rounded-xl transition"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-white/60 disabled:opacity-30 hover:text-white hover:bg-white/10 rounded-xl transition shrink-0"
                 >
                   <ChevronLeft size={24} />
                 </button>
-                <div className="text-center flex-1 px-2">
+                <div className="text-center flex-1 min-w-0 px-1">
                   <p className="text-[10px] font-bold text-cyan-400 uppercase tracking-wider mb-1">
                     Exercise {safeExerciseIndex + 1} of {localSession.exercises.length}
                   </p>
-                  <h2 className="text-lg font-bold truncate">
+                  <h2 className="text-base sm:text-lg font-bold truncate">
                     {currentExercise.exerciseName}
                   </h2>
                 </div>
                 <button
+                  type="button"
                   onClick={saveAndGoNext}
                   disabled={isLastExercise}
                   aria-label="Next exercise"
-                  className="p-2 text-white/50 disabled:opacity-30 hover:text-white hover:bg-white/10 rounded-xl transition"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-white/60 disabled:opacity-30 hover:text-white hover:bg-white/10 rounded-xl transition shrink-0"
                 >
                   <ChevronRight size={24} />
                 </button>
               </div>
 
               {currentExercise.progressionInsight && (
-                <div className="px-4 py-3 bg-cyan-50 border-b border-cyan-100 flex items-start gap-3">
+                <div className="px-3 sm:px-4 py-3 bg-cyan-50 border-b border-cyan-100 flex items-start gap-3">
                   <Trophy size={16} className="text-cyan-600 shrink-0 mt-0.5" />
                   <p className="text-xs font-semibold text-cyan-900 leading-tight">
                     {currentExercise.progressionInsight.reason}
@@ -558,7 +564,7 @@ export default function WorkoutSessionPage() {
               )}
 
               <div className="p-0">
-                <div className="grid grid-cols-[2.5rem_1fr_4rem_4rem_3.5rem] sm:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] gap-1 px-4 py-3 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider border-b border-[#E5E7EB] bg-[#F7F8FA]">
+                <div className="grid grid-cols-[2rem_minmax(0,1fr)_3.75rem_3.75rem_2.75rem] sm:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] gap-1 px-3 sm:px-4 py-3 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider border-b border-[#E5E7EB] bg-[#F7F8FA]">
                   <div className="text-center">Set</div>
                   <div>Previous</div>
                   <div className="text-center">kg</div>
@@ -576,7 +582,7 @@ export default function WorkoutSessionPage() {
                     return (
                       <div
                         key={idx}
-                        className={`grid grid-cols-[2.5rem_1fr_4rem_4rem_3.5rem] sm:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] items-center gap-1 px-4 py-2 transition-colors ${isCompleted ? "bg-emerald-50/50" : "bg-[#FFFFFF]"}`}
+                        className={`grid grid-cols-[2rem_minmax(0,1fr)_3.75rem_3.75rem_2.75rem] sm:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] items-center gap-1 px-3 sm:px-4 py-2 transition-colors ${isCompleted ? "bg-emerald-50/50" : "bg-[#FFFFFF]"}`}
                       >
                         <div className="text-center font-bold text-[#6B7280] text-sm">
                           {set.setNumber}
@@ -618,6 +624,7 @@ export default function WorkoutSessionPage() {
                         </div>
                         <div className="flex justify-center">
                           <button
+                            type="button"
                             onClick={() => handleToggleComplete(idx)}
                             disabled={updateMutation.isPending}
                             aria-label={`Mark set ${idx + 1} as ${isCompleted ? 'incomplete' : 'complete'}`}
@@ -639,8 +646,9 @@ export default function WorkoutSessionPage() {
 
                 <div className="px-4 py-4 border-t border-[#E5E7EB] bg-[#FFFFFF]">
                   <button
+                    type="button"
                     onClick={handleAddSet}
-                    className="w-full rounded-xl border-2 border-dashed border-[#E5E7EB] bg-[#F7F8FA] py-3 text-sm font-bold text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] hover:border-[#D1D5DB] transition"
+                    className="w-full min-h-[44px] rounded-xl border-2 border-dashed border-[#E5E7EB] bg-[#F7F8FA] py-3 text-sm font-bold text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] hover:border-[#D1D5DB] transition"
                   >
                     + Add Set
                   </button>
@@ -652,7 +660,7 @@ export default function WorkoutSessionPage() {
           </div>
 
           {/* DESKTOP SIDEBAR OVERVIEW */}
-          <div className="hidden md:block md:col-span-4 space-y-6 sticky top-[88px]">
+          <div className="hidden md:block md:col-span-4 space-y-6 sticky top-[88px] min-w-0">
             <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-[#E5E7EB] bg-[#F7F8FA] flex justify-between items-center">
                 <h3 className="text-xs font-bold text-[#6B7280] uppercase tracking-wider">
@@ -661,12 +669,12 @@ export default function WorkoutSessionPage() {
               </div>
               
               <div className="px-5 py-4 flex gap-4 bg-[#FFFFFF] border-b border-[#E5E7EB]">
-                <div className="flex-1">
+                <div className="flex-1 min-w-0">
                   <p className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider mb-1">Total Volume</p>
                   <p className="text-xl font-bold text-[#111827]">{totalVolume} kg</p>
                 </div>
                 <div className="w-px bg-[#E5E7EB]" />
-                <div className="flex-1">
+                <div className="flex-1 min-w-0">
                   <p className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider mb-1">Completed Sets</p>
                   <p className="text-xl font-bold text-[#111827]">{totalSets}</p>
                 </div>
@@ -679,13 +687,14 @@ export default function WorkoutSessionPage() {
                   return (
                     <button
                       key={idx}
+                      type="button"
                       onClick={() => {
                         updateMutation.mutate(localSession);
                         setCurrentExerciseIndex(idx);
                       }}
-                      className={`w-full flex items-center justify-between px-5 py-4 text-left transition ${isCurrent ? "bg-cyan-50" : "hover:bg-[#F7F8FA]"}`}
+                      className={`w-full min-h-[52px] flex items-center justify-between px-5 py-3.5 text-left transition ${isCurrent ? "bg-cyan-50" : "hover:bg-[#F7F8FA]"}`}
                     >
-                      <div className="flex flex-col pr-4">
+                      <div className="flex flex-col pr-4 min-w-0 flex-1">
                         <span className={`text-sm font-bold truncate ${isCurrent ? "text-cyan-700" : "text-[#111827]"}`}>
                           {ex.exerciseName}
                         </span>
@@ -707,35 +716,38 @@ export default function WorkoutSessionPage() {
         </div>
       </div>
 
-      <div className="fixed bottom-0 left-0 right-0 border-t border-[#E5E7EB] bg-[#FFFFFF]/95 backdrop-blur-md p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] z-50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
-        <div className="mx-auto max-w-5xl flex justify-between items-center gap-4">
-          <div className="hidden md:flex flex-1 items-center gap-6">
-             <span className="text-sm font-bold text-[#6B7280] flex items-center gap-2">
-               <div className="w-8 h-8 rounded-full bg-[#F1F3F5] flex items-center justify-center">
-                 <Dumbbell size={16} className="text-[#111827]" />
-               </div>
-               {localSession.exercises.length} Exercises
-             </span>
-             <span className="text-sm font-bold text-[#6B7280] flex items-center gap-2">
-               <div className="w-8 h-8 rounded-full bg-[#F1F3F5] flex items-center justify-center">
-                 <CheckCircle size={16} className="text-[#111827]" />
-               </div>
-               {totalSets} Sets Completed
-             </span>
+      {!isKeyboardOpen && (
+        <div className="fixed bottom-0 left-0 right-0 border-t border-[#E5E7EB] bg-[#FFFFFF]/95 backdrop-blur-md p-3.5 sm:p-4 pb-[calc(env(safe-area-inset-bottom,0px)+0.875rem)] z-50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+          <div className="mx-auto max-w-5xl flex justify-between items-center gap-4">
+            <div className="hidden md:flex flex-1 items-center gap-6">
+               <span className="text-sm font-bold text-[#6B7280] flex items-center gap-2">
+                 <div className="w-8 h-8 rounded-full bg-[#F1F3F5] flex items-center justify-center">
+                   <Dumbbell size={16} className="text-[#111827]" />
+                 </div>
+                 {localSession.exercises.length} Exercises
+               </span>
+               <span className="text-sm font-bold text-[#6B7280] flex items-center gap-2">
+                 <div className="w-8 h-8 rounded-full bg-[#F1F3F5] flex items-center justify-center">
+                   <CheckCircle size={16} className="text-[#111827]" />
+                 </div>
+                 {totalSets} Sets Completed
+               </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm("Are you sure you want to finish this workout?")) {
+                  completeMutation.mutate();
+                }
+              }}
+              disabled={completeMutation.isPending || updateMutation.isPending}
+              className="w-full md:w-auto md:min-w-[280px] min-h-[48px] rounded-2xl bg-cyan-600 py-3 px-8 font-bold text-white shadow-sm transition hover:bg-cyan-700 active:scale-[0.98] disabled:opacity-50"
+            >
+              {completeMutation.isPending ? "Finishing..." : "Finish Workout"}
+            </button>
           </div>
-          <button
-            onClick={() => {
-              if (window.confirm("Are you sure you want to finish this workout?")) {
-                completeMutation.mutate();
-              }
-            }}
-            disabled={completeMutation.isPending || updateMutation.isPending}
-            className="w-full md:w-auto md:min-w-[280px] rounded-2xl bg-cyan-600 py-3.5 px-8 font-bold text-white shadow-sm transition hover:bg-cyan-700 active:scale-[0.98] disabled:opacity-50"
-          >
-            {completeMutation.isPending ? "Finishing..." : "Finish Workout"}
-          </button>
         </div>
-      </div>
+      )}
     </div>
   );
 }

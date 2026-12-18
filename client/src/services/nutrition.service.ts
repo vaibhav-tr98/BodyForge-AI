@@ -82,23 +82,31 @@ export const analyzeLog = async (text: string): Promise<AnalyzeLogResponse> => {
   return response.data.data;
 };
 
+const ALLOWED_IMAGE_EXTENSION_PATTERN = /\.(jpe?g|png|webp)$/i;
+
+function resolveMealImageFilename(file: File | Blob): string {
+  if (file instanceof File && ALLOWED_IMAGE_EXTENSION_PATTERN.test(file.name)) {
+    return file.name;
+  }
+  const mime = (file.type || "").toLowerCase();
+  if (mime === "image/png") return "meal.png";
+  if (mime === "image/webp") return "meal.webp";
+  return "meal.jpg";
+}
+
 export const analyzeMealImage = async (
   file: File | Blob,
   options: { signal?: AbortSignal } = {}
 ): Promise<MealImageAnalysisResponse> => {
   const formData = new FormData();
-  const filename = file instanceof File ? file.name : "meal.jpg";
-  formData.append("image", file, filename);
+  formData.append("image", file, resolveMealImageFilename(file));
 
   const response = await api.post<ApiResponse<MealImageAnalysisResponse>>(
     "/api/nutrition/analyze-meal-image",
     formData,
     {
-      headers: {
-        "Content-Type": "multipart/form-data",
-      },
       signal: options.signal,
-      timeout: 45000,
+      timeout: 55000,
     }
   );
 

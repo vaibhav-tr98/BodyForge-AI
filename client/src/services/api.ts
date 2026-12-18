@@ -1,7 +1,11 @@
 import axios from "axios";
 import toast from "react-hot-toast";
 import { resolveApiBaseUrl } from "../config/apiConfig";
-import { getErrorMessage, shouldRetryColdStartError } from "./apiHelpers";
+import {
+  applyAuthAndFormDataHeaders,
+  getErrorMessage,
+  shouldRetryColdStartError,
+} from "./apiHelpers";
 import { queryClient } from "../lib/queryClient";
 import { clearBodyForgeCache } from "../lib/queryPersister";
 
@@ -22,13 +26,10 @@ export function registerUnauthorizedHandler(handler: (() => Promise<void> | void
   unauthorizedHandler = handler;
 }
 
-// Attach JWT from localStorage on every request
+// Attach JWT from localStorage on every request and let the browser generate multipart boundaries for FormData
 api.interceptors.request.use((config) => {
   const token = typeof localStorage !== "undefined" ? localStorage.getItem("token") : null;
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
+  return applyAuthAndFormDataHeaders(config, token);
 });
 
 // Handle safe idempotent cold-start timeouts and 401 session cleanup globally

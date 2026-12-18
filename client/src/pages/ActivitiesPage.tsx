@@ -111,7 +111,7 @@ export function ActivitiesPage() {
           type="button"
           onClick={() => handleOpenManualLog()}
           disabled={catalogActivities.length === 0}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-cyan-700 disabled:opacity-50 self-start sm:self-auto"
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-cyan-700 disabled:opacity-50 self-start sm:self-auto"
         >
           <CalendarPlus size={18} />
           Log Past Activity
@@ -195,7 +195,7 @@ export function ActivitiesPage() {
             <button
               type="button"
               onClick={() => setDetailModalSession(recentCompletedSummary)}
-              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+              className="min-h-[44px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
             >
               <Eye size={14} /> View Summary
             </button>
@@ -203,7 +203,7 @@ export function ActivitiesPage() {
               type="button"
               onClick={() => setRecentCompletedSummary(null)}
               aria-label="Dismiss completion summary"
-              className="rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-100"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg p-2 text-emerald-700 hover:bg-emerald-100"
             >
               <X size={16} />
             </button>

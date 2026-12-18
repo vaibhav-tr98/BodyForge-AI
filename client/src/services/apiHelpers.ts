@@ -2,6 +2,44 @@ import axios from "axios";
 
 const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+export interface RequestConfigLike {
+  data?: unknown;
+  headers?: {
+    Authorization?: unknown;
+    "Content-Type"?: unknown;
+    delete?: (name: string) => void;
+    set?: (name: string, value: string) => void;
+    [key: string]: unknown;
+  };
+}
+
+/**
+ * Applies Bearer authentication and removes manual/default Content-Type headers when sending
+ * multipart FormData so the browser or native WebView generates the multipart boundary.
+ */
+export function applyAuthAndFormDataHeaders<T extends RequestConfigLike>(
+  config: T,
+  token: string | null
+): T {
+  if (token && config.headers) {
+    if (typeof config.headers.set === "function") {
+      config.headers.set("Authorization", `Bearer ${token}`);
+    } else {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  if (typeof FormData !== "undefined" && config.data instanceof FormData && config.headers) {
+    if (typeof config.headers.delete === "function") {
+      config.headers.delete("Content-Type");
+    } else {
+      delete config.headers["Content-Type"];
+    }
+  }
+
+  return config;
+}
+
 /**
  * Determines whether a timed-out HTTP request is safe to automatically retry
  * (e.g. Render cold start) without risking duplicate writes or duplicate AI usage.
@@ -64,6 +102,8 @@ function isLikelyHtmlPayload(text: string): boolean {
 
 function getFallbackStatusMessage(status: number): string | null {
   switch (status) {
+    case 400:
+      return "The request could not be completed. Please review your input and try again.";
     case 401:
       return "Your session has expired. Please sign in again.";
     case 403:
@@ -72,6 +112,8 @@ function getFallbackStatusMessage(status: number): string | null {
       return "The requested resource was not found.";
     case 413:
       return "Uploaded payload is too large. Please choose a smaller file.";
+    case 415:
+      return "Unsupported file format. Please upload a JPEG, PNG, or WebP image.";
     case 422:
       return "The submitted data could not be processed. Please review your input.";
     case 429:
@@ -130,8 +172,11 @@ export function getErrorMessage(error: unknown): string {
       if (error.code === "ECONNABORTED" || (error.message && error.message.toLowerCase().includes("timeout"))) {
         return "Request timed out while waiting for the server. Please try again.";
       }
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return "No internet connection detected. Please check your connection and try again.";
+      }
       if (error.message === "Network Error" || error.code === "ERR_NETWORK") {
-        return "Unable to connect to BodyForge AI server. Please check your connection and try again.";
+        return "Unable to connect to BodyForge AI server. Please check your connection or try again in a moment.";
       }
       return "Unable to reach the server. Please try again.";
     }

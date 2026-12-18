@@ -15,7 +15,7 @@ export default function WorkoutSessionDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] flex items-center justify-center">
+      <div className="min-h-dvh-safe bg-[#F7F8FA] flex items-center justify-center">
         <Loader />
       </div>
     );
@@ -23,12 +23,12 @@ export default function WorkoutSessionDetailPage() {
 
   if (isError || !session) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] flex items-center justify-center p-6">
+      <div className="min-h-dvh-safe bg-[#F7F8FA] flex items-center justify-center p-6">
         <div className="text-center">
           <p className="text-red-500 font-bold mb-4">Failed to load workout session.</p>
           <Link
             to="/workouts/history"
-            className="text-cyan-600 font-semibold hover:underline"
+            className="min-h-[44px] inline-flex items-center justify-center text-cyan-600 font-semibold hover:underline"
           >
             Return to History
           </Link>
@@ -54,7 +54,7 @@ export default function WorkoutSessionDetailPage() {
         <Link
           to="/workouts/history"
           aria-label="Back to History"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-[#6B7280] hover:text-[#111827] transition"
+          className="min-h-[44px] inline-flex items-center gap-2 text-sm font-semibold text-[#6B7280] hover:text-[#111827] transition"
         >
           <ArrowLeft size={18} />
           <span>Back to History</span>
@@ -64,19 +64,19 @@ export default function WorkoutSessionDetailPage() {
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-8 items-start">
           
           {/* MAIN COLUMN */}
-          <div className="md:col-span-8 space-y-6">
+          <div className="md:col-span-8 space-y-6 min-w-0">
             <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 md:p-6 shadow-sm">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h1 className="text-2xl md:text-3xl font-bold text-[#111827]">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-[#111827] break-words">
                     {workoutName}
                   </h1>
-                  <p className="text-sm font-medium text-[#6B7280] mt-1.5 flex items-center gap-1.5">
-                    <Calendar size={14} className="text-cyan-600" />
-                    {dateFormatted}
+                  <p className="text-xs sm:text-sm font-medium text-[#6B7280] mt-1.5 flex items-center gap-1.5">
+                    <Calendar size={14} className="text-cyan-600 shrink-0" />
+                    <span>{dateFormatted}</span>
                   </p>
                 </div>
-                <div className="px-3 py-1 bg-emerald-50 border border-emerald-100 rounded-full text-emerald-700 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap">
+                <div className="px-3 py-1 bg-emerald-50 border border-emerald-100 rounded-full text-emerald-700 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0">
                   {session.status}
                 </div>
               </div>
@@ -122,14 +122,14 @@ export default function WorkoutSessionDetailPage() {
             <div className="space-y-6">
               {session.exercises.map((exercise, index) => (
                 <div key={index} className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl shadow-sm overflow-hidden">
-                  <div className="px-5 py-4 bg-[#F1F3F5] border-b border-[#E5E7EB]">
-                    <h3 className="text-lg font-bold text-[#111827]">
+                  <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-[#F1F3F5] border-b border-[#E5E7EB]">
+                    <h3 className="text-base sm:text-lg font-bold text-[#111827]">
                       {index + 1}. {exercise.exerciseName}
                     </h3>
                   </div>
 
                   {exercise.progressionInsight && (
-                    <div className="px-5 py-3 bg-cyan-50 border-b border-cyan-100 flex items-start gap-3">
+                    <div className="px-4 sm:px-5 py-3 bg-cyan-50 border-b border-cyan-100 flex items-start gap-3">
                       <Trophy size={16} className="text-cyan-600 shrink-0 mt-0.5" />
                       <p className="text-xs font-semibold text-cyan-900 leading-tight">
                         {exercise.progressionInsight.reason}
@@ -138,7 +138,7 @@ export default function WorkoutSessionDetailPage() {
                   )}
                   
                   <div className="p-0">
-                    <div className="grid grid-cols-[3rem_1fr_4rem_4rem_4rem] sm:grid-cols-[4rem_1fr_5rem_5rem_5rem] gap-2 px-5 py-3 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider border-b border-[#E5E7EB] bg-[#F7F8FA]">
+                    <div className="grid grid-cols-[2.25rem_minmax(0,1fr)_3.25rem_3.25rem_3rem] sm:grid-cols-[4rem_1fr_5rem_5rem_5rem] gap-1.5 sm:gap-2 px-3 sm:px-5 py-3 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider border-b border-[#E5E7EB] bg-[#F7F8FA]">
                       <div className="text-center">Set</div>
                       <div></div>
                       <div className="text-center">kg</div>
@@ -150,7 +150,7 @@ export default function WorkoutSessionDetailPage() {
                       {exercise.sets.map((set, setIdx) => (
                         <div 
                           key={setIdx} 
-                          className={`grid grid-cols-[3rem_1fr_4rem_4rem_4rem] sm:grid-cols-[4rem_1fr_5rem_5rem_5rem] items-center gap-2 px-5 py-3 ${
+                          className={`grid grid-cols-[2.25rem_minmax(0,1fr)_3.25rem_3.25rem_3rem] sm:grid-cols-[4rem_1fr_5rem_5rem_5rem] items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-3 ${
                             set.completed ? "bg-[#FFFFFF]" : "bg-[#F7F8FA] opacity-60"
                           }`}
                         >

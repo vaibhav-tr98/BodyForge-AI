@@ -19,8 +19,18 @@ const WorkoutSessionDetailPageLazy = lazy(() => import("../pages/workouts/Workou
 const ActivitiesPageLazy = lazy(() => import("../pages/ActivitiesPage"));
 const AICoachPageLazy = lazy(() => import("../pages/AICoachPage"));
 
-export function LazyRouteBoundary({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<FullScreenLoader />}>{children}</Suspense>;
+export function LazyRouteBoundary({
+  children,
+  variant = "inline",
+}: {
+  children: ReactNode;
+  variant?: "fullscreen" | "inline";
+}) {
+  return (
+    <Suspense fallback={<FullScreenLoader variant={variant} />}>
+      {children}
+    </Suspense>
+  );
 }
 
 export function DashboardRoute() {
@@ -63,7 +73,7 @@ export function WorkoutEditRoute() {
   return <LazyRouteBoundary><WorkoutEditPageLazy /></LazyRouteBoundary>;
 }
 export function WorkoutSessionRoute() {
-  return <LazyRouteBoundary><WorkoutSessionPageLazy /></LazyRouteBoundary>;
+  return <LazyRouteBoundary variant="fullscreen"><WorkoutSessionPageLazy /></LazyRouteBoundary>;
 }
 export function WorkoutHistoryRoute() {
   return <LazyRouteBoundary><WorkoutHistoryPageLazy /></LazyRouteBoundary>;

@@ -89,7 +89,7 @@ export function ActivityCatalogSection({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <div className="relative w-full sm:w-64">
             <Search
               size={16}
@@ -101,7 +101,7 @@ export function ActivityCatalogSection({
               placeholder="Search activities..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              className="w-full rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] py-2 pl-9 pr-8 text-sm text-[#111827] placeholder-[#6B7280] focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+              className="w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] py-2 pl-9 pr-9 text-base sm:text-sm text-[#111827] placeholder-[#6B7280] focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
             />
             {searchInput && (
               <button
@@ -111,7 +111,7 @@ export function ActivityCatalogSection({
                   setSearchInput("");
                   setDebouncedQuery("");
                 }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[#6B7280] hover:text-[#111827]"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg p-1 text-[#6B7280] hover:text-[#111827]"
               >
                 <X size={14} />
               </button>
@@ -124,7 +124,7 @@ export function ActivityCatalogSection({
             onChange={(e) =>
               setSelectedProfile(e.target.value as TrackingProfile | "")
             }
-            className="w-full sm:w-auto rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2 text-sm text-[#111827] focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+            className="w-full sm:w-auto min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2 text-sm text-[#111827] focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
           >
             <option value="">All Profiles</option>
             {TRACKING_PROFILES.map((profile) => (
@@ -147,7 +147,7 @@ export function ActivityCatalogSection({
           data-filter-type="all"
           aria-pressed={selectedType === ""}
           onClick={() => setSelectedType("")}
-          className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
+          className={`min-h-[44px] rounded-full border px-4 py-2 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
             selectedType === ""
               ? "border-cyan-600 bg-cyan-600 text-white"
               : "border-[#E5E7EB] bg-[#FFFFFF] text-[#374151] hover:bg-[#F3F4F6]"
@@ -164,7 +164,7 @@ export function ActivityCatalogSection({
               data-filter-type={type}
               aria-pressed={active}
               onClick={() => setSelectedType(type)}
-              className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
+              className={`min-h-[44px] rounded-full border px-4 py-2 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
                 active
                   ? "border-cyan-600 bg-cyan-600 text-white"
                   : "border-[#E5E7EB] bg-[#FFFFFF] text-[#374151] hover:bg-[#F3F4F6]"
@@ -292,7 +292,7 @@ export function ActivityCatalogSection({
                           disabled={startingActivitySlug !== null}
                           onClick={() => onStartActivity(activity)}
                           aria-label={`Start ${activity.name}`}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-cyan-700 disabled:opacity-50"
+                          className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-cyan-700 disabled:opacity-50"
                         >
                           <Play size={14} className="fill-current" />
                           {isStarting ? "Starting..." : "Start"}
@@ -302,7 +302,7 @@ export function ActivityCatalogSection({
                           disabled={startingActivitySlug !== null}
                           onClick={() => onLogManualActivity(activity)}
                           aria-label={`Log ${activity.name} manually`}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#374151] transition hover:bg-[#F3F4F6] disabled:opacity-50"
+                          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold text-[#374151] transition hover:bg-[#F3F4F6] disabled:opacity-50"
                         >
                           <CalendarPlus size={14} />
                           Log

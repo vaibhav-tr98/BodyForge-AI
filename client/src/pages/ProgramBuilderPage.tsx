@@ -217,7 +217,7 @@ export default function ProgramBuilderPage() {
                   type="button"
                   onClick={() => duplicateWeek(weekIndex)}
                   aria-label={`Duplicate week ${weekIndex + 1}`}
-                  className="rounded-lg p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-[#6B7280] hover:bg-[#E5E7EB] hover:text-[#111827] transition"
+                  className="rounded-xl p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-[#6B7280] hover:bg-[#E5E7EB] hover:text-[#111827] transition"
                   title="Duplicate Week"
                 >
                   <Copy size={18} />
@@ -227,7 +227,7 @@ export default function ProgramBuilderPage() {
                   onClick={() => removeWeek(weekIndex)}
                   disabled={weeks.length === 1}
                   aria-label={`Remove week ${weekIndex + 1}`}
-                  className="rounded-lg p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-red-500 hover:bg-red-50 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="rounded-xl p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-red-500 hover:bg-red-50 transition disabled:opacity-40 disabled:cursor-not-allowed"
                   title="Remove Week"
                 >
                   <Trash2 size={18} />

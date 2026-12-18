@@ -92,7 +92,7 @@ export function ActivityHistorySection({
 
         {/* Status tabs */}
         <div
-          className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] p-1 self-start"
+          className="inline-flex flex-wrap rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-1 self-start"
           role="group"
           aria-label="Filter history by status"
         >
@@ -113,7 +113,7 @@ export function ActivityHistorySection({
                   setStatus(option.value);
                   setPage(1);
                 }}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                className={`min-h-[40px] rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                   active
                     ? "bg-cyan-600 text-white"
                     : "text-[#4B5563] hover:text-[#111827]"
@@ -142,7 +142,7 @@ export function ActivityHistorySection({
               setActivityType(e.target.value as CatalogActivityType | "");
               setPage(1);
             }}
-            className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs text-[#111827] focus:border-cyan-500 focus:outline-none"
+            className="w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-[#111827] focus:border-cyan-500 focus:outline-none"
           >
             <option value="">All Types</option>
             {CATALOG_ACTIVITY_TYPES.map((t) => (
@@ -167,7 +167,7 @@ export function ActivityHistorySection({
               setActivitySlug(e.target.value);
               setPage(1);
             }}
-            className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs text-[#111827] focus:border-cyan-500 focus:outline-none"
+            className="w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-[#111827] focus:border-cyan-500 focus:outline-none"
           >
             <option value="">All Activities</option>
             {activities
@@ -195,7 +195,7 @@ export function ActivityHistorySection({
               setFromDate(e.target.value);
               setPage(1);
             }}
-            className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs text-[#111827] focus:border-cyan-500 focus:outline-none"
+            className="w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-[#111827] focus:border-cyan-500 focus:outline-none"
           />
         </div>
 
@@ -214,7 +214,7 @@ export function ActivityHistorySection({
               setToDate(e.target.value);
               setPage(1);
             }}
-            className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs text-[#111827] focus:border-cyan-500 focus:outline-none"
+            className="w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-[#111827] focus:border-cyan-500 focus:outline-none"
           />
         </div>
 
@@ -222,7 +222,7 @@ export function ActivityHistorySection({
           <button
             type="button"
             onClick={resetFilters}
-            className="w-full rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2 text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6]"
+            className="w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2 text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6]"
           >
             Reset Filters
           </button>
@@ -389,7 +389,7 @@ export function ActivityHistorySection({
                 <button
                   type="button"
                   onClick={() => onSelectSession(session)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2 text-xs font-semibold text-[#111827] hover:bg-[#F3F4F6] self-start sm:self-center"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 py-2 text-xs font-semibold text-[#111827] hover:bg-[#F3F4F6] self-start sm:self-center shrink-0"
                 >
                   <Eye size={14} /> Details
                 </button>
@@ -399,12 +399,12 @@ export function ActivityHistorySection({
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-4 py-3 text-xs">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-4 py-3 text-xs">
               <button
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] px-3 py-1.5 font-semibold text-[#374151] hover:bg-[#F3F4F6] disabled:opacity-40"
+                className="min-h-[44px] inline-flex items-center gap-1 rounded-xl border border-[#E5E7EB] px-3.5 py-2 font-semibold text-[#374151] hover:bg-[#F3F4F6] disabled:opacity-40"
               >
                 <ChevronLeft size={14} /> Previous
               </button>
@@ -415,7 +415,7 @@ export function ActivityHistorySection({
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] px-3 py-1.5 font-semibold text-[#374151] hover:bg-[#F3F4F6] disabled:opacity-40"
+                className="min-h-[44px] inline-flex items-center gap-1 rounded-xl border border-[#E5E7EB] px-3.5 py-2 font-semibold text-[#374151] hover:bg-[#F3F4F6] disabled:opacity-40"
               >
                 Next <ChevronRight size={14} />
               </button>

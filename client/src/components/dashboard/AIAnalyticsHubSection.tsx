@@ -24,8 +24,8 @@ export default function AIAnalyticsHubSection({ initialTab = "daily" }: AIAnalyt
   ];
 
   return (
-    <section className="space-y-3">
-      <div className="flex items-center justify-between">
+    <section className="space-y-3 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold tracking-wider text-[#6B7280] uppercase flex items-center gap-2">
           <Sparkles size={14} className="text-cyan-600" />
           AI Coaching Intelligence
@@ -36,15 +36,16 @@ export default function AIAnalyticsHubSection({ initialTab = "daily" }: AIAnalyt
       </div>
 
       {/* Tab Selector */}
-      <div className="flex overflow-x-auto no-scrollbar gap-1.5 p-1 rounded-xl bg-[#F1F3F5] border border-[#E5E7EB]">
+      <div className="flex overflow-x-auto no-scrollbar gap-1.5 p-1 rounded-xl bg-[#F1F3F5] border border-[#E5E7EB] min-w-0">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition whitespace-nowrap min-h-[36px] ${
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition whitespace-nowrap min-h-[44px] shrink-0 ${
                 isActive
                   ? "bg-[#FFFFFF] text-cyan-700 shadow-xs"
                   : "text-[#6B7280] hover:text-[#111827] hover:bg-[#FFFFFF]/50"

@@ -127,7 +127,7 @@ export default function WorkoutCreatePage() {
 
       {showAiModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-2 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby={modalTitleId}
@@ -137,27 +137,27 @@ export default function WorkoutCreatePage() {
           }}
         >
           <div
-            className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl"
+            className="w-full max-w-md bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl overflow-hidden shadow-2xl max-h-[88dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex justify-between items-center p-6 border-b border-slate-800">
-              <h2 id={modalTitleId} className="text-xl font-bold text-white flex items-center gap-2">
-                <Sparkles className="text-purple-400" size={20} />
+            <div className="flex justify-between items-center p-5 sm:p-6 border-b border-[#E5E7EB] bg-[#F9FAFB] shrink-0">
+              <h2 id={modalTitleId} className="text-lg sm:text-xl font-bold text-[#111827] flex items-center gap-2">
+                <Sparkles className="text-purple-600" size={20} />
                 AI Workout Generator
               </h2>
               <button
                 type="button"
                 onClick={closeAiModal}
                 aria-label="Close AI workout generator"
-                className="text-slate-400 hover:text-white transition p-1.5 rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
+                className="text-[#6B7280] hover:text-[#111827] hover:bg-[#E5E7EB]/60 transition p-1.5 rounded-xl min-h-[44px] min-w-[44px] flex items-center justify-center"
               >
-                <X size={24} />
+                <X size={22} />
               </button>
             </div>
 
-            <form onSubmit={handleGenerate} className="p-6 space-y-5">
+            <form onSubmit={handleGenerate} className="p-5 sm:p-6 space-y-5 overflow-y-auto">
               <div>
-                <label htmlFor={musclesInputId} className="block text-sm font-medium text-slate-300 mb-1.5">
+                <label htmlFor={musclesInputId} className="block text-sm font-semibold text-[#111827] mb-1.5">
                   Target Muscles
                 </label>
                 <input
@@ -165,14 +165,14 @@ export default function WorkoutCreatePage() {
                   type="text"
                   value={targetMuscles}
                   onChange={(e) => setTargetMuscles(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-purple-500 min-h-[44px]"
+                  className="w-full bg-[#F7F8FA] border border-[#E5E7EB] rounded-xl px-4 py-2.5 text-base sm:text-sm text-[#111827] focus:outline-none focus:border-purple-500 focus:bg-[#FFFFFF] min-h-[44px]"
                   placeholder="e.g. Chest & Triceps, Full Body"
                   required
                 />
               </div>
 
               <div>
-                <label htmlFor={timeInputId} className="block text-sm font-medium text-slate-300 mb-1.5">
+                <label htmlFor={timeInputId} className="block text-sm font-semibold text-[#111827] mb-1.5">
                   Available Time (minutes)
                 </label>
                 <div className="flex items-center gap-4">
@@ -184,35 +184,35 @@ export default function WorkoutCreatePage() {
                     step="15"
                     value={availableTime}
                     onChange={(e) => setAvailableTime(Number(e.target.value))}
-                    className="w-full accent-purple-500"
+                    className="w-full accent-purple-600 min-h-[44px]"
                   />
-                  <span className="text-white font-medium min-w-[3rem] text-right">{availableTime}m</span>
+                  <span className="text-[#111827] font-bold min-w-[3rem] text-right">{availableTime}m</span>
                 </div>
               </div>
 
               <div>
-                <label htmlFor={equipmentInputId} className="block text-sm font-medium text-slate-300 mb-1.5">
+                <label htmlFor={equipmentInputId} className="block text-sm font-semibold text-[#111827] mb-1.5">
                   Equipment Available
                 </label>
                 <select
                   id={equipmentInputId}
                   value={equipment}
                   onChange={(e) => setEquipment(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-purple-500 min-h-[44px]"
+                  className="w-full bg-[#F7F8FA] border border-[#E5E7EB] rounded-xl px-4 py-2.5 text-base sm:text-sm text-[#111827] focus:outline-none focus:border-purple-500 focus:bg-[#FFFFFF] min-h-[44px]"
                 >
                   <option value="Full Gym">Full Gym</option>
                   <option value="Dumbbells Only">Dumbbells Only</option>
                   <option value="Bodyweight">Bodyweight / No Equipment</option>
-                  <option value="Kettlebells & Bands">Kettlebells & Bands</option>
+                  <option value="Kettlebells & Bands">Kettlebells &amp; Bands</option>
                   <option value="Home Gym">Home Gym (Basic)</option>
                 </select>
               </div>
 
-              <div className="pt-4 border-t border-slate-800">
+              <div className="pt-4 border-t border-[#E5E7EB]">
                 <button
                   type="submit"
                   disabled={aiMutation.isPending}
-                  className="w-full flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-6 py-3 rounded-lg font-medium transition disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
+                  className="w-full flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-6 py-3 rounded-xl font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
                 >
                   {aiMutation.isPending ? (
                     <>
