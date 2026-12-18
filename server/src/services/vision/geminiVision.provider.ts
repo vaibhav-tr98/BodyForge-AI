@@ -106,6 +106,7 @@ export class GeminiVisionProvider implements IVisionProvider {
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
       throw new VisionTaskError("Vision timeoutMs must be a positive finite number.");
     }
+    const deadlineAt = Date.now() + timeoutMs;
 
     const maxTokens = Math.min(
       Math.max(instructions.maxOutputTokens ?? 2048, 64),
@@ -123,6 +124,14 @@ export class GeminiVisionProvider implements IVisionProvider {
           if (callerSignal?.aborted) {
             throw new VisionCancelledError("Vision provider request was cancelled.");
           }
+
+          const remainingMs = deadlineAt - Date.now();
+          if (remainingMs <= 0) {
+            throw new VisionTimeoutError(
+              `Vision provider operation timed out after ${timeoutMs}ms.`
+            );
+          }
+          const attemptTimeoutMs = Math.max(1, Math.min(timeoutMs, remainingMs));
 
           const attemptController = new AbortController();
           let timedOut = false;
@@ -146,7 +155,7 @@ export class GeminiVisionProvider implements IVisionProvider {
               reject(
                 timedOut
                   ? new VisionTimeoutError(
-                      `Vision provider operation timed out after ${timeoutMs}ms.`
+                      `Vision provider operation timed out after ${attemptTimeoutMs}ms.`
                     )
                   : new VisionCancelledError("Vision provider request was cancelled.")
               );
@@ -164,7 +173,7 @@ export class GeminiVisionProvider implements IVisionProvider {
           timer = setTimeout(() => {
             timedOut = true;
             attemptController.abort();
-          }, timeoutMs);
+          }, attemptTimeoutMs);
           if (typeof timer.unref === "function") {
             timer.unref();
           }
@@ -174,7 +183,7 @@ export class GeminiVisionProvider implements IVisionProvider {
             if (attemptController.signal.aborted) {
               throw timedOut
                 ? new VisionTimeoutError(
-                    `Vision provider operation timed out after ${timeoutMs}ms.`
+                    `Vision provider operation timed out after ${attemptTimeoutMs}ms.`
                   )
                 : new VisionCancelledError("Vision provider request was cancelled.");
             }
@@ -211,7 +220,7 @@ export class GeminiVisionProvider implements IVisionProvider {
             if (attemptController.signal.aborted) {
               throw timedOut
                 ? new VisionTimeoutError(
-                    `Vision provider operation timed out after ${timeoutMs}ms.`
+                    `Vision provider operation timed out after ${attemptTimeoutMs}ms.`
                   )
                 : new VisionCancelledError("Vision provider request was cancelled.");
             }
@@ -269,7 +278,8 @@ export class GeminiVisionProvider implements IVisionProvider {
           }
         },
         3,
-        callerSignal
+        callerSignal,
+        deadlineAt
       );
     } catch (error: unknown) {
       if (error instanceof VisionError) {

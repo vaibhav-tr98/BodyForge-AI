@@ -335,44 +335,54 @@ export default function ProgressPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-[#E5E7EB] gap-2 overflow-x-auto no-scrollbar min-w-0">
+      <div
+        role="tablist"
+        aria-label="Progress sections"
+        className="flex flex-wrap gap-1.5 border-b border-[#E5E7EB] sm:gap-2 min-w-0"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "metrics"}
           onClick={() => setActiveTab("metrics")}
-          className={`flex items-center gap-2 pb-3 pt-2 px-3 min-h-[44px] text-sm font-bold border-b-2 transition whitespace-nowrap shrink-0 ${
+          className={`flex-1 min-w-[calc(50%-0.375rem)] sm:flex-initial sm:min-w-0 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 pt-2 px-2.5 sm:px-3 min-h-[44px] text-xs sm:text-sm font-bold border-b-2 transition whitespace-normal text-center sm:text-left leading-snug rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
             activeTab === "metrics"
-              ? "border-cyan-600 text-cyan-600"
+              ? "border-cyan-600 text-cyan-600 bg-cyan-50/40 sm:bg-transparent"
               : "border-transparent text-[#6B7280] hover:text-[#111827]"
           }`}
         >
-          <Scale size={16} />
-          Body Metrics & Measurements
+          <Scale size={16} className="shrink-0" aria-hidden="true" />
+          <span>Body Metrics &amp; Measurements</span>
         </button>
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "prs"}
           onClick={() => setActiveTab("prs")}
-          className={`flex items-center gap-2 pb-3 pt-2 px-3 min-h-[44px] text-sm font-bold border-b-2 transition whitespace-nowrap shrink-0 ${
+          className={`flex-1 min-w-[calc(50%-0.375rem)] sm:flex-initial sm:min-w-0 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 pt-2 px-2.5 sm:px-3 min-h-[44px] text-xs sm:text-sm font-bold border-b-2 transition whitespace-normal text-center sm:text-left leading-snug rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
             activeTab === "prs"
-              ? "border-cyan-600 text-cyan-600"
+              ? "border-cyan-600 text-cyan-600 bg-cyan-50/40 sm:bg-transparent"
               : "border-transparent text-[#6B7280] hover:text-[#111827]"
           }`}
         >
-          <Trophy size={16} />
-          Personal Records (PRs)
+          <Trophy size={16} className="shrink-0" aria-hidden="true" />
+          <span>Personal Records (PRs)</span>
         </button>
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "ai"}
           onClick={() => setActiveTab("ai")}
-          className={`flex items-center gap-2 pb-3 pt-2 px-3 min-h-[44px] text-sm font-bold border-b-2 transition whitespace-nowrap shrink-0 ${
+          className={`w-full sm:w-auto sm:flex-initial flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 pt-2 px-2.5 sm:px-3 min-h-[44px] text-xs sm:text-sm font-bold border-b-2 transition whitespace-normal text-center sm:text-left leading-snug rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
             activeTab === "ai"
-              ? "border-cyan-600 text-cyan-600"
+              ? "border-cyan-600 text-cyan-600 bg-cyan-50/40 sm:bg-transparent"
               : "border-transparent text-[#6B7280] hover:text-[#111827]"
           }`}
         >
-          <Sparkles size={16} />
-          AI Progress Analysis
+          <Sparkles size={16} className="shrink-0" aria-hidden="true" />
+          <span>AI Progress Analysis</span>
         </button>
       </div>
 

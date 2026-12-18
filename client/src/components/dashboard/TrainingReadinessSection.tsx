@@ -62,34 +62,40 @@ export default function TrainingReadinessSection() {
   };
 
   return (
-    <section>
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-sm font-bold tracking-wider text-[#6B7280] uppercase flex items-center gap-2">
-          <Activity size={14} className="text-cyan-600" />
-          Readiness
+    <section className="min-w-0" data-testid="readiness-section">
+      <div className="flex items-center justify-between gap-2 mb-3 min-w-0">
+        <h2 className="text-sm font-bold tracking-wider text-[#6B7280] uppercase flex items-center gap-2 min-w-0">
+          <Activity size={14} className="text-cyan-600 shrink-0" />
+          <span>Readiness</span>
         </h2>
         <button
           type="button"
           onClick={() => setShowAnalysis(!showAnalysis)}
-          className="min-h-[44px] px-2 -mr-2 text-xs font-semibold text-cyan-600 hover:text-cyan-700 flex items-center gap-1 transition"
+          className="min-h-[44px] px-2 -mr-2 text-xs font-semibold text-cyan-600 hover:text-cyan-700 flex items-center gap-1 transition shrink-0"
         >
           <Sparkles size={12} />
           {showAnalysis ? "Hide AI" : "AI Breakdown"}
         </button>
       </div>
 
-      <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm flex items-center justify-between">
-        <div>
-          <h3 className="text-sm font-bold text-[#111827] mb-1">
+      <div
+        data-testid="readiness-card"
+        className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm flex flex-wrap sm:flex-nowrap items-start justify-between gap-3 min-w-0"
+      >
+        <div className="min-w-0 flex-1 basis-[160px]">
+          <h3 className="text-sm font-bold text-[#111827] mb-1 break-words [overflow-wrap:anywhere]">
             {readiness.recommendation.muscleGroups.length > 0
               ? readiness.recommendation.muscleGroups.join(" + ")
               : (readiness.status === "no_history" || readiness.overallScore >= 80 ? "Any Muscle Group" : "Rest Day")}
           </h3>
-          <p className="text-xs text-[#6B7280] line-clamp-2">
+          <p
+            data-testid="readiness-reason"
+            className="text-xs text-[#6B7280] leading-relaxed break-words [overflow-wrap:anywhere]"
+          >
             {readiness.recommendation.reason}
           </p>
         </div>
-        <div className={`px-3 py-1.5 rounded-lg flex flex-col items-center justify-center shrink-0 ml-4 ${getStatusColor(readiness.status)}`}>
+        <div className={`px-3 py-1.5 rounded-lg flex flex-col items-center justify-center shrink-0 ${getStatusColor(readiness.status)}`}>
           <span className="text-lg font-bold leading-none mb-0.5">{readiness.overallScore}</span>
           <span className="text-[9px] font-bold tracking-wider uppercase">{statusText[readiness.status]}</span>
         </div>

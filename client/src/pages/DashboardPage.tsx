@@ -43,7 +43,7 @@ export default function DashboardPage() {
         <p className="text-sm font-medium text-[#6B7280] mt-0.5">{dateFormatted}</p>
       </header>
 
-      <div className="grid gap-6 md:grid-cols-12 md:items-start">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-12 md:items-start min-w-0">
         {/* LEFT / MAIN COLUMN (Desktop) */}
         <div className="space-y-6 md:col-span-7 lg:col-span-8 min-w-0">
 

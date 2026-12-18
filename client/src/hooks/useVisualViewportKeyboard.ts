@@ -53,6 +53,7 @@ export function useVisualViewportKeyboard(
       return;
     }
 
+    let baselineWidth = window.innerWidth;
     let baselineHeight = Math.max(
       window.innerHeight,
       window.visualViewport?.height ?? window.innerHeight
@@ -62,9 +63,13 @@ export function useVisualViewportKeyboard(
     const evaluateViewport = () => {
       const activeIsEditable = isKeyboardEditableElement(document.activeElement);
       const vv = window.visualViewport;
+      const currentWidth = window.innerWidth;
       const currentHeight = vv ? vv.height : window.innerHeight;
 
-      if (!activeIsEditable && currentHeight > baselineHeight) {
+      if (Math.abs(currentWidth - baselineWidth) > 20) {
+        baselineWidth = currentWidth;
+        baselineHeight = Math.max(window.innerHeight, currentHeight);
+      } else if (!activeIsEditable && currentHeight > baselineHeight) {
         baselineHeight = currentHeight;
       }
 

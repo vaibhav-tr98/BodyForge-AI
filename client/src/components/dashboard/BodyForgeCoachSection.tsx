@@ -51,29 +51,40 @@ export const BodyForgeCoachSection: React.FC<BodyForgeCoachSectionProps> = ({ da
   }
 
   return (
-    <section>
-      <h2 className="text-sm font-bold tracking-wider text-[#6B7280] uppercase mb-3 flex items-center gap-2">
-        <Sparkles size={14} className="text-cyan-600" />
-        BodyForge Coach
+    <section className="min-w-0" data-testid="coach-section">
+      <h2 className="text-sm font-bold tracking-wider text-[#6B7280] uppercase mb-3 flex items-center gap-2 min-w-0">
+        <Sparkles size={14} className="text-cyan-600 shrink-0" />
+        <span>BodyForge Coach</span>
       </h2>
-      <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm">
-        <p className="text-sm font-medium text-[#111827] leading-relaxed mb-3">
+      <div
+        data-testid="coach-card"
+        className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm min-w-0"
+      >
+        <p
+          data-testid="coach-summary"
+          className="text-sm font-medium text-[#111827] leading-relaxed mb-3 break-words [overflow-wrap:anywhere]"
+        >
           "{data.summary}"
         </p>
         
-        <div className="flex items-start gap-2 bg-[#F1F3F5] rounded-lg p-3">
+        <div className="flex items-start gap-2 bg-[#F1F3F5] rounded-lg p-3 min-w-0">
           <Target className="w-4 h-4 text-cyan-600 flex-shrink-0 mt-0.5" />
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-[#111827] uppercase tracking-wider mb-0.5">Priority</p>
-            <p className="text-xs text-[#6B7280]">{data.primaryAction}</p>
+            <p
+              data-testid="coach-primary-action"
+              className="text-xs text-[#6B7280] leading-relaxed break-words [overflow-wrap:anywhere]"
+            >
+              {data.primaryAction}
+            </p>
           </div>
         </div>
 
-        <div className="mt-3 pt-3 border-t border-[#E5E7EB] flex items-center justify-between">
+        <div className="mt-3 pt-3 border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2 min-w-0">
           <span className="text-xs font-medium text-[#6B7280]">Want in-depth advice?</span>
           <Link
             to="/coach"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-600 hover:text-cyan-700 transition"
+            className="inline-flex items-center gap-1 min-h-[36px] text-xs font-semibold text-cyan-600 hover:text-cyan-700 transition shrink-0"
           >
             Chat with Coach
             <ArrowRight size={14} />

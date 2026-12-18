@@ -362,7 +362,7 @@ export default function ProtectedLayout() {
                   to={item.path}
                   aria-current={activeNavId === item.id ? "page" : undefined}
                   onClick={() => setIsMoreOpen(false)}
-                  className={`min-h-[52px] min-w-0 flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold transition ${
+                  className={`min-h-[52px] min-w-0 flex flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 text-[11px] font-semibold transition ${
                     active
                       ? "text-cyan-700"
                       : "text-[#4B5563] hover:text-[#111827]"
@@ -387,13 +387,13 @@ export default function ProtectedLayout() {
               aria-haspopup="dialog"
               aria-label={moreRouteActive ? "More navigation (active section)" : "More navigation"}
               data-more-active={moreRouteActive ? "true" : "false"}
-              className={`min-h-[52px] min-w-0 flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold transition relative ${
+              className={`min-h-[52px] min-w-0 flex flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 text-[11px] font-semibold transition relative ${
                 moreRouteActive || isMoreOpen
                   ? "text-cyan-700"
                   : "text-[#4B5563] hover:text-[#111827]"
               }`}
             >
-              <div className="relative flex items-center justify-center">
+              <span className="relative flex items-center justify-center">
                 <MoreHorizontal
                   className="h-5 w-5 shrink-0"
                   strokeWidth={moreRouteActive || isMoreOpen ? 2.5 : 2}
@@ -405,7 +405,7 @@ export default function ProtectedLayout() {
                     aria-hidden="true"
                   />
                 )}
-              </div>
+              </span>
               <span className="truncate max-w-full leading-tight">More</span>
             </button>
           </div>

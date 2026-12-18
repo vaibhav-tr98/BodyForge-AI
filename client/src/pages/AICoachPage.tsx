@@ -169,12 +169,12 @@ export const AICoachPage: React.FC = () => {
   }, [activeConversation, selectedConversationId, conversations]);
 
   const heightClasses = isKeyboardOpen
-    ? "h-[calc(100dvh-5rem-env(safe-area-inset-top,0px))] sm:h-[calc(100dvh-3rem)] lg:h-[calc(100dvh-4rem)]"
-    : "h-[calc(100dvh-9rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] sm:h-[calc(100dvh-3rem)] lg:h-[calc(100dvh-4rem)]";
+    ? "h-[calc(100dvh-5rem-env(safe-area-inset-top,0px))] min-h-0 max-h-[calc(100dvh-5rem-env(safe-area-inset-top,0px))] sm:h-[calc(100dvh-3rem)] lg:h-[calc(100dvh-4rem)]"
+    : "h-[calc(100dvh-9rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] min-h-[260px] sm:min-h-[340px] sm:h-[calc(100dvh-3rem)] lg:h-[calc(100dvh-4rem)]";
 
   return (
     <div
-      className={`flex flex-col ${heightClasses} min-h-[340px] rounded-2xl border border-gray-200 bg-white shadow-xs overflow-hidden`}
+      className={`flex flex-col ${heightClasses} rounded-2xl border border-gray-200 bg-white shadow-xs overflow-hidden`}
       role="region"
       aria-label="AI Coach Conversation"
     >
@@ -244,7 +244,7 @@ export const AICoachPage: React.FC = () => {
             isStreaming={chatStream.isStreaming}
             isLoading={isMessagesLoading}
             onSelectPrompt={handleSendMessage}
-            className="flex-1"
+            className="flex-1 min-h-0"
           />
 
           {/* Cancellation Notice Banner */}
@@ -296,7 +296,13 @@ export const AICoachPage: React.FC = () => {
           )}
 
           {/* Anchored Chat Input Area */}
-          <div className="p-3 sm:p-4 bg-white border-t border-gray-200 shrink-0">
+          <div
+            className={`bg-white border-t border-gray-200 shrink-0 ${
+              isKeyboardOpen
+                ? "p-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] sm:p-4 sm:pb-4"
+                : "p-3 sm:p-4"
+            }`}
+          >
             <ChatInputBox
               onSend={handleSendMessage}
               onStop={chatStream.stopGeneration}

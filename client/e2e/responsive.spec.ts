@@ -371,9 +371,32 @@ async function installMockApi(page: Page) {
     }
     if (pathname.startsWith("/api/analytics/readiness")) {
       return ok({
-        overallScore: 84,
+        overallScore: 76,
         status: "ready",
-        recommendation: { muscleGroups: ["Chest", "Triceps"], reason: "Recovered 48h since last upper push." },
+        recommendation: {
+          muscleGroups: ["Quadriceps", "Hamstrings", "Glutes", "Upper Back"],
+          reason:
+            "Chest shows residual fatigue from pressing volume yesterday, while lower-body prime movers recovered well with 48h rest and strong sleep efficiency—focus today on controlled compound lower-body progression.",
+        },
+      });
+    }
+    if (pathname.startsWith("/api/analytics/coaching")) {
+      return ok({
+        summary:
+          "Readiness is solid at 76 and recent pull/upper recovery supports a crisp lower-body hypertrophy stimulus while keeping chest fresh until tomorrow.",
+        primaryAction:
+          "Prioritize Quadriceps + Hamstrings compounds today and hit at least 150 g protein across 3–4 spaced meals with steady hydration before bed.",
+        trainingGuidance: {
+          status: "ready",
+          recommendation: "Execute heavy back squats and Romanian deadlifts within RIR 2.",
+        },
+        nutritionGuidance: {
+          status: "needs_attention",
+          recommendation: "Add 40 g lean protein at dinner to hit daily recovery target.",
+        },
+        progressInsight: {
+          observation: "Average volume load climbed 3.8% over the past two weeks.",
+        },
       });
     }
     if (pathname.startsWith("/api/analytics/personal-records")) {
@@ -475,7 +498,25 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
         await expect(
           page.getByRole("complementary", { name: "Desktop navigation" })
         ).toBeHidden();
-        expect(await bottomNav.locator("a, button").count()).toBe(5);
+        await expect(
+          page.getByRole("complementary", { name: "Tablet navigation" })
+        ).toBeHidden();
+
+        const items = bottomNav.locator("a, button");
+        const itemCount = await items.count();
+        expect(itemCount).toBe(5);
+        const navLabels = await items.evaluateAll((els) =>
+          els.map((el) => (el.textContent || "").trim())
+        );
+        expect(navLabels).toEqual(["Home", "Workouts", "Activities", "Coach", "More"]);
+
+        for (let i = 0; i < itemCount; i++) {
+          const itemBox = await items.nth(i).boundingBox();
+          expect(itemBox).not.toBeNull();
+          expect(itemBox!.x).toBeGreaterThanOrEqual(-1);
+          expect(itemBox!.x + itemBox!.width).toBeLessThanOrEqual(vp.width + 1);
+          expect(itemBox!.height).toBeGreaterThanOrEqual(44);
+        }
       } else if (vp.width < 1024) {
         const tabletRail = page.getByRole("complementary", {
           name: "Tablet navigation",
@@ -582,5 +623,168 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
       await waitForPageSettled(page);
       await assertNoHorizontalOverflow(page, `LargeText 20px ${routePath} @ 640x720`);
     }
+  });
+
+  test("Second-pass geometry & UX regressions: Dashboard cards, Progress tabs, AI Coach keyboard & Meal upload multipart/errors", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    // 1 & 3. Dashboard readiness/coach text containment & exact 5-item mobile bar across phone widths
+    for (const phoneVp of [
+      { name: "large-display-320", width: 320, height: 640, dpr: 3 },
+      { name: "default-display-360", width: 360, height: 800, dpr: 3 },
+      { name: "iphone-390", width: 390, height: 844, dpr: 3 },
+      { name: "small-display-412", width: 412, height: 915, dpr: 2.625 },
+    ]) {
+      await page.setViewportSize({ width: phoneVp.width, height: phoneVp.height });
+      await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
+      await waitForPageSettled(page);
+
+      const readinessCard = page.getByTestId("readiness-card");
+      const readinessReason = page.getByTestId("readiness-reason");
+      await expect(readinessReason).toBeVisible();
+      const rCardBox = await readinessCard.boundingBox();
+      const rReasonBox = await readinessReason.boundingBox();
+      expect(rCardBox).not.toBeNull();
+      expect(rReasonBox).not.toBeNull();
+      expect(rCardBox!.x).toBeGreaterThanOrEqual(-1);
+      expect(rCardBox!.x + rCardBox!.width).toBeLessThanOrEqual(phoneVp.width + 1);
+      expect(rReasonBox!.x).toBeGreaterThanOrEqual(rCardBox!.x - 1);
+      expect(rReasonBox!.x + rReasonBox!.width).toBeLessThanOrEqual(rCardBox!.x + rCardBox!.width + 1);
+
+      const coachCard = page.getByTestId("coach-card");
+      const coachSummary = page.getByTestId("coach-summary");
+      const coachAction = page.getByTestId("coach-primary-action");
+      await expect(coachAction).toBeVisible();
+      const cCardBox = await coachCard.boundingBox();
+      const cSumBox = await coachSummary.boundingBox();
+      const cActBox = await coachAction.boundingBox();
+      expect(cCardBox).not.toBeNull();
+      expect(cSumBox).not.toBeNull();
+      expect(cActBox).not.toBeNull();
+      expect(cCardBox!.x + cCardBox!.width).toBeLessThanOrEqual(phoneVp.width + 1);
+      expect(cSumBox!.x + cSumBox!.width).toBeLessThanOrEqual(cCardBox!.x + cCardBox!.width + 1);
+      expect(cActBox!.x + cActBox!.width).toBeLessThanOrEqual(cCardBox!.x + cCardBox!.width + 1);
+
+      // 2. Progress tabs: all 3 tabs visible & unclipped on every phone width
+      await page.goto("/progress", { waitUntil: "domcontentloaded" });
+      await waitForPageSettled(page);
+      const tablist = page.getByRole("tablist", { name: "Progress sections" });
+      await expect(tablist).toBeVisible();
+      const tabs = tablist.locator('[role="tab"]');
+      expect(await tabs.count()).toBe(3);
+      for (let t = 0; t < 3; t++) {
+        const tBox = await tabs.nth(t).boundingBox();
+        expect(tBox).not.toBeNull();
+        expect(tBox!.x).toBeGreaterThanOrEqual(0);
+        expect(tBox!.x + tBox!.width).toBeLessThanOrEqual(phoneVp.width + 1);
+        expect(tBox!.height).toBeGreaterThanOrEqual(44);
+      }
+      await page.getByRole("tab", { name: /Personal Records/i }).click();
+      await expect(page.getByRole("tab", { name: /Personal Records/i })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      await assertNoHorizontalOverflow(page, `Progress PRs @ ${phoneVp.name}`);
+    }
+
+    // 5. AI Coach composer keyboard lifecycle on 360x800 phone
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/coach", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    const input = page.locator("#ai-chat-input");
+    const sendBtn = page.getByRole("button", { name: "Send message" });
+    const mobileNav = page.getByRole("navigation", { name: "Mobile bottom navigation" });
+    await expect(input).toBeVisible();
+    await expect(sendBtn).toBeVisible();
+    await expect(mobileNav).toBeVisible();
+
+    const preNavBox = await mobileNav.boundingBox();
+    const preSendBox = await sendBtn.boundingBox();
+    expect(preSendBox!.y + preSendBox!.height).toBeLessThanOrEqual(preNavBox!.y + 1);
+
+    await input.click();
+    await input.fill("Keep shoulder joints warm on heavy incline press");
+    await page.setViewportSize({ width: 360, height: 390 });
+    await page.waitForTimeout(200);
+
+    await expect(mobileNav).toBeHidden();
+    const openSendBox = await sendBtn.boundingBox();
+    const openInputBox = await input.boundingBox();
+    expect(openInputBox).not.toBeNull();
+    expect(openSendBox).not.toBeNull();
+    expect(openSendBox!.y + openSendBox!.height).toBeLessThanOrEqual(391);
+    expect(await input.inputValue()).toBe("Keep shoulder joints warm on heavy incline press");
+
+    await input.blur();
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.waitForTimeout(200);
+    await expect(mobileNav).toBeVisible();
+    expect(await input.inputValue()).toBe("Keep shoulder joints warm on heavy incline press");
+
+    // 4. Meal photo upload multipart headers, Auth JWT, & HTTP error discrimination
+    let lastContentType: string | null = null;
+    let lastAuthHeader: string | null = null;
+    let uploadAttempt = 0;
+
+    await page.route("**/api/nutrition/analyze-meal-image", async (route) => {
+      uploadAttempt += 1;
+      const headers = route.request().headers();
+      lastContentType = headers["content-type"] || null;
+      lastAuthHeader = headers["authorization"] || null;
+
+      if (uploadAttempt === 1) {
+        return route.fulfill({
+          status: 429,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: false,
+            message: "Nutrition parsing limit reached",
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: false,
+          message: "Nutrition food catalog is unavailable.",
+        }),
+      });
+    });
+
+    await page.goto("/nutrition", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2Z0AAAAASUVORK5CYII=";
+    await page.getByTestId("file-input").setInputFiles({
+      name: "meal-photo.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(pngBase64, "base64"),
+    });
+    await page.getByTestId("analyze-meal-image-button").click();
+    await expect(page.getByTestId("meal-image-error")).toContainText(
+      "Nutrition parsing limit reached"
+    );
+    expect(lastAuthHeader).toBe("Bearer mock-playwright-jwt-token");
+    expect(lastContentType).toMatch(/^multipart\/form-data;\s*boundary=/i);
+
+    await page.getByTestId("retry-meal-analysis-button").click();
+    await expect(page.getByTestId("meal-image-error")).toContainText(
+      "Nutrition food catalog is unavailable."
+    );
+
+    // 6. Capture viewport telemetry snapshot cleanly
+    const metrics = await page.evaluate(() => ({
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      devicePixelRatio: window.devicePixelRatio,
+      vvWidth: window.visualViewport?.width ?? null,
+      vvHeight: window.visualViewport?.height ?? null,
+    }));
+    expect(metrics.innerWidth).toBe(360);
+    expect(metrics.innerHeight).toBe(800);
   });
 });

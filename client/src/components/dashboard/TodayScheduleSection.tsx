@@ -159,22 +159,22 @@ export default function TodayScheduleSection() {
   }
 
   return (
-    <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm">
-      <div className="flex justify-between items-start mb-1">
+    <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm min-w-0">
+      <div className="flex flex-wrap justify-between items-start gap-2 mb-1 min-w-0">
         <h2 className="text-xs font-bold tracking-wider text-[#6B7280] uppercase">
           TODAY'S WORKOUT
         </h2>
-        <span className="text-[10px] font-bold px-2 py-1 bg-[#F1F3F5] text-[#6B7280] rounded">
+        <span className="text-[10px] font-bold px-2 py-1 bg-[#F1F3F5] text-[#6B7280] rounded shrink-0">
           W{schedule.currentWeek + 1} D{schedule.currentDay + 1}
         </span>
       </div>
 
-      <h3 className="text-xl font-bold text-[#111827] mb-1">
+      <h3 className="text-xl font-bold text-[#111827] mb-1 break-words [overflow-wrap:anywhere]">
         {schedule.workout?.name || "Scheduled Workout"}
       </h3>
 
       {schedule.workout?.description && (
-        <p className="text-sm text-[#6B7280] mb-5 line-clamp-2">
+        <p className="text-sm text-[#6B7280] mb-5 leading-relaxed break-words [overflow-wrap:anywhere]">
           {schedule.workout.description}
         </p>
       )}

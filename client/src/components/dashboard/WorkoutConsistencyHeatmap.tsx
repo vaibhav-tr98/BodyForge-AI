@@ -365,17 +365,17 @@ export default function WorkoutConsistencyHeatmap() {
 
       {/* Selected Day Info Card (Mobile & Click UX) */}
       {activeDay && (
-        <div className="mt-4 flex items-center justify-between text-xs bg-[#F7F8FA] border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 transition-all">
-          <div className="flex items-center gap-2">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs bg-[#F7F8FA] border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 transition-all min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <span
               className="w-3 h-3 rounded-[2px] shrink-0"
               style={{ backgroundColor: getCellColor(activeDay.count) }}
             />
-            <span className="font-bold text-[#111827]">
+            <span className="font-bold text-[#111827] break-words">
               {formatFullDate(activeDay.dateObj)}
             </span>
           </div>
-          <span className="font-semibold text-cyan-700 bg-cyan-50 px-2.5 py-0.5 rounded-full border border-cyan-100">
+          <span className="font-semibold text-cyan-700 bg-cyan-50 px-2.5 py-0.5 rounded-full border border-cyan-100 shrink-0">
             {getWorkoutMessage(activeDay.count)}
           </span>
         </div>

@@ -313,7 +313,7 @@ export default function NutritionPage() {
               </div>
 
               {/* Macros Area */}
-              <div className="flex-1 border-t sm:border-t-0 sm:border-l border-[#E5E7EB] pt-5 sm:pt-0 sm:pl-6 space-y-4">
+              <div className="flex-1 min-w-0 w-full border-t sm:border-t-0 sm:border-l border-[#E5E7EB] pt-5 sm:pt-0 sm:pl-6 space-y-4">
                 <MacroBar label="Protein" consumed={overview.nutrition.protein} target={overview.targets?.protein} color="bg-cyan-500" />
                 <MacroBar label="Carbs" consumed={overview.nutrition.carbs} color="bg-blue-500" />
                 <MacroBar label="Fat" consumed={overview.nutrition.fat} color="bg-orange-500" />

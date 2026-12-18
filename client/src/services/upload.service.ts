@@ -24,6 +24,81 @@ export interface ClientCompressOptions {
   maxHeight?: number;
   quality?: number;
   outputFormat?: "image/jpeg" | "image/webp" | "image/png";
+  maxSizeBytes?: number;
+}
+
+const ALLOWED_IMAGE_EXT_REGEX = /\.(jpe?g|png|webp)$/i;
+
+function resolveUploadFilename(file: File | Blob): string {
+  if (file instanceof File && ALLOWED_IMAGE_EXT_REGEX.test(file.name)) {
+    return file.name;
+  }
+  const mime = (file.type || "").toLowerCase();
+  if (mime === "image/png") return "upload.png";
+  if (mime === "image/webp") return "upload.webp";
+  return "upload.jpg";
+}
+
+function encodeCanvasBounded(
+  img: HTMLImageElement,
+  startWidth: number,
+  startHeight: number,
+  format: "image/jpeg" | "image/webp" | "image/png",
+  startQuality: number,
+  maxSizeBytes: number | undefined,
+  fallbackFile: File
+): Promise<Blob> {
+  const renderPass = (w: number, h: number, q: number): Promise<Blob | null> =>
+    new Promise((res) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        res(null);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      canvas.toBlob(
+        (blob) => res(blob),
+        format,
+        format === "image/png" ? undefined : q
+      );
+    });
+
+  return (async () => {
+    let latestBlob = await renderPass(startWidth, startHeight, startQuality);
+    if (!latestBlob) return fallbackFile;
+
+    if (maxSizeBytes && latestBlob.size > maxSizeBytes) {
+      const stepConfigs = [
+        { scale: 0.85, q: 0.72, nextFormat: format === "image/png" ? ("image/jpeg" as const) : format },
+        { scale: 0.7, q: 0.6, nextFormat: format === "image/png" ? ("image/jpeg" as const) : format },
+      ];
+      for (const step of stepConfigs) {
+        const nextW = Math.max(320, Math.round(startWidth * step.scale));
+        const nextH = Math.max(320, Math.round(startHeight * step.scale));
+        const candidate = await new Promise<Blob | null>((res) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = nextW;
+          canvas.height = nextH;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            res(null);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, nextW, nextH);
+          canvas.toBlob((blob) => res(blob), step.nextFormat, step.q);
+        });
+        if (candidate && candidate.size < latestBlob.size) {
+          latestBlob = candidate;
+          if (latestBlob.size <= maxSizeBytes) break;
+        }
+      }
+    }
+
+    return latestBlob;
+  })();
 }
 
 /**
@@ -40,6 +115,7 @@ export async function compressAndStripClientImage(
     maxHeight = 1920,
     quality = 0.85,
     outputFormat = file.type === "image/png" ? "image/png" : "image/jpeg",
+    maxSizeBytes,
   } = options;
 
   // In non-browser / test environments without Canvas, fallback to original file
@@ -66,29 +142,15 @@ export async function compressAndStripClientImage(
         }
       }
 
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        resolve(file);
-        return;
-      }
-
-      ctx.drawImage(img, 0, 0, width, height);
-
-      canvas.toBlob(
-        (blob) => {
-          if (blob) {
-            resolve(blob);
-          } else {
-            resolve(file);
-          }
-        },
+      void encodeCanvasBounded(
+        img,
+        width,
+        height,
         outputFormat,
-        outputFormat === "image/png" ? undefined : quality
-      );
+        quality,
+        maxSizeBytes,
+        file
+      ).then(resolve, () => resolve(file));
     };
 
     img.onerror = () => {
@@ -111,8 +173,7 @@ export async function uploadImage(
   const { folder, accessType, onProgress, signal } = options;
 
   const formData = new FormData();
-  const filename = file instanceof File ? file.name : "upload.jpg";
-  formData.append("image", file, filename);
+  formData.append("image", file, resolveUploadFilename(file));
 
   if (folder) {
     formData.append("folder", folder);
@@ -125,10 +186,8 @@ export async function uploadImage(
     "/api/upload/image",
     formData,
     {
-      headers: {
-        "Content-Type": "multipart/form-data",
-      },
       signal,
+      timeout: 45000,
       onUploadProgress: (progressEvent) => {
         if (onProgress && progressEvent.total) {
           const percent = Math.round(

@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from "express";
+import { randomUUID } from "crypto";
 import multer from "multer";
 import sharp from "sharp";
 import { env } from "../config/env";
@@ -8,6 +9,25 @@ import {
   detectImageSignature,
   SupportedImageFormat,
 } from "../utils/vision/imagePayload.util";
+
+const SAFE_REQUEST_ID_PATTERN = /^[a-zA-Z0-9._-]{1,64}$/;
+
+export function getOrCreateUploadRequestId(req: Request): string {
+  const existing = (req as any).requestId;
+  if (typeof existing === "string" && SAFE_REQUEST_ID_PATTERN.test(existing)) {
+    return existing;
+  }
+
+  const headerVal =
+    typeof req.headers?.["x-request-id"] === "string"
+      ? req.headers["x-request-id"].trim()
+      : "";
+  const resolved = SAFE_REQUEST_ID_PATTERN.test(headerVal)
+    ? headerVal
+    : randomUUID().slice(0, 12);
+  (req as any).requestId = resolved;
+  return resolved;
+}
 
 // ---------------------------------------------------------------------------
 // Constants & Configuration
@@ -133,7 +153,8 @@ export async function processAndSanitizeImage(
 const storage = multer.memoryStorage();
 
 const multerFileFilter: multer.Options["fileFilter"] = (_req, file, cb) => {
-  const mimetype = (file.mimetype || "").toLowerCase();
+  const rawMime = (file.mimetype || "").toLowerCase().trim();
+  const mimetype = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
   const originalname = (file.originalname || "").toLowerCase();
 
   const hasAllowedMime = ALLOWED_MIME_TYPES.includes(mimetype as SupportedMimeType);
@@ -174,6 +195,11 @@ const multipleUploadLimits = (maxCount: number): multer.Options["limits"] => ({
  * Middleware: Ingest a single image uploaded under the 'image' field.
  */
 export const uploadSingleImage = (req: Request, res: Response, next: NextFunction): void => {
+  const requestId = getOrCreateUploadRequestId(req);
+  if (!res.headersSent && typeof res.setHeader === "function") {
+    res.setHeader("X-Request-Id", requestId);
+  }
+
   if ((req as any).isAborted) {
     return next(new AppError("Upload aborted by client.", 499));
   }
@@ -183,6 +209,12 @@ export const uploadSingleImage = (req: Request, res: Response, next: NextFunctio
   upload(req, res, (err: any) => {
     if (err) {
       if (err instanceof multer.MulterError) {
+        logger.warn("Multipart upload rejected by Multer", {
+          requestId,
+          stage: "multer_single_upload",
+          multerCode: err.code,
+          field: err.field,
+        });
         if (err.code === "LIMIT_FILE_SIZE") {
           return next(new AppError("File size exceeds 10MB limit.", 400));
         }
@@ -201,10 +233,19 @@ export const uploadSingleImage = (req: Request, res: Response, next: NextFunctio
         }
         return next(new AppError(`Upload error: ${err.message}`, 400));
       }
+      logger.warn("Image upload filter rejected request", {
+        requestId,
+        stage: "multer_file_filter",
+        statusCode: err instanceof AppError ? err.statusCode : 400,
+      });
       return next(err);
     }
 
     if (!req.file) {
+      logger.warn("Multipart upload completed without image file", {
+        requestId,
+        stage: "multer_missing_file",
+      });
       return next(new AppError("No image file provided in request.", 400));
     }
 

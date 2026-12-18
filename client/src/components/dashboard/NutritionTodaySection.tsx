@@ -136,12 +136,12 @@ export default function NutritionTodaySection() {
   };
 
   return (
-    <section>
+    <section className="min-w-0">
       <h2 className="mb-3 text-sm font-bold tracking-wider text-[#6B7280] uppercase flex items-center gap-2">
-        <Utensils className="text-cyan-600" size={16} />
-        Nutrition Today
+        <Utensils className="text-cyan-600 shrink-0" size={16} />
+        <span>Nutrition Today</span>
       </h2>
-      <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm">
+      <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm min-w-0">
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 items-start">
           <div className="space-y-2 lg:col-span-1 min-w-0">
             <div className="flex flex-wrap justify-between items-end gap-1">
@@ -214,7 +214,7 @@ export default function NutritionTodaySection() {
                 <p className="text-xs font-bold text-[#6B7280] uppercase tracking-wider mb-0.5">
                   Today's Training
                 </p>
-                <p className="font-bold text-[#111827] truncate">
+                <p className="font-bold text-[#111827] break-words [overflow-wrap:anywhere]">
                   {workout.hasWorkout ? workout.workoutName : "No workout scheduled"}
                 </p>
               </div>

@@ -49,11 +49,17 @@ describe("Adaptive Navigation Shell & Light Loading States", () => {
     expect(html).toContain('aria-label="Tablet navigation"');
     expect(html).toContain('aria-label="Desktop navigation"');
     expect(html).toContain("bf-page-container");
-    expect(html).toContain("Home");
-    expect(html).toContain("Workouts");
-    expect(html).toContain("Activities");
-    expect(html).toContain("Coach");
-    expect(html).toContain("More");
+
+    const mobileNavMatch = html.match(/<nav aria-label="Mobile bottom navigation"[^>]*>([\s\S]*?)<\/nav>/);
+    expect(mobileNavMatch).not.toBeNull();
+    const mobileNavHtml = mobileNavMatch![1];
+    expect(mobileNavHtml).toContain("grid-cols-5");
+    for (const label of ["Home", "Workouts", "Activities", "Coach", "More"]) {
+      expect(mobileNavHtml).toContain(label);
+    }
+    for (const secondary of ["History", "Programs", "Nutrition", "Progress", "Profile"]) {
+      expect(mobileNavHtml).not.toContain(secondary);
+    }
     expect(html).toContain('data-more-active="false"');
   });
 
