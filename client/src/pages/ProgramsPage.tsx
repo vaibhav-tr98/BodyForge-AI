@@ -213,12 +213,12 @@ export default function ProgramsPage() {
   const currentWeekData = activeProgram.weeks?.[currentWeekIndex];
 
   return (
-    <div className="space-y-6 pb-8">
-      <div className="flex items-center justify-between">
+    <div className="space-y-6 pb-8 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-[#111827]">Programs</h1>
         <Link
           to="/programs/builder"
-          className="rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#111827] hover:bg-[#F1F3F5] transition"
+          className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#111827] hover:bg-[#F1F3F5] transition"
         >
           Manage
         </Link>
@@ -226,22 +226,22 @@ export default function ProgramsPage() {
 
       <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
         {/* LEFT COLUMN: ACTIVE PROGRAM & SCHEDULE */}
-        <div className="space-y-6 lg:col-span-7">
+        <div className="space-y-6 lg:col-span-7 min-w-0">
           
           {/* Active Program Card */}
           <section className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] overflow-hidden shadow-sm">
-            <div className="bg-[#111827] p-6 text-white relative overflow-hidden">
+            <div className="bg-[#111827] p-5 sm:p-6 text-white relative overflow-hidden">
               <div className="absolute top-0 right-0 p-6 opacity-10">
                 <Target size={120} />
               </div>
-              <div className="relative z-10">
+              <div className="relative z-10 min-w-0">
                 <span className="inline-block rounded bg-cyan-600/20 text-cyan-400 px-2 py-1 text-[10px] font-bold uppercase tracking-wider mb-3">
                   Active Program
                 </span>
-                <h2 className="text-2xl font-bold mb-1">{activeProgram.name}</h2>
-                {activeProgram.goal && <p className="text-slate-400 text-sm max-w-[80%]">{activeProgram.goal}</p>}
+                <h2 className="text-xl sm:text-2xl font-bold mb-1 break-words">{activeProgram.name}</h2>
+                {activeProgram.goal && <p className="text-slate-300 text-sm max-w-full sm:max-w-[80%]">{activeProgram.goal}</p>}
                 
-                <div className="mt-6 flex gap-8">
+                <div className="mt-6 flex flex-wrap gap-6 sm:gap-8">
                   <div>
                     <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider mb-1">Week</p>
                     <p className="text-xl font-bold">{currentWeekIndex + 1} <span className="text-slate-500 text-base font-medium">/ {activeProgram.weeks?.length}</span></p>

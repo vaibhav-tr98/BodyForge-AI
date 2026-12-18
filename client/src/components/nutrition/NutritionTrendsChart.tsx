@@ -159,25 +159,26 @@ export default function NutritionTrendsChart() {
   };
 
   return (
-    <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm">
+    <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm min-w-0">
       {/* Header and Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <TrendingUp className="h-5 w-5 text-cyan-600" />
-            <h2 className="text-lg sm:text-xl font-bold text-[#111827]">Nutrition & Macro Trends</h2>
+            <TrendingUp className="h-5 w-5 text-cyan-600 shrink-0" />
+            <h2 className="text-lg sm:text-xl font-bold text-[#111827]">Nutrition &amp; Macro Trends</h2>
           </div>
           <p className="text-xs sm:text-sm text-[#6B7280] mt-0.5">
             Historical calorie and macronutrient consistency over time
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {/* Mode Switcher */}
           <div className="flex rounded-lg bg-[#F1F3F5] p-1 border border-[#E5E7EB]">
             <button
+              type="button"
               onClick={() => setMetricMode("calories")}
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition ${
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-md transition ${
                 metricMode === "calories"
                   ? "bg-[#FFFFFF] text-cyan-700 shadow-xs"
                   : "text-[#6B7280] hover:text-[#111827]"
@@ -186,8 +187,9 @@ export default function NutritionTrendsChart() {
               Calories
             </button>
             <button
+              type="button"
               onClick={() => setMetricMode("macros")}
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition ${
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-md transition ${
                 metricMode === "macros"
                   ? "bg-[#FFFFFF] text-cyan-700 shadow-xs"
                   : "text-[#6B7280] hover:text-[#111827]"
@@ -201,9 +203,10 @@ export default function NutritionTrendsChart() {
           <div className="flex rounded-lg bg-[#F1F3F5] p-1 border border-[#E5E7EB]">
             {([7, 14, 30] as const).map((d) => (
               <button
+                type="button"
                 key={d}
                 onClick={() => setDays(d)}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition ${
+                className={`min-h-[38px] px-2.5 py-1.5 text-xs font-semibold rounded-md transition ${
                   days === d
                     ? "bg-[#FFFFFF] text-[#111827] shadow-xs"
                     : "text-[#6B7280] hover:text-[#111827]"

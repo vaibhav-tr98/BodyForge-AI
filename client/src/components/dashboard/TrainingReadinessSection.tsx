@@ -69,8 +69,9 @@ export default function TrainingReadinessSection() {
           Readiness
         </h2>
         <button
+          type="button"
           onClick={() => setShowAnalysis(!showAnalysis)}
-          className="text-xs font-semibold text-cyan-600 hover:text-cyan-700 flex items-center gap-1 transition"
+          className="min-h-[44px] px-2 -mr-2 text-xs font-semibold text-cyan-600 hover:text-cyan-700 flex items-center gap-1 transition"
         >
           <Sparkles size={12} />
           {showAnalysis ? "Hide AI" : "AI Breakdown"}

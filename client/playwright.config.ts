@@ -1,0 +1,34 @@
+import { defineConfig } from "@playwright/test";
+
+export default defineConfig({
+  testDir: "./e2e",
+  timeout: 90_000,
+  expect: {
+    timeout: 10_000,
+  },
+  fullyParallel: false,
+  retries: 0,
+  workers: 1,
+  reporter: [["list"]],
+  use: {
+    baseURL: "http://127.0.0.1:4173",
+    browserName: "chromium",
+    channel:
+      process.env.PLAYWRIGHT_CHANNEL ||
+      (process.platform === "win32" ? "chrome" : undefined),
+    serviceWorkers: "block",
+    trace: "off",
+    screenshot: "off",
+  },
+  webServer: {
+    command: "npm run build && npm run preview -- --port 4173 --host 127.0.0.1",
+    url: "http://127.0.0.1:4173",
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
+    env: {
+      ...process.env,
+      VITE_API_URL:
+        process.env.VITE_API_URL || "https://bodyforge-ai-staging.onrender.com",
+    },
+  },
+});

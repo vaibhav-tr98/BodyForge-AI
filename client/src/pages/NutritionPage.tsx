@@ -241,23 +241,23 @@ export default function NutritionPage() {
         </div>
 
         {/* Date Navigation */}
-        <div className="flex items-center gap-2 bg-[#FFFFFF] border border-[#E5E7EB] rounded-lg p-1 shadow-sm w-fit">
+        <div className="flex items-center gap-2 bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-1 shadow-sm w-fit">
           <button
             type="button"
             onClick={() => changeDate(-1)}
             aria-label="Previous day"
-            className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-md"
+            className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-lg"
           >
             <ChevronLeft size={20} />
           </button>
-          <div className="px-4 py-1 font-bold text-[#111827] min-w-[100px] text-center">
+          <div className="px-3 sm:px-4 py-1 font-bold text-[#111827] min-w-[100px] text-center">
             {formatFriendlyDateLabel(date)}
           </div>
           <button
             type="button"
             onClick={() => changeDate(1)}
             aria-label="Next day"
-            className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-md"
+            className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-lg"
           >
             <ChevronRight size={20} />
           </button>
@@ -285,7 +285,7 @@ export default function NutritionPage() {
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
 
         {/* Left Column - Summary & Meals */}
-        <div className="md:col-span-7 lg:col-span-8 space-y-6">
+        <div className="md:col-span-7 lg:col-span-8 space-y-6 min-w-0">
 
           {/* Calorie & Macro Summary */}
           {loadingOverview ? (
@@ -423,7 +423,7 @@ export default function NutritionPage() {
                     <h4 className="text-xs font-bold text-[#6B7280] uppercase tracking-wider mb-3 flex items-center gap-1.5">
                       <Info size={14} /> Nutrition Preview
                     </h4>
-                    <div className="grid grid-cols-4 gap-2 text-center">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
                       <div>
                         <p className="text-xs text-[#6B7280] mb-1 font-medium">Calories</p>
                         <p className="text-base font-bold text-[#111827]">~{preview.calories}</p>
@@ -523,7 +523,7 @@ export default function NutritionPage() {
           </div>
 
           {/* Right Column - Quick Log & Goals */}
-        <div className="md:col-span-5 lg:col-span-4 space-y-6 md:sticky md:top-6">
+        <div className="md:col-span-5 lg:col-span-4 space-y-6 md:sticky md:top-6 min-w-0">
           <NaturalLanguageLogger date={date} />
           <MealImageLogger date={date} />
 

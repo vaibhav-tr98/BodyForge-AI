@@ -114,21 +114,21 @@ export function ManualActivityLogModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-2 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="manual-log-dialog-title"
     >
-      <div className="my-auto w-full max-w-2xl rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-xl overflow-hidden">
+      <div className="my-auto w-full max-w-2xl rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-xl overflow-hidden flex flex-col max-h-sheet-safe pb-[env(safe-area-inset-bottom,0px)]">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#E5E7EB] bg-[#F9FAFB] px-5 py-4">
-          <div>
+        <div className="flex items-start justify-between gap-4 border-b border-[#E5E7EB] bg-[#F9FAFB] px-4 sm:px-5 py-3.5 sm:py-4 shrink-0">
+          <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs font-semibold text-cyan-700">
               <CalendarPlus size={14} /> Manual Historical Log
             </div>
             <h2
               id="manual-log-dialog-title"
-              className="mt-1 text-lg font-bold text-[#111827]"
+              className="mt-1 text-lg font-bold text-[#111827] truncate"
             >
               Log Past Activity Session
             </h2>
@@ -140,7 +140,7 @@ export function ManualActivityLogModal({
             disabled={createManualMutation.isPending}
             onClick={onClose}
             aria-label="Close manual log dialog"
-            className="rounded-lg p-1.5 text-[#6B7280] hover:bg-[#E5E7EB]/60 hover:text-[#111827] disabled:opacity-40"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-[#6B7280] hover:bg-[#E5E7EB]/60 hover:text-[#111827] disabled:opacity-40 shrink-0"
           >
             <X size={20} />
           </button>
@@ -149,7 +149,7 @@ export function ManualActivityLogModal({
         {/* Form */}
         <form
           onSubmit={handleSubmit}
-          className="max-h-[75vh] overflow-y-auto p-5 space-y-5"
+          className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5"
         >
           {createManualMutation.isError && (
             <div
@@ -230,14 +230,14 @@ export function ManualActivityLogModal({
               type="button"
               disabled={createManualMutation.isPending}
               onClick={onClose}
-              className="rounded-lg border border-[#D1D5DB] bg-white px-4 py-2 text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6]"
+              className="min-h-[44px] rounded-xl border border-[#D1D5DB] bg-white px-4 py-2 text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={createManualMutation.isPending || !selectedActivity}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-cyan-700 disabled:opacity-50"
+              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-cyan-700 disabled:opacity-50"
             >
               <CalendarPlus size={16} />
               {createManualMutation.isPending

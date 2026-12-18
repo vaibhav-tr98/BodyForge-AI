@@ -135,12 +135,12 @@ export default function WorkoutForm({
 
         {/* ── Exercises ────────────────────────────────────────────────────── */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xl font-bold text-[#111827]">Exercises</h2>
             <button
               type="button"
               onClick={() => append({ name: "", sets: 1, reps: 1, weight: undefined })}
-              className="flex items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-3.5 py-2 text-sm font-semibold text-[#374151] hover:bg-[#F7F8FA] shadow-sm transition"
+              className="min-h-[44px] flex items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#374151] hover:bg-[#F7F8FA] shadow-sm transition"
             >
               <Plus className="h-4 w-4" />
               Add Exercise
@@ -157,32 +157,32 @@ export default function WorkoutForm({
               return (
               <div
                 key={field.id}
-                className="relative rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm transition-colors focus-within:border-cyan-500"
+                className="relative rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 sm:p-5 shadow-sm transition-colors focus-within:border-cyan-500"
               >
                 <button
                   type="button"
                   onClick={() => remove(index)}
-                  className="absolute right-4 top-4 text-[#9CA3AF] hover:text-red-500 p-1 rounded-lg transition"
+                  className="absolute right-3 top-3 min-h-[44px] min-w-[44px] flex items-center justify-center text-[#9CA3AF] hover:text-red-500 rounded-xl hover:bg-red-50 transition"
                   title="Remove Exercise"
                   aria-label="Remove exercise"
                 >
                   <Trash2 className="h-5 w-5" />
                 </button>
 
-                <div className="mb-4 pr-10">
+                <div className="mb-4 pr-12">
                   <label className="block text-sm font-bold text-[#111827]">
                     Exercise Name *
                   </label>
                   <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-center">
                     {watchedName ? (
                       <>
-                        <div className="flex-1 font-semibold text-[#111827] bg-[#F7F8FA] px-3.5 py-2.5 rounded-xl border border-[#E5E7EB]">
+                        <div className="flex-1 min-w-0 font-semibold text-[#111827] bg-[#F7F8FA] px-3.5 py-2.5 rounded-xl border border-[#E5E7EB] truncate">
                           {watchedName}
                         </div>
                         <button
                           type="button"
                           onClick={() => setSelectingExerciseIndex(index)}
-                          className="whitespace-nowrap rounded-xl bg-[#FFFFFF] border border-[#E5E7EB] px-4 py-2 text-sm font-semibold text-[#374151] hover:bg-[#F7F8FA] shadow-sm focus:outline-none transition-colors"
+                          className="min-h-[44px] whitespace-nowrap rounded-xl bg-[#FFFFFF] border border-[#E5E7EB] px-4 py-2 text-sm font-semibold text-[#374151] hover:bg-[#F7F8FA] shadow-sm focus:outline-none transition-colors"
                         >
                           Change Exercise
                         </button>
@@ -191,7 +191,7 @@ export default function WorkoutForm({
                       <button
                         type="button"
                         onClick={() => setSelectingExerciseIndex(index)}
-                        className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#D1D5DB] bg-[#F7F8FA] px-4 py-3 text-sm font-semibold text-cyan-600 hover:bg-[#FFFFFF] hover:border-cyan-500 transition-colors"
+                        className="w-full sm:w-auto min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#D1D5DB] bg-[#F7F8FA] px-4 py-2.5 text-sm font-semibold text-cyan-600 hover:bg-[#FFFFFF] hover:border-cyan-500 transition-colors"
                       >
                         <Plus className="w-4 h-4" />
                         Select Exercise
@@ -207,7 +207,7 @@ export default function WorkoutForm({
                   <input type="hidden" {...register(`exercises.${index}.name`)} />
                 </div>
 
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-3 sm:gap-4">
                   <div>
                     <label className="block text-xs font-bold text-[#6B7280] uppercase tracking-wider mb-1">
                       Sets *
@@ -215,7 +215,7 @@ export default function WorkoutForm({
                     <input
                       type="number"
                       {...register(`exercises.${index}.sets`, { valueAsNumber: true })}
-                      className="mt-1 block w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 py-2 text-base sm:text-sm text-[#111827] placeholder-[#9CA3AF] focus:border-cyan-500 focus:bg-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-cyan-500 transition"
+                      className="mt-1 block w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 py-2 text-base sm:text-sm text-[#111827] placeholder-[#9CA3AF] focus:border-cyan-500 focus:bg-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-cyan-500 transition"
                     />
                     {errors.exercises?.[index]?.sets && (
                       <p className="mt-1 text-sm text-red-500">
@@ -231,7 +231,7 @@ export default function WorkoutForm({
                     <input
                       type="number"
                       {...register(`exercises.${index}.reps`, { valueAsNumber: true })}
-                      className="mt-1 block w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 py-2 text-base sm:text-sm text-[#111827] placeholder-[#9CA3AF] focus:border-cyan-500 focus:bg-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-cyan-500 transition"
+                      className="mt-1 block w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 py-2 text-base sm:text-sm text-[#111827] placeholder-[#9CA3AF] focus:border-cyan-500 focus:bg-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-cyan-500 transition"
                     />
                     {errors.exercises?.[index]?.reps && (
                       <p className="mt-1 text-sm text-red-500">
@@ -255,7 +255,7 @@ export default function WorkoutForm({
                           return Number.isNaN(num) ? undefined : num;
                         },
                       })}
-                      className="mt-1 block w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 py-2 text-base sm:text-sm text-[#111827] placeholder-[#9CA3AF] focus:border-cyan-500 focus:bg-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-cyan-500 transition"
+                      className="mt-1 block w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 py-2 text-base sm:text-sm text-[#111827] placeholder-[#9CA3AF] focus:border-cyan-500 focus:bg-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-cyan-500 transition"
                       placeholder="Optional"
                     />
                     {errors.exercises?.[index]?.weight && (
@@ -272,17 +272,17 @@ export default function WorkoutForm({
         </div>
 
         {/* ── Form Actions ─────────────────────────────────────────────────── */}
-        <div className="flex items-center justify-end gap-4 border-t border-[#E5E7EB] pt-6">
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3 sm:gap-4 border-t border-[#E5E7EB] pt-6">
           <Link
             to="/workouts"
-            className="rounded-xl px-4 py-2.5 text-sm font-semibold text-[#6B7280] transition hover:text-[#111827]"
+            className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-4 py-2.5 text-sm font-semibold text-[#6B7280] transition hover:text-[#111827] hover:bg-[#F7F8FA]"
           >
             Cancel
           </Link>
           <button
             type="submit"
             disabled={isSubmitting}
-            className="flex items-center justify-center rounded-xl bg-cyan-600 px-6 py-2.5 font-bold text-white transition hover:bg-cyan-700 disabled:opacity-50 shadow-sm min-h-[44px]"
+            className="min-h-[44px] flex items-center justify-center rounded-xl bg-cyan-600 px-6 py-2.5 font-bold text-white transition hover:bg-cyan-700 disabled:opacity-50 shadow-sm"
           >
             {isSubmitting ? "Saving..." : submitLabel}
           </button>
@@ -292,7 +292,7 @@ export default function WorkoutForm({
       {/* ── Exercise Selector Modal ──────────────────────────────────────── */}
       {selectingExerciseIndex !== null && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 p-2 sm:p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-label="Select exercise"
@@ -303,7 +303,7 @@ export default function WorkoutForm({
             }
           }}
         >
-          <div className="w-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full max-w-3xl min-w-0" onClick={(e) => e.stopPropagation()}>
             <ExerciseSelector
               onSelect={(exercise) => {
                 setValue(`exercises.${selectingExerciseIndex}.name`, exercise.name, {

@@ -36,41 +36,39 @@ const steps = [
 export default function HowItWorks() {
   return (
     <motion.section
-  initial={{ opacity: 0, y: 30 }}
-  whileInView={{ opacity: 1, y: 0 }}
-  viewport={{ once: true }}
-  transition={{ duration: 0.6 }} className="bg-slate-950 px-6 py-24">
+      initial={{ opacity: 0, y: 24 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.6 }}
+      className="bg-slate-950 px-4 py-14 sm:px-6 sm:py-20 lg:py-24"
+    >
       <div className="mx-auto max-w-7xl">
-
-        <h2 className="mb-16 text-center text-4xl font-bold text-white">
+        <h2 className="mb-10 sm:mb-16 text-center text-2xl sm:text-4xl font-bold text-white">
           How It Works
         </h2>
 
-        <div className="grid gap-8 md:grid-cols-4">
-
+        <div className="grid gap-5 sm:gap-8 sm:grid-cols-2 lg:grid-cols-4">
           {steps.map((step, index) => {
             const Icon = step.icon;
 
             return (
               <div
                 key={index}
-                className="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center transition-all duration-300 hover:-translate-y-2 hover:border-cyan-400 hover:shadow-xl hover:shadow-cyan-500/10"
+                className="rounded-2xl border border-slate-800 bg-slate-900 p-6 sm:p-8 text-center transition-all duration-300 hover:-translate-y-1 hover:border-cyan-400 hover:shadow-xl hover:shadow-cyan-500/10"
               >
-                <Icon className="mx-auto mb-6 h-12 w-12 text-cyan-400" />
+                <Icon className="mx-auto mb-4 sm:mb-6 h-10 w-10 sm:h-12 sm:w-12 text-cyan-400" />
 
-                <h3 className="mb-3 text-2xl font-bold text-white">
+                <h3 className="mb-2 sm:mb-3 text-lg sm:text-2xl font-bold text-white">
                   {step.title}
                 </h3>
 
-                <p className="text-slate-400">
+                <p className="text-sm sm:text-base text-slate-400">
                   {step.description}
                 </p>
               </div>
             );
           })}
-
         </div>
-
       </div>
     </motion.section>
   );

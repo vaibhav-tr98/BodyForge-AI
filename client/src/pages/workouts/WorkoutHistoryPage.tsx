@@ -71,8 +71,9 @@ export default function WorkoutHistoryPage() {
           </p>
         </div>
         <button
+          type="button"
           onClick={() => setShowAI(!showAI)}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-cyan-700 bg-cyan-50 border border-cyan-100 hover:bg-cyan-100 transition w-fit min-h-[38px]"
+          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-cyan-700 bg-cyan-50 border border-cyan-100 hover:bg-cyan-100 transition w-fit min-h-[44px]"
         >
           <Sparkles size={14} className="text-cyan-600" />
           {showAI ? "Hide AI Analysis" : "Workout AI Analysis"}

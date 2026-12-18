@@ -96,7 +96,7 @@ export default function WorkoutListPage() {
   };
 
   return (
-    <div className="space-y-6 sm:space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-6 sm:space-y-8 min-w-0">
       <header className="pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-[#111827]">Workouts</h1>
@@ -108,7 +108,7 @@ export default function WorkoutListPage() {
 
       <div className="grid gap-6 md:grid-cols-12 md:items-start">
         {/* LEFT / PRIMARY COLUMN */}
-        <div className="space-y-6 md:col-span-7 lg:col-span-8">
+        <div className="space-y-6 md:col-span-7 lg:col-span-8 min-w-0">
 
           {/* Active Workout */}
           {loadingActive ? (
@@ -303,47 +303,55 @@ export default function WorkoutListPage() {
                         </div>
                       </div>
 
-                      <div className="mt-4 flex items-center gap-2 border-t border-[#E5E7EB] pt-4">
+                      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#E5E7EB] pt-4">
                         {isThisWorkoutActive ? (
                           <button
+                            type="button"
                             onClick={() => navigate(`/workouts/session/${activeWorkout.id}`)}
-                            className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-cyan-600 py-2 text-sm font-semibold text-white transition active:bg-cyan-700 hover:bg-cyan-500 min-h-[44px]"
+                            className="flex flex-1 min-w-[110px] items-center justify-center gap-2 rounded-xl bg-cyan-600 py-2 px-3 text-sm font-semibold text-white transition active:bg-cyan-700 hover:bg-cyan-500 min-h-[44px]"
                           >
                             <Play size={16} className="fill-current" />
                             Resume
                           </button>
                         ) : (
                           <button
+                            type="button"
                             onClick={() => handleStartRoutine(workout.id || workout._id)}
                             disabled={startRoutineMutation.isPending || !!activeWorkout}
                             title={activeWorkout ? "A workout session is already in progress. Please resume or finish it first." : undefined}
-                            className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#F1F3F5] py-2 text-sm font-semibold text-[#111827] transition active:bg-[#E5E7EB] hover:bg-[#E5E7EB] disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
+                            className="flex flex-1 min-w-[110px] items-center justify-center gap-2 rounded-xl bg-[#F1F3F5] py-2 px-3 text-sm font-semibold text-[#111827] transition active:bg-[#E5E7EB] hover:bg-[#E5E7EB] disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
                           >
                             Start
                           </button>
                         )}
-                      <Link
-                        to={`/workouts/${workout.id}/edit`}
-                        className="flex h-[44px] w-[44px] items-center justify-center rounded-lg border border-[#E5E7EB] text-[#6B7280] hover:text-[#111827] hover:bg-[#F1F3F5] transition"
-                        title="Edit"
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </Link>
-                      <Link
-                        to={`/workouts/${workout.id}`}
-                        className="flex h-[44px] w-[44px] items-center justify-center rounded-lg border border-[#E5E7EB] text-[#6B7280] hover:text-[#111827] hover:bg-[#F1F3F5] transition"
-                        title="View Details"
-                      >
-                        <Eye className="h-4 w-4" />
-                      </Link>
-                      <button
-                        onClick={() => handleDelete(workout.id)}
-                        disabled={deleteMutation.isPending}
-                        className="flex h-[44px] w-[44px] items-center justify-center rounded-lg border border-[#E5E7EB] text-[#6B7280] hover:text-red-600 hover:bg-red-50 transition disabled:opacity-50"
-                        title="Delete"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Link
+                          to={`/workouts/${workout.id}/edit`}
+                          aria-label={`Edit ${workout.name}`}
+                          className="flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-[#E5E7EB] text-[#6B7280] hover:text-[#111827] hover:bg-[#F1F3F5] transition"
+                          title="Edit"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </Link>
+                        <Link
+                          to={`/workouts/${workout.id}`}
+                          aria-label={`View ${workout.name}`}
+                          className="flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-[#E5E7EB] text-[#6B7280] hover:text-[#111827] hover:bg-[#F1F3F5] transition"
+                          title="View Details"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Link>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${workout.name}`}
+                          onClick={() => handleDelete(workout.id)}
+                          disabled={deleteMutation.isPending}
+                          className="flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-[#E5E7EB] text-[#6B7280] hover:text-red-600 hover:bg-red-50 transition disabled:opacity-50"
+                          title="Delete"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -354,7 +362,7 @@ export default function WorkoutListPage() {
         </div>
 
         {/* RIGHT / SECONDARY COLUMN */}
-        <div className="space-y-6 md:col-span-5 lg:col-span-4">
+        <div className="space-y-6 md:col-span-5 lg:col-span-4 min-w-0">
 
           {/* Quick Actions */}
           <section>

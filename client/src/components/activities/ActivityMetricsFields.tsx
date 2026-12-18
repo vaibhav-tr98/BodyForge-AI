@@ -24,7 +24,7 @@ interface ActivityMetricsFieldsProps {
 }
 
 const INPUT_CLASS =
-  "w-full rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2 text-sm text-[#111827] placeholder-[#6B7280] focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 disabled:bg-[#F3F4F6] disabled:text-[#6B7280]";
+  "w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2 text-base sm:text-sm text-[#111827] placeholder-[#6B7280] focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 disabled:bg-[#F3F4F6] disabled:text-[#6B7280]";
 
 export function ActivityMetricsFields({
   activity,

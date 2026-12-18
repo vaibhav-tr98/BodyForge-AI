@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
-import { ChevronRight, Calendar, LineChart, Utensils, LogOut, User as UserIcon, Sparkles } from "lucide-react";
+import { ChevronRight, Calendar, LineChart, Utensils, LogOut, User as UserIcon, Sparkles, type LucideIcon } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
 import { updateProfile } from "../services/user.service";
@@ -12,19 +12,19 @@ const formatEnum = (val: string) => {
 }
 
 const ProfileRow = ({ label, value }: { label: string, value: string }) => (
-  <div className="flex justify-between items-center py-4 px-5 bg-[#FFFFFF] hover:bg-[#F7F8FA] transition">
+  <div className="flex flex-wrap justify-between items-center gap-2 py-4 px-5 bg-[#FFFFFF] hover:bg-[#F7F8FA] transition min-w-0">
     <span className="text-[#111827] font-medium text-sm">{label}</span>
-    <span className="text-[#6B7280] text-sm font-medium">{value}</span>
+    <span className="text-[#6B7280] text-sm font-medium text-right break-words min-w-0">{value}</span>
   </div>
 );
 
-const LinkRow = ({ to, icon: Icon, label }: { to: string, icon: any, label: string }) => (
-  <Link to={to} className="flex justify-between items-center py-4 px-5 bg-[#FFFFFF] hover:bg-[#F7F8FA] transition group">
-    <div className="flex items-center gap-3">
-      <Icon className="text-[#6B7280] group-hover:text-cyan-600 transition" size={18} />
-      <span className="text-[#111827] font-bold text-sm">{label}</span>
+const LinkRow = ({ to, icon: Icon, label }: { to: string, icon: LucideIcon, label: string }) => (
+  <Link to={to} className="min-h-[48px] flex justify-between items-center py-3.5 px-5 bg-[#FFFFFF] hover:bg-[#F7F8FA] transition group">
+    <div className="flex items-center gap-3 min-w-0">
+      <Icon className="text-[#6B7280] group-hover:text-cyan-600 transition shrink-0" size={18} />
+      <span className="text-[#111827] font-bold text-sm truncate">{label}</span>
     </div>
-    <ChevronRight className="text-[#9CA3AF] group-hover:text-[#6B7280] transition" size={16} />
+    <ChevronRight className="text-[#9CA3AF] group-hover:text-[#6B7280] transition shrink-0" size={16} />
   </Link>
 );
 
@@ -294,15 +294,16 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 sm:space-y-8 pb-12">
-      <header className="flex items-center justify-between pt-2">
-        <div>
+    <div className="mx-auto max-w-4xl space-y-6 sm:space-y-8 pb-12 min-w-0">
+      <header className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-[#111827] uppercase tracking-wide">Profile</h1>
           <p className="mt-1 text-sm text-[#6B7280]">Manage your identity and fitness data</p>
         </div>
         <button 
+          type="button"
           onClick={() => setIsEditing(true)} 
-          className="bg-[#FFFFFF] border border-[#E5E7EB] text-[#111827] px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm hover:bg-[#F7F8FA] transition"
+          className="min-h-[44px] bg-[#FFFFFF] border border-[#E5E7EB] text-[#111827] px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm hover:bg-[#F7F8FA] transition shrink-0"
         >
           Edit Profile
         </button>
@@ -310,15 +311,15 @@ export default function ProfilePage() {
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8">
         {/* LEFT COLUMN */}
-        <div className="md:col-span-5 lg:col-span-4 space-y-6 sm:space-y-8">
+        <div className="md:col-span-5 lg:col-span-4 space-y-6 sm:space-y-8 min-w-0">
           
           {/* Identity Card */}
-          <div className="flex flex-col items-center bg-[#FFFFFF] rounded-2xl border border-[#E5E7EB] p-8 shadow-sm">
+          <div className="flex flex-col items-center bg-[#FFFFFF] rounded-2xl border border-[#E5E7EB] p-6 sm:p-8 shadow-sm min-w-0">
             <div className="w-24 h-24 bg-cyan-50 border border-cyan-100 text-cyan-700 rounded-full flex items-center justify-center text-4xl font-bold mb-5 shadow-sm">
               {user?.name?.charAt(0).toUpperCase() || <UserIcon size={40} />}
             </div>
-            <h2 className="text-xl font-bold text-[#111827] text-center">{user?.name || "User"}</h2>
-            <p className="text-sm text-[#6B7280] font-medium mt-1 text-center">{user?.email}</p>
+            <h2 className="text-xl font-bold text-[#111827] text-center break-words max-w-full">{user?.name || "User"}</h2>
+            <p className="text-sm text-[#6B7280] font-medium mt-1 text-center break-all max-w-full">{user?.email}</p>
           </div>
 
           {/* App Nav Card */}
@@ -336,7 +337,7 @@ export default function ProfilePage() {
         </div>
 
         {/* RIGHT COLUMN */}
-        <div className="md:col-span-7 lg:col-span-8 space-y-6 sm:space-y-8">
+        <div className="md:col-span-7 lg:col-span-8 space-y-6 sm:space-y-8 min-w-0">
           
           {/* Body & Fitness Card */}
           <div className="bg-[#FFFFFF] rounded-2xl border border-[#E5E7EB] shadow-sm overflow-hidden">
@@ -360,8 +361,9 @@ export default function ProfilePage() {
             </h3>
             <div className="divide-y divide-[#E5E7EB]">
                <button 
+                type="button"
                 onClick={logout} 
-                className="w-full flex items-center justify-between px-5 py-4 hover:bg-red-50 transition text-left group"
+                className="w-full min-h-[48px] flex items-center justify-between px-5 py-4 hover:bg-red-50 transition text-left group"
                 aria-label="Log out"
                >
                  <div className="flex items-center gap-3 text-red-600">

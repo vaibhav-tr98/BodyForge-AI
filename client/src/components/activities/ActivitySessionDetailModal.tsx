@@ -55,14 +55,14 @@ export function ActivitySessionDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-2 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="session-detail-dialog-title"
     >
-      <div className="my-auto w-full max-w-2xl rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-xl overflow-hidden">
-        <div className="flex items-start justify-between gap-4 border-b border-[#E5E7EB] bg-[#F9FAFB] px-5 py-4">
-          <div>
+      <div className="my-auto w-full max-w-2xl rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-xl overflow-hidden flex flex-col max-h-sheet-safe pb-[env(safe-area-inset-bottom,0px)]">
+        <div className="flex items-start justify-between gap-4 border-b border-[#E5E7EB] bg-[#F9FAFB] px-4 sm:px-5 py-3.5 sm:py-4 shrink-0">
+          <div className="min-w-0">
             {session ? (
               <>
                 <div className="flex flex-wrap items-center gap-2">
@@ -84,7 +84,7 @@ export function ActivitySessionDetailModal({
                 </div>
                 <h2
                   id="session-detail-dialog-title"
-                  className="mt-1 text-lg font-bold text-[#111827]"
+                  className="mt-1 text-lg font-bold text-[#111827] truncate"
                 >
                   {session.activityName}
                 </h2>
@@ -104,13 +104,13 @@ export function ActivitySessionDetailModal({
             type="button"
             onClick={onClose}
             aria-label="Close session detail modal"
-            className="rounded-lg p-1.5 text-[#6B7280] hover:bg-[#E5E7EB]/60 hover:text-[#111827]"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-[#6B7280] hover:bg-[#E5E7EB]/60 hover:text-[#111827] shrink-0"
           >
             <X size={20} />
           </button>
         </div>
 
-        <div className="max-h-[75vh] overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
           {isLoading && !session ? (
             <div className="space-y-3 animate-pulse">
               <div className="h-5 w-48 rounded bg-[#E5E7EB]" />

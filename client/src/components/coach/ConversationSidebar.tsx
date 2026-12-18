@@ -215,7 +215,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
                         e.stopPropagation();
                         setConfirmDeleteId(conv._id);
                       }}
-                      className="opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-opacity cursor-pointer focus:opacity-100 focus:outline-hidden"
+                      className="opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 min-h-[36px] min-w-[36px] flex items-center justify-center p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-opacity cursor-pointer focus:opacity-100 focus:outline-hidden shrink-0"
                       aria-label={`Delete conversation ${conv.title}`}
                       title="Delete conversation"
                     >
@@ -243,7 +243,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
 
       {/* Mobile Drawer Overlay & Drawer */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Conversations drawer">
           {/* Backdrop */}
           <div
             className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity"
@@ -252,7 +252,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
           />
 
           {/* Drawer panel */}
-          <div className="fixed inset-y-0 left-0 w-72 max-w-[80vw] bg-white shadow-2xl z-10 flex flex-col">
+          <div className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-white shadow-2xl z-10 flex flex-col pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             {content}
           </div>
         </div>

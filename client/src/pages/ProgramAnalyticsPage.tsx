@@ -63,13 +63,13 @@ export default function ProgramAnalyticsPage() {
       <div className="flex items-center gap-3 pt-2">
         <Link
           to="/programs"
-          className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-2 text-[#6B7280] shadow-sm transition hover:bg-[#F1F3F5] hover:text-[#111827]"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-2 text-[#6B7280] shadow-sm transition hover:bg-[#F1F3F5] hover:text-[#111827] shrink-0"
           aria-label="Back to programs"
         >
           <ArrowLeft size={20} />
         </Link>
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#111827]">Program Analytics</h1>
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-3xl font-bold text-[#111827]">Program Analytics</h1>
           <p className="text-xs sm:text-sm text-[#6B7280] mt-0.5">
             Adherence metrics, session completion rates, and cumulative exercise volume
           </p>
@@ -77,7 +77,7 @@ export default function ProgramAnalyticsPage() {
       </div>
 
       {/* Adherence & Session Execution Grid */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:gap-4 grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4">
         {/* Adherence % */}
         <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-center gap-2 mb-2 text-[#6B7280]">
