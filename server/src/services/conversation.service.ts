@@ -11,6 +11,15 @@ import { env } from "../config/env";
 import logger from "../utils/logger";
 import { routeKnowledgeQuery } from "../utils/ragRouter";
 import { knowledgeRetrievalService } from "./knowledgeRetrieval.service";
+import { nutritionService } from "./nutrition.service";
+import type { NutritionTrackingStatus } from "../models/NutritionDayStatus";
+import type { NutritionDaySummary } from "../types/fitnessContext.types";
+import {
+  enforceConversationalNutritionCompleteness,
+  normalizeTrackingStatus,
+  resolveTargetNutritionDate,
+  shouldBufferIncompleteNutritionStream,
+} from "../utils/conversationalNutritionGuard";
 
 export interface ConversationPagination {
   page: number;
@@ -397,7 +406,108 @@ class ConversationService {
 
       // 6. Assemble personalized fitness context
       const fitnessContext = await fitnessContextService.assembleFitnessContext(userId);
-      const formattedFitness = fitnessContextService.formatContextForPrompt(fitnessContext);
+      const { relevantDate, isExplicitDate } = resolveTargetNutritionDate(trimmed, fitnessContext);
+      const recentSummaries: NutritionDaySummary[] = Array.isArray(
+        fitnessContext?.nutrition?.recentSummaries
+      )
+        ? [...fitnessContext.nutrition.recentSummaries]
+        : [];
+      let matchedSummary: NutritionDaySummary | null =
+        recentSummaries.find((s) => s.date === relevantDate) ?? null;
+
+      let resolvedTrackingStatus: NutritionTrackingStatus = normalizeTrackingStatus(
+        matchedSummary?.trackingStatus ??
+          (relevantDate === fitnessContext?.nutrition?.todayDate
+            ? fitnessContext.nutrition.todayTrackingStatus
+            : undefined)
+      );
+
+      // Read the authenticated user's NutritionDayStatus for the relevant date so live DB state
+      // always takes precedence over missing or stale cached context.
+      if (typeof nutritionService.getDayTrackingStatus === "function") {
+        try {
+          const dbStatus = await nutritionService.getDayTrackingStatus(userId, relevantDate);
+          if (dbStatus && (dbStatus !== "unknown" || !matchedSummary?.trackingStatus)) {
+            resolvedTrackingStatus = normalizeTrackingStatus(dbStatus);
+          }
+        } catch (statusErr) {
+          logger.warn("Failed to read NutritionDayStatus for conversation date; treating as unknown", {
+            userId,
+            relevantDate,
+            error: statusErr instanceof Error ? statusErr.message : String(statusErr),
+          });
+          resolvedTrackingStatus = "unknown";
+        }
+      }
+
+      if (isExplicitDate && !matchedSummary && typeof nutritionService.getSummary === "function") {
+        try {
+          const daySummary = await nutritionService.getSummary(userId, relevantDate);
+          if (daySummary) {
+            const targetCalories = fitnessContext?.nutrition?.targets?.calories ?? 0;
+            let computedStatus = "logged";
+            if (targetCalories > 0 && daySummary.totalCalories > 0) {
+              if (daySummary.totalCalories >= targetCalories) {
+                computedStatus = "target_reached";
+              } else if (daySummary.totalCalories >= targetCalories * 0.85) {
+                computedStatus = "on_track";
+              } else {
+                computedStatus = "below_target";
+              }
+            } else if (daySummary.entryCount === 0) {
+              computedStatus = "no_data";
+            }
+
+            if (daySummary.trackingStatus) {
+              resolvedTrackingStatus = normalizeTrackingStatus(daySummary.trackingStatus);
+            }
+
+            matchedSummary = {
+              date: daySummary.date,
+              calories: daySummary.totalCalories,
+              protein: daySummary.totalProtein,
+              carbs: daySummary.totalCarbs,
+              fat: daySummary.totalFat,
+              entryCount: daySummary.entryCount,
+              status: computedStatus,
+              trackingStatus: resolvedTrackingStatus,
+              isDayComplete: resolvedTrackingStatus === "complete",
+            };
+            recentSummaries.push(matchedSummary);
+          }
+        } catch (summaryErr) {
+          logger.warn("Failed to load summary for explicit nutrition date", {
+            userId,
+            relevantDate,
+            error: summaryErr instanceof Error ? summaryErr.message : String(summaryErr),
+          });
+        }
+      }
+
+      const enrichedFitnessContext = fitnessContext
+        ? {
+            ...fitnessContext,
+            nutrition: {
+              ...fitnessContext.nutrition,
+              todayDate: fitnessContext.nutrition?.todayDate || relevantDate,
+              todayTrackingStatus:
+                relevantDate === (fitnessContext.nutrition?.todayDate || relevantDate)
+                  ? resolvedTrackingStatus
+                  : fitnessContext.nutrition?.todayTrackingStatus ?? resolvedTrackingStatus,
+              recentSummaries: recentSummaries.map((s) =>
+                s.date === relevantDate
+                  ? {
+                      ...s,
+                      trackingStatus: resolvedTrackingStatus,
+                      isDayComplete: resolvedTrackingStatus === "complete",
+                    }
+                  : s
+              ),
+            },
+          }
+        : fitnessContext;
+
+      const formattedFitness = fitnessContextService.formatContextForPrompt(enrichedFitnessContext);
 
       // 6b. Bounded fitness knowledge RAG routing and retrieval
       let formattedEvidence: string | null = null;
@@ -453,14 +563,23 @@ class ConversationService {
       let responseText = "";
       let finishReason: string | undefined;
       let tokenCount: number | undefined;
+      const bufferStreamForNutritionGuard =
+        Boolean(options?.stream && options?.onChunk) &&
+        shouldBufferIncompleteNutritionStream(trimmed, resolvedTrackingStatus);
 
       try {
         if (options?.stream && options?.onChunk) {
+          const userOnChunk = options.onChunk;
+          const streamCallback = bufferStreamForNutritionGuard
+            ? async (_chunk: string) => {
+                // Buffer incomplete-day nutrition chunks until deterministic completeness sanitization runs.
+              }
+            : userOnChunk;
           const streamResult = await AIProvider.streamConversationalCoaching(
             userId,
             history,
             systemInstruction,
-            options.onChunk,
+            streamCallback,
             options.abortSignal
           );
           responseText = streamResult.text;
@@ -517,6 +636,20 @@ class ConversationService {
           genError,
           "AI coaching service temporarily unavailable. Please try again shortly."
         );
+      }
+
+      // 7b. Deterministically enforce incomplete/unconfirmed nutrition completeness before delivery
+      const completenessResult = enforceConversationalNutritionCompleteness({
+        responseText,
+        userMessage: trimmed,
+        trackingStatus: resolvedTrackingStatus,
+        relevantDate,
+        daySummary: matchedSummary,
+      });
+      responseText = completenessResult.text;
+
+      if (bufferStreamForNutritionGuard && options?.stream && options?.onChunk && responseText) {
+        await options.onChunk(responseText);
       }
 
       // 8. Persist assistant message ONLY after successful generation

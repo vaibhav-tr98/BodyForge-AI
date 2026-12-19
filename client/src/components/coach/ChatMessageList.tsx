@@ -50,10 +50,31 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     setShowScrollBottom(!near);
   }, []);
 
-  // Smoothly scroll to bottom
+  // Respect reduced motion user preference for programmatic scrolling
+  const getPreferredScrollBehavior = (requested: ScrollBehavior): ScrollBehavior => {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return "auto";
+    }
+    return requested;
+  };
+
+  // Smoothly scroll to bottom (instant when reduced motion is preferred)
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
-    bottomRef.current?.scrollIntoView({ behavior, block: "end" });
+    bottomRef.current?.scrollIntoView({
+      behavior: getPreferredScrollBehavior(behavior),
+      block: "end",
+    });
   }, []);
+
+  const handleJumpToLatest = () => {
+    setIsNearBottom(true);
+    setShowScrollBottom(false);
+    scrollToBottom("smooth");
+  };
 
   // Auto-scroll when new messages arrive or stream updates, IF user is already near bottom
   useEffect(() => {
@@ -88,7 +109,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 py-4 space-y-2 scroll-smooth"
+        className="flex-1 overflow-y-auto px-4 py-4 space-y-2 motion-safe:scroll-smooth"
         tabIndex={0}
         aria-label="Conversation messages"
       >
@@ -163,17 +184,22 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         <div ref={bottomRef} className="h-1" aria-hidden="true" />
       </div>
 
-      {/* Floating Scroll to Bottom Button */}
+      {/* Docked Non-Overlapping Jump-to-Latest Footer Bar */}
       {showScrollBottom && (
-        <button
-          type="button"
-          onClick={() => scrollToBottom("smooth")}
-          className="absolute bottom-4 right-6 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-700 shadow-md hover:bg-gray-50 hover:text-cyan-600 transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-cyan-500 z-10"
-          aria-label="Scroll to newest messages"
+        <div
+          data-testid="latest-messages-bar"
+          className="shrink-0 border-t border-gray-100 bg-white/95 backdrop-blur-xs px-4 py-1.5 flex justify-end"
         >
-          <ArrowDown className="w-3.5 h-3.5 text-cyan-600" aria-hidden="true" />
-          <span>Latest messages</span>
-        </button>
+          <button
+            type="button"
+            onClick={handleJumpToLatest}
+            className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-700 shadow-xs hover:bg-gray-50 hover:text-cyan-600 motion-safe:transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-cyan-500"
+            aria-label="Scroll to newest messages"
+          >
+            <ArrowDown className="w-3.5 h-3.5 text-cyan-600" aria-hidden="true" />
+            <span>Latest messages</span>
+          </button>
+        </div>
       )}
     </div>
   );

@@ -1,22 +1,24 @@
 import React, { useState, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import { ChevronLeft, ChevronRight, PieChart, Search, Edit2, Trash2, Plus, Info, AlertTriangle, Target, Activity } from "lucide-react";
+import { ChevronLeft, ChevronRight, PieChart, Search, Edit2, Trash2, Plus, Info, AlertTriangle, Target, Activity, CheckCircle2, Clock } from "lucide-react";
 import {
   getNutritionEntries,
   getTodayOverview,
   createNutritionEntry,
   updateNutritionEntry,
   deleteNutritionEntry,
-  searchFoods
+  searchFoods,
+  updateDayTrackingStatus
 } from "../services/nutrition.service";
 import { getErrorMessage } from "../services/api";
 import { getLocalDateString, shiftDateString, formatFriendlyDateLabel } from "../utils/date";
+import { syncNutritionCachesAfterEntryMutation } from "../utils/nutritionCache";
 import NaturalLanguageLogger from "../components/nutrition/NaturalLanguageLogger";
 import MealImageLogger from "../components/nutrition/MealImageLogger";
 import NutritionTrendsChart from "../components/nutrition/NutritionTrendsChart";
 import { NutritionAnalysisSection } from "../components/dashboard/NutritionAnalysisSection";
-import type { NutritionEntry, NutritionFood, UpdateNutritionEntryRequest } from "../types";
+import type { NutritionEntry, NutritionFood, NutritionTrackingStatus, UpdateNutritionEntryRequest } from "../types";
 
 function MacroBar({ label, consumed, target, color }: { label: string, consumed: number, target?: number, color: string }) {
   const percentage = target && target > 0 ? Math.min(100, Math.round((consumed / target) * 100)) : 0;
@@ -82,11 +84,9 @@ export default function NutritionPage() {
 
   const addMutation = useMutation({
     mutationFn: createNutritionEntry,
-    onSuccess: () => {
+    onSuccess: (created) => {
       toast.success("Entry logged!");
-      queryClient.invalidateQueries({ queryKey: ["nutrition"] });
-      queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
-      queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
+      syncNutritionCachesAfterEntryMutation(queryClient, [created?.date || date]);
       resetForm();
     },
     onError: (err) => {
@@ -96,11 +96,10 @@ export default function NutritionPage() {
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateNutritionEntryRequest }) => updateNutritionEntry(id, data),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       toast.success("Entry updated!");
-      queryClient.invalidateQueries({ queryKey: ["nutrition"] });
-      queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
-      queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
+      const dates = updated?.date ? [date, updated.date] : [date];
+      syncNutritionCachesAfterEntryMutation(queryClient, dates);
       resetForm();
     },
     onError: (err) => {
@@ -112,9 +111,29 @@ export default function NutritionPage() {
     mutationFn: deleteNutritionEntry,
     onSuccess: () => {
       toast.success("Entry deleted");
+      syncNutritionCachesAfterEntryMutation(queryClient, [date]);
+    },
+    onError: (err) => {
+      toast.error(getErrorMessage(err));
+    },
+  });
+
+  const dayStatusMutation = useMutation({
+    mutationFn: ({ targetDate, trackingStatus }: { targetDate: string; trackingStatus: NutritionTrackingStatus }) =>
+      updateDayTrackingStatus(targetDate, trackingStatus),
+    onSuccess: (res) => {
+      toast.success(
+        res.trackingStatus === "complete"
+          ? "Day marked complete for AI evaluation."
+          : res.trackingStatus === "partial"
+            ? "Day marked as partial / still logging."
+            : "Day tracking status cleared."
+      );
       queryClient.invalidateQueries({ queryKey: ["nutrition"] });
       queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
       queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
+      queryClient.invalidateQueries({ queryKey: ["ai-coaching"] });
+      queryClient.invalidateQueries({ queryKey: ["insight"] });
     },
     onError: (err) => {
       toast.error(getErrorMessage(err));
@@ -227,6 +246,11 @@ export default function NutritionPage() {
   // Derived values for presentation
   const consumedCals = overview?.nutrition?.calories || 0;
   const targetCals = overview?.targets?.calories || 0;
+  const trackingStatus: NutritionTrackingStatus = overview?.trackingStatus ?? "unknown";
+  const isDayComplete =
+    typeof overview?.isDayComplete === "boolean"
+      ? overview.isDayComplete
+      : trackingStatus === "complete";
 
   // React #310 Safety: Loading & Error states happen AFTER all hooks.
   return (
@@ -296,18 +320,18 @@ export default function NutritionPage() {
               <div className="flex-1 flex flex-col items-center sm:items-start">
                 <div className="flex items-center gap-2 mb-2">
                   <Activity className="text-amber-500" size={20} />
-                  <h3 className="text-sm font-bold text-[#111827] uppercase tracking-wide">Calories</h3>
+                  <h3 className="text-sm font-bold text-[#111827] uppercase tracking-wide">Calories (Est.)</h3>
                 </div>
                 <div className="flex items-baseline gap-2 mt-2">
                   <span className="text-4xl font-bold text-[#111827]">{consumedCals.toLocaleString()}</span>
                   {targetCals > 0 && (
-                    <span className="text-lg font-medium text-[#6B7280]">/ {targetCals.toLocaleString()} kcal</span>
+                    <span className="text-lg font-medium text-[#6B7280]">/ {targetCals.toLocaleString()} kcal est.</span>
                   )}
                 </div>
                 {targetCals > 0 && (
                   <div className="mt-3 text-sm font-bold text-amber-600 bg-amber-50 px-3 py-1 rounded-full inline-flex items-center gap-1.5 border border-amber-100">
                     <Target size={14} />
-                    {Math.max(0, targetCals - consumedCals).toLocaleString()} kcal remaining
+                    {Math.max(0, targetCals - consumedCals).toLocaleString()} kcal remaining (est.)
                   </div>
                 )}
               </div>
@@ -320,6 +344,70 @@ export default function NutritionPage() {
               </div>
             </div>
           ) : null}
+
+          {overview && (
+            <div
+              data-testid="nutrition-completeness-card"
+              className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  {isDayComplete ? (
+                    <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+                  ) : (
+                    <Clock size={18} className="text-amber-600 shrink-0" />
+                  )}
+                  <span
+                    data-testid="nutrition-tracking-badge"
+                    className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                      isDayComplete
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "bg-amber-50 text-amber-800 border border-amber-200"
+                    }`}
+                  >
+                    {isDayComplete
+                      ? "Day Confirmed Complete"
+                      : trackingStatus === "partial"
+                        ? "Partial Log (Still Logging)"
+                        : "Completeness Unconfirmed"}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-[#4B5563]">
+                  {isDayComplete
+                    ? "You marked all meals logged for this day. Logged foods and profile targets remain estimates."
+                    : "AI treats logged calories as incomplete/unconfirmed until you confirm all meals for this day are logged."}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={dayStatusMutation.isPending}
+                  onClick={() => dayStatusMutation.mutate({ targetDate: date, trackingStatus: "complete" })}
+                  aria-pressed={isDayComplete}
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition border ${
+                    isDayComplete
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : "bg-white text-[#111827] border-[#E5E7EB] hover:bg-[#F7F8FA]"
+                  }`}
+                >
+                  Mark Day Complete
+                </button>
+                <button
+                  type="button"
+                  disabled={dayStatusMutation.isPending}
+                  onClick={() => dayStatusMutation.mutate({ targetDate: date, trackingStatus: "partial" })}
+                  aria-pressed={trackingStatus === "partial"}
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition border ${
+                    trackingStatus === "partial"
+                      ? "bg-amber-500 text-white border-amber-500"
+                      : "bg-white text-[#374151] border-[#E5E7EB] hover:bg-[#F7F8FA]"
+                  }`}
+                >
+                  Still Logging (Partial)
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Meals Section */}
           <div>
@@ -544,7 +632,7 @@ export default function NutritionPage() {
                  <Target className="text-cyan-600" size={16} /> Daily Goal Status
                </h3>
                <p className="text-sm text-[#6B7280] font-medium leading-relaxed">
-                 You have consumed <span className="text-[#111827] font-bold">{overview.progress.caloriesPercent}%</span> of your calorie target, and <span className="text-[#111827] font-bold">{overview.progress.proteinPercent}%</span> of your daily protein target.
+                 You have consumed <span className="text-[#111827] font-bold">{overview.progress.caloriesPercent}%</span> of your estimated calorie target, and <span className="text-[#111827] font-bold">{overview.progress.proteinPercent}%</span> of your estimated daily protein target.
                </p>
              </div>
           )}

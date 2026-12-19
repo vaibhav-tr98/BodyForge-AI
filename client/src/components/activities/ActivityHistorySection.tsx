@@ -1,10 +1,13 @@
 import { useState } from "react";
 import {
   AlertCircle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Eye,
+  Filter,
   Footprints,
   Gauge,
   RefreshCw,
@@ -40,6 +43,14 @@ export function ActivityHistorySection({
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [page, setPage] = useState(1);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const activeFilterCount =
+    (activityType ? 1 : 0) +
+    (activitySlug ? 1 : 0) +
+    (status !== "completed" ? 1 : 0) +
+    (fromDate ? 1 : 0) +
+    (toDate ? 1 : 0);
 
   const dateRangeInvalid =
     Boolean(fromDate && toDate) && fromDate > toDate;
@@ -126,8 +137,48 @@ export function ActivityHistorySection({
         </div>
       </div>
 
+      {/* Mobile Filter Toggle & Active Summary */}
+      <div className="flex items-center justify-between gap-2 sm:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileFiltersOpen((prev) => !prev)}
+          aria-expanded={mobileFiltersOpen}
+          aria-controls="activity-history-filters"
+          data-testid="toggle-activity-filters"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold text-[#111827] shadow-2xs hover:bg-[#F9FAFB] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+        >
+          <Filter size={14} className="text-cyan-600" aria-hidden="true" />
+          <span>Filters</span>
+          {activeFilterCount > 0 && (
+            <span
+              data-testid="active-filter-count"
+              className="inline-flex items-center justify-center rounded-full bg-cyan-600 px-2 py-0.5 text-[10px] font-bold text-white"
+            >
+              {activeFilterCount}
+            </span>
+          )}
+          {mobileFiltersOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+
+        {activeFilterCount > 0 && (
+          <button
+            type="button"
+            onClick={resetFilters}
+            data-testid="mobile-reset-filters"
+            className="min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2 text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+          >
+            Reset Filters ({activeFilterCount})
+          </button>
+        )}
+      </div>
+
       {/* Filters bar */}
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-5">
+      <div
+        id="activity-history-filters"
+        className={`${
+          mobileFiltersOpen ? "grid" : "hidden"
+        } sm:grid grid-cols-1 gap-3 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-5`}
+      >
         <div>
           <label
             htmlFor="history-filter-type"

@@ -60,7 +60,7 @@ export default function DashboardPage() {
               <h2 className="text-xs font-bold tracking-wider text-cyan-600 uppercase mb-1">
                 Workout in Progress
               </h2>
-              <h3 className="text-lg font-bold text-[#111827] mb-1 truncate">
+              <h3 className="text-lg font-bold text-[#111827] mb-1 break-words [overflow-wrap:anywhere]">
                 {typeof activeWorkout.workout === 'object' && activeWorkout.workout ? activeWorkout.workout.name : "Active Session"}
               </h3>
               <p className="text-sm text-[#6B7280] mb-5">
@@ -101,7 +101,7 @@ export default function DashboardPage() {
                 {recentWorkouts.slice(0, 3).map((rw) => (
                   <div key={rw.id} className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 flex items-center justify-between gap-3 shadow-sm min-w-0">
                     <div className="min-w-0 flex-1">
-                      <h4 className="font-semibold text-[#111827] truncate">{rw.workoutName || "Workout"}</h4>
+                      <h4 className="font-semibold text-[#111827] break-words [overflow-wrap:anywhere]">{rw.workoutName || "Workout"}</h4>
                       <p className="text-xs text-[#6B7280] mt-1">{formatDateRelative(new Date(rw.completedAt))}</p>
                     </div>
                     <div className="text-right shrink-0">

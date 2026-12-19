@@ -322,4 +322,33 @@ describe("WorkoutSessionPage — Authenticated Offline Queue User Attribution & 
     expect(queue).toHaveLength(0);
     expect(toast.error).toHaveBeenCalled();
   });
+
+  it("preserves optional per-set RIR inside the offline mutation queue", async () => {
+    setSyncUserId("user-auth-1");
+    mockQuerySession = {
+      ...makeSessionFixture("user-auth-1"),
+      exercises: [
+        {
+          exerciseName: "Bench Press",
+          plannedSets: 2,
+          plannedReps: 8,
+          plannedWeight: 80,
+          sets: [
+            { setNumber: 1, weight: 80, reps: 8, completed: true, rir: 0 },
+            { setNumber: 2, weight: 80, reps: 7, completed: true, rir: 2 },
+          ],
+        },
+      ],
+    };
+
+    mountWorkoutSessionPage();
+    await capturedUpdateHandlers.onError?.(new Error("offline"), mockQuerySession);
+
+    const queue = await getQueue();
+    expect(queue).toHaveLength(1);
+    expect(queue[0].payload.exercises[0].sets).toEqual([
+      { setNumber: 1, weight: 80, reps: 8, completed: true, rir: 0 },
+      { setNumber: 2, weight: 80, reps: 7, completed: true, rir: 2 },
+    ]);
+  });
 });

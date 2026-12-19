@@ -4,10 +4,16 @@ import { Sparkles, X, AlertCircle, Check } from "lucide-react";
 import toast from "react-hot-toast";
 import { analyzeLog, createNutritionEntry } from "../../services/nutrition.service";
 import { getErrorMessage } from "../../services/api";
+import { syncNutritionCachesAfterEntryMutation } from "../../utils/nutritionCache";
+import type { AnalyzeLogFoodCandidate, AnalyzeLogProposalItem } from "../../types";
+
+type ReviewableLogProposalItem = AnalyzeLogProposalItem & {
+  confirmedCandidate: AnalyzeLogFoodCandidate | null;
+};
 
 export default function NaturalLanguageLogger({ date }: { date: string }) {
   const [text, setText] = useState("");
-  const [proposals, setProposals] = useState<any[]>([]);
+  const [proposals, setProposals] = useState<ReviewableLogProposalItem[]>([]);
   const [noFoodDetected, setNoFoodDetected] = useState(false);
   const isSubmittingRef = useRef(false);
 
@@ -22,8 +28,8 @@ export default function NaturalLanguageLogger({ date }: { date: string }) {
         return;
       }
       setNoFoodDetected(false);
-      const mapped = data.proposals.map((p: any) => {
-        const candidate = p.candidates.find((c: any) => c.food._id === p.selectedCandidateId) || p.candidates[0] || null;
+      const mapped: ReviewableLogProposalItem[] = data.proposals.map((p) => {
+        const candidate = p.candidates.find((c) => c.food._id === p.selectedCandidateId) || p.candidates[0] || null;
         return {
           ...p,
           confirmedCandidate: candidate
@@ -41,7 +47,10 @@ export default function NaturalLanguageLogger({ date }: { date: string }) {
       if (isSubmittingRef.current) return;
       isSubmittingRef.current = true;
       try {
-        const validItems = proposals.filter(p => p.status !== "not_found" && p.confirmedCandidate);
+        const validItems = proposals.filter(
+          (p): p is ReviewableLogProposalItem & { confirmedCandidate: AnalyzeLogFoodCandidate } =>
+            p.status !== "not_found" && p.confirmedCandidate !== null
+        );
         if (validItems.length === 0) {
           throw new Error("No matched foods available to log.");
         }
@@ -59,9 +68,7 @@ export default function NaturalLanguageLogger({ date }: { date: string }) {
     },
     onSuccess: () => {
       toast.success("Meal logged successfully!");
-      queryClient.invalidateQueries({ queryKey: ["nutrition"] });
-      queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
-      queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
+      syncNutritionCachesAfterEntryMutation(queryClient, [date]);
       setProposals([]);
       setText("");
       setNoFoodDetected(false);
@@ -80,8 +87,11 @@ export default function NaturalLanguageLogger({ date }: { date: string }) {
 
   const handleCandidateChange = (index: number, candidateId: string) => {
     const updated = [...proposals];
-    const candidate = updated[index].candidates.find((c: any) => c.food._id === candidateId);
-    updated[index].confirmedCandidate = candidate;
+    const candidate = updated[index].candidates.find((c) => c.food._id === candidateId) ?? null;
+    updated[index] = {
+      ...updated[index],
+      confirmedCandidate: candidate,
+    };
     setProposals(updated);
   };
 
@@ -146,7 +156,7 @@ export default function NaturalLanguageLogger({ date }: { date: string }) {
                     onChange={(e) => handleCandidateChange(i, e.target.value)}
                     className="w-full bg-[#FFFFFF] border border-[#E5E7EB] rounded-lg p-3 text-[#111827] text-sm font-medium focus:outline-none focus:border-cyan-500 mb-3 min-h-[44px]"
                   >
-                    {proposal.candidates.map((c: any) => (
+                    {proposal.candidates.map((c) => (
                       <option key={c.food._id} value={c.food._id}>
                         {c.food.name}
                       </option>

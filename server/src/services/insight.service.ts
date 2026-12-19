@@ -1,6 +1,7 @@
 import { analyticsService } from "./analytics.service";
 import { workoutRecommendationService } from "./workoutRecommendation.service";
 import { nutritionService } from "./nutrition.service";
+import { INCOMPLETE_NUTRITION_NOTICE } from "../types/nutritionAnalysis.types";
 import { BodyForgeInsightDTO, InsightType, InsightPriority } from "../types/insight.types";
 import logger from "../utils/logger";
 
@@ -42,7 +43,31 @@ class InsightService {
         };
       }
 
-      // Priority 3: nutrition.status === "below_target"
+      // Priority 3: nutrition completeness & below-target awareness
+      const hasExplicitTrackingStatus = nutritionOverview.trackingStatus !== undefined;
+      const isDayComplete = nutritionOverview.trackingStatus === "complete";
+      const hasLoggedCaloriesOrProtein =
+        typeof nutritionOverview.entryCount === "number"
+          ? nutritionOverview.entryCount > 0
+          : (nutritionOverview.nutrition?.calories ?? 0) > 0 || (nutritionOverview.nutrition?.protein ?? 0) > 0;
+
+      if (hasExplicitTrackingStatus && !isDayComplete) {
+        return {
+          type: "nutrition_gap",
+          priority: "low",
+          title: hasLoggedCaloriesOrProtein ? "Nutrition log in progress" : "Log today's meals",
+          message: hasLoggedCaloriesOrProtein
+            ? `${INCOMPLETE_NUTRITION_NOTICE} Daily targets remain profile-based estimates.`
+            : "No meals logged yet today. Log meals as you go and confirm when your day is complete (targets are estimates).",
+          context: {
+            readinessScore: readiness?.overallScore,
+            workoutName: workoutRec.recommendation?.workoutName,
+            nutritionStatus: nutritionOverview.trackingStatus,
+            proteinPercent: nutritionOverview.progress?.proteinPercent,
+          }
+        };
+      }
+
       if (nutritionOverview.status.protein === "below_target" || nutritionOverview.status.calories === "below_target") {
         const isProteinBelow = nutritionOverview.status.protein === "below_target";
         

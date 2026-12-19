@@ -1,3 +1,5 @@
+import type { NutritionTrackingStatus } from "../models/NutritionDayStatus";
+
 export interface CoachingContext {
   date: string;
   userProfile: {
@@ -23,6 +25,9 @@ export interface CoachingContext {
     proteinConsumed: number;
     proteinTarget: number | null;
     status: string | null;
+    trackingStatus: NutritionTrackingStatus;
+    isDayComplete: boolean;
+    targetsAreEstimates: boolean;
   } | null;
   progress: {
     currentWeight: number | null;

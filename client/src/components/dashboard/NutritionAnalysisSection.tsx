@@ -110,6 +110,9 @@ export const NutritionAnalysisSection: React.FC<NutritionAnalysisSectionProps> =
             </p>
           </div>
         )}
+        <p className="text-[11px] font-medium text-[#6B7280] pt-1">
+          Logged food calories/macros and daily calorie/protein targets are profile-based estimates. Confirm when your day is complete for full-day interpretation.
+        </p>
       </div>
     </div>
   );

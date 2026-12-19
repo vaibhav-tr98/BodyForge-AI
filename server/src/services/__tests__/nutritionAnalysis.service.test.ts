@@ -128,4 +128,82 @@ describe("NutritionAnalysisService", () => {
     expect(callArgs.date).toBe(date); // Date isolation
     expect(nutritionService.getSummary).toHaveBeenCalledWith(userId, date); // User and date isolation
   });
+
+  it("enforces incomplete/unconfirmed notice for partial and unknown logs without diagnosing severe under-eating", async () => {
+    const partialSummary = {
+      date,
+      totalCalories: 358,
+      totalProtein: 24,
+      totalCarbs: 30,
+      totalFat: 12,
+      entryCount: 1,
+      trackingStatus: "partial",
+      isDayComplete: false,
+    };
+    (nutritionService.getSummary as jest.Mock).mockResolvedValue(partialSummary);
+    (nutritionTargetService.calculateTargets as jest.Mock).mockReturnValue({ calories: 2200, protein: 160 });
+    (AIProvider.generateNutritionAnalysis as jest.Mock).mockResolvedValue({
+      summary: "You logged 358 kcal from lunch.",
+      positives: ["Good start logging your meal"],
+      attention: [],
+      nextAction: "Log your remaining meals.",
+    });
+
+    const partialResult = await nutritionAnalysisService.getNutritionAnalysis(userId, date);
+    expect(partialResult.summary).toContain(
+      "Your logged food intake is currently incomplete or unconfirmed. I cannot accurately assess your full-day calorie intake yet."
+    );
+    const partialContext = (AIProvider.generateNutritionAnalysis as jest.Mock).mock.calls[0][1];
+    expect(partialContext.trackingStatus).toBe("partial");
+    expect(partialContext.isDayComplete).toBe(false);
+    expect(partialContext.targetsAreEstimates).toBe(true);
+    expect(partialContext.valuesAreEstimates).toBe(true);
+
+    jest.clearAllMocks();
+    (userRepository.findById as jest.Mock).mockResolvedValue({ _id: userId, fitnessGoal: "lose_fat" });
+    (workoutRecommendationService.getTodayRecommendation as jest.Mock).mockResolvedValue({ recommendation: null });
+    (aiAnalysisCacheRepository.findValid as jest.Mock).mockResolvedValue(null);
+    (nutritionService.getSummary as jest.Mock).mockResolvedValue({
+      ...partialSummary,
+      trackingStatus: "unknown",
+    });
+    (AIProvider.generateNutritionAnalysis as jest.Mock).mockResolvedValue({
+      summary: "Partial meal details reviewed.",
+      positives: [],
+      attention: [],
+      nextAction: "Confirm day completeness when done.",
+    });
+
+    const unknownResult = await nutritionAnalysisService.getNutritionAnalysis(userId, date);
+    expect(unknownResult.summary).toContain(
+      "Your logged food intake is currently incomplete or unconfirmed. I cannot accurately assess your full-day calorie intake yet."
+    );
+  });
+
+  it("allows interpreting full-day totals when user explicitly marks day complete", async () => {
+    (nutritionService.getSummary as jest.Mock).mockResolvedValue({
+      date,
+      totalCalories: 2150,
+      totalProtein: 165,
+      totalCarbs: 220,
+      totalFat: 65,
+      entryCount: 4,
+      trackingStatus: "complete",
+      isDayComplete: true,
+    });
+    (nutritionTargetService.calculateTargets as jest.Mock).mockReturnValue({ calories: 2200, protein: 160 });
+    (AIProvider.generateNutritionAnalysis as jest.Mock).mockResolvedValue({
+      summary: "Full-day estimated totals are right near your calorie target.",
+      positives: ["Strong protein intake"],
+      attention: [],
+      nextAction: "Keep tomorrow consistent.",
+    });
+
+    const completeResult = await nutritionAnalysisService.getNutritionAnalysis(userId, date);
+    expect(completeResult.summary).toBe("Full-day estimated totals are right near your calorie target.");
+    expect(completeResult.summary).not.toContain("incomplete or unconfirmed");
+    const callArgs = (AIProvider.generateNutritionAnalysis as jest.Mock).mock.calls[0][1];
+    expect(callArgs.trackingStatus).toBe("complete");
+    expect(callArgs.isDayComplete).toBe(true);
+  });
 });

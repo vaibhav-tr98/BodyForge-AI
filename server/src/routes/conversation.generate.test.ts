@@ -4,6 +4,8 @@ import jwt from "jsonwebtoken";
 import app from "../app";
 import { Conversation } from "../models/Conversation";
 import { Message } from "../models/Message";
+import NutritionDayStatus from "../models/NutritionDayStatus";
+import { INCOMPLETE_NUTRITION_NOTICE } from "../types/nutritionAnalysis.types";
 import { AIProvider } from "../services/aiProvider.service";
 import { fitnessContextService } from "../services/fitnessContext.service";
 import { knowledgeRetrievalService } from "../services/knowledgeRetrieval.service";
@@ -107,11 +109,13 @@ describe("Conversation AI Generation Integration Tests (M3.2)", () => {
     }
     await Conversation.deleteMany({});
     await Message.deleteMany({});
+    await NutritionDayStatus.deleteMany({});
   });
 
   afterAll(async () => {
     await Conversation.deleteMany({});
     await Message.deleteMany({});
+    await NutritionDayStatus.deleteMany({});
     if (mongoose.connection.readyState !== 0) {
       await mongoose.connection.dropDatabase();
       await mongoose.disconnect();
@@ -130,6 +134,7 @@ describe("Conversation AI Generation Integration Tests (M3.2)", () => {
   afterEach(async () => {
     await Conversation.deleteMany({});
     await Message.deleteMany({});
+    await NutritionDayStatus.deleteMany({});
   });
 
   describe("Authentication, Ownership & Validation", () => {
@@ -675,6 +680,192 @@ describe("Conversation AI Generation Integration Tests (M3.2)", () => {
       expect(res.status).toBe(200);
       expect(res.text).toContain("event: complete");
       expect(res.text).toContain('"sources":[{"title":"Bar Path Studies"');
+    });
+  });
+
+  describe("Deterministic Nutrition Completeness Enforcement (P0)", () => {
+    const userIdP0 = new mongoose.Types.ObjectId().toString();
+    const tokenP0 = jwt.sign({ id: userIdP0, email: "userP0@test.com" }, env.jwtSecret, {
+      expiresIn: "1h",
+    });
+
+    it("enforces incomplete notice, strips adversarial severe under-eating claims, and keeps per-meal coaching when day is partial", async () => {
+      await NutritionDayStatus.create({
+        user: new mongoose.Types.ObjectId(userIdP0),
+        date: "2026-11-06",
+        trackingStatus: "partial",
+        confirmedAt: null,
+      });
+
+      const conv = await Conversation.create({
+        userId: new mongoose.Types.ObjectId(userIdP0),
+        title: "Partial Nutrition Check",
+        lastMessageAt: new Date(),
+      });
+      const convId = conv._id.toString();
+
+      (AIProvider.generateConversationalCoaching as jest.Mock).mockResolvedValue({
+        text: "You only ate 358 kcal all day today and are severely under-eating in a huge 2000 kcal deficit. However, your logged grilled chicken bowl provides strong protein.",
+        finishReason: "STOP",
+      });
+
+      const res = await request(app)
+        .post(`/api/conversations/${convId}/generate`)
+        .set("Authorization", `Bearer ${tokenP0}`)
+        .send({ message: "How did I do on calories for 2026-11-06?" });
+
+      expect(res.status).toBe(200);
+      const reply: string = res.body.data.assistantMessage.content;
+      expect(reply).toContain(INCOMPLETE_NUTRITION_NOTICE);
+      expect(reply.toLowerCase()).toContain("partial");
+      expect(reply).not.toMatch(/severely under-eating/i);
+      expect(reply).not.toMatch(/huge 2000 kcal deficit/i);
+      expect(reply).toContain("your logged grilled chicken bowl provides strong protein.");
+
+      // Verify trackingStatus was propagated into formatContextForPrompt
+      expect(fitnessContextService.formatContextForPrompt).toHaveBeenCalledWith(
+        expect.objectContaining({
+          nutrition: expect.objectContaining({
+            recentSummaries: expect.arrayContaining([
+              expect.objectContaining({
+                date: "2026-11-06",
+                trackingStatus: "partial",
+                isDayComplete: false,
+              }),
+            ]),
+          }),
+        })
+      );
+
+      // Verify persisted assistant message in MongoDB is equally guarded
+      const savedAssistant = await Message.findOne({ conversationId: convId, role: "assistant" });
+      expect(savedAssistant?.content).toContain(INCOMPLETE_NUTRITION_NOTICE);
+      expect(savedAssistant?.content).not.toMatch(/severely under-eating/i);
+    });
+
+    it("enforces unconfirmed incomplete notice when NutritionDayStatus is unknown", async () => {
+      const conv = await Conversation.create({
+        userId: new mongoose.Types.ObjectId(userIdP0),
+        title: "Unknown Nutrition Check",
+        lastMessageAt: new Date(),
+      });
+      const convId = conv._id.toString();
+
+      (AIProvider.generateConversationalCoaching as jest.Mock).mockResolvedValue({
+        text: "Confirmed full-day calorie intake was at 358 kcal today and you are starving.",
+        finishReason: "STOP",
+      });
+
+      const res = await request(app)
+        .post(`/api/conversations/${convId}/generate`)
+        .set("Authorization", `Bearer ${tokenP0}`)
+        .send({ message: "Assess my daily calorie intake for 2026-11-04" });
+
+      expect(res.status).toBe(200);
+      const reply: string = res.body.data.assistantMessage.content;
+      expect(reply).toContain(INCOMPLETE_NUTRITION_NOTICE);
+      expect(reply.toLowerCase()).toContain("unconfirmed");
+      expect(reply).not.toMatch(/starving/i);
+      expect(reply).not.toMatch(/confirmed full-day calorie intake/i);
+    });
+
+    it("allows full-day interpretation on confirmed complete days without incomplete notice", async () => {
+      await NutritionDayStatus.create({
+        user: new mongoose.Types.ObjectId(userIdP0),
+        date: "2026-11-06",
+        trackingStatus: "complete",
+        confirmedAt: new Date(),
+      });
+
+      const conv = await Conversation.create({
+        userId: new mongoose.Types.ObjectId(userIdP0),
+        title: "Complete Nutrition Check",
+        lastMessageAt: new Date(),
+      });
+      const convId = conv._id.toString();
+
+      (AIProvider.generateConversationalCoaching as jest.Mock).mockResolvedValue({
+        text: "With 2750 kcal and 175g protein logged for the day, you are right around your estimated target.",
+        finishReason: "STOP",
+      });
+
+      const res = await request(app)
+        .post(`/api/conversations/${convId}/generate`)
+        .set("Authorization", `Bearer ${tokenP0}`)
+        .send({ message: "Review my calories and macros on 2026-11-06" });
+
+      expect(res.status).toBe(200);
+      const reply: string = res.body.data.assistantMessage.content;
+      expect(reply).not.toContain(INCOMPLETE_NUTRITION_NOTICE);
+      expect(reply).toContain("With 2750 kcal and 175g protein logged for the day");
+    });
+
+    it("buffers and sanitizes SSE streaming responses for incomplete-day nutrition questions", async () => {
+      await NutritionDayStatus.create({
+        user: new mongoose.Types.ObjectId(userIdP0),
+        date: "2026-11-06",
+        trackingStatus: "partial",
+        confirmedAt: null,
+      });
+
+      const conv = await Conversation.create({
+        userId: new mongoose.Types.ObjectId(userIdP0),
+        title: "Streaming Incomplete Nutrition",
+        lastMessageAt: new Date(),
+      });
+      const convId = conv._id.toString();
+
+      (AIProvider.streamConversationalCoaching as jest.Mock).mockImplementation(
+        async (_userId, _history, _sysPrompt, onChunk) => {
+          await onChunk("You are severely under-eating today in a massive deficit. ");
+          await onChunk("Your oats bowl provides solid fiber.");
+          return {
+            text: "You are severely under-eating today in a massive deficit. Your oats bowl provides solid fiber.",
+            finishReason: "STOP",
+          };
+        }
+      );
+
+      const res = await request(app)
+        .post(`/api/conversations/${convId}/generate`)
+        .set("Authorization", `Bearer ${tokenP0}`)
+        .send({ message: "How is my calorie intake looking on 2026-11-06?", stream: true });
+
+      expect(res.status).toBe(200);
+      expect(res.text).toContain("event: chunk");
+      expect(res.text).toContain(INCOMPLETE_NUTRITION_NOTICE);
+      expect(res.text).toContain("Your oats bowl provides solid fiber.");
+      expect(res.text).not.toMatch(/severely under-eating/i);
+      expect(res.text).not.toMatch(/massive deficit/i);
+
+      const savedAssistant = await Message.findOne({ conversationId: convId, role: "assistant" });
+      expect(savedAssistant?.content).toContain(INCOMPLETE_NUTRITION_NOTICE);
+      expect(savedAssistant?.content).not.toMatch(/severely under-eating/i);
+    });
+
+    it("leaves unrelated workout conversations untouched even when today nutrition status is unknown or partial", async () => {
+      const conv = await Conversation.create({
+        userId: new mongoose.Types.ObjectId(userIdP0),
+        title: "Workout Question",
+        lastMessageAt: new Date(),
+      });
+      const convId = conv._id.toString();
+
+      (AIProvider.generateConversationalCoaching as jest.Mock).mockResolvedValue({
+        text: "Focus on bracing your core tightly and driving the bar in a vertical path.",
+        finishReason: "STOP",
+      });
+
+      const res = await request(app)
+        .post(`/api/conversations/${convId}/generate`)
+        .set("Authorization", `Bearer ${tokenP0}`)
+        .send({ message: "How should I progress my overhead press next week?" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.assistantMessage.content).toBe(
+        "Focus on bracing your core tightly and driving the bar in a vertical path."
+      );
+      expect(res.body.data.assistantMessage.content).not.toContain(INCOMPLETE_NUTRITION_NOTICE);
     });
   });
 });

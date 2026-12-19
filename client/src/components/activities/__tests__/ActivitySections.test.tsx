@@ -28,9 +28,11 @@ interface ElementProps {
   disabled?: boolean;
   "aria-label"?: string;
   "aria-pressed"?: boolean;
+  "aria-expanded"?: boolean;
   "data-filter-type"?: string;
   "data-activity-slug"?: string;
   "data-session-id"?: string;
+  "data-testid"?: string;
   onChange?: (event: { target: { value: string } }) => void;
   onClick?: () => void;
   onSubmit?: (event: { preventDefault: () => void }) => void;
@@ -747,6 +749,77 @@ describe("Activities UI Components", () => {
       expect(detailHtml).toContain("Snapshot Slug");
       expect(detailHtml).toContain("walking");
       detailRunner.unmount();
+    });
+
+    it("provides accessible collapsible mobile filter bar with active filter count and Reset Filters", () => {
+      const historyCalls: unknown[] = [];
+      jest
+        .spyOn(useActivitiesHooks, "useActivitySessionHistory")
+        .mockImplementation((filters) => {
+          historyCalls.push(filters);
+          return {
+            data: {
+              sessions: [COMPLETED_WALK_SESSION],
+              total: 1,
+              page: 1,
+              limit: 10,
+              totalPages: 1,
+            },
+            isLoading: false,
+            isError: false,
+            error: null,
+            refetch: jest.fn(),
+          } as unknown as ReturnType<typeof useActivitiesHooks.useActivitySessionHistory>;
+        });
+
+      const runner = createHookRunner(() =>
+        ActivityHistorySection({
+          activities: SAMPLE_ACTIVITIES,
+          onSelectSession: jest.fn(),
+        })
+      );
+
+      let tree = runner.render();
+      let html = renderToStaticMarkup(tree);
+      expect(html).toContain('aria-expanded="false"');
+      expect(html).toContain("hidden sm:grid");
+
+      // Expand mobile filters
+      const toggleBtn = expandAndFind(
+        tree,
+        (el) => el.props["data-testid"] === "toggle-activity-filters"
+      )[0];
+      expect(toggleBtn).toBeDefined();
+      toggleBtn.props.onClick?.();
+      tree = runner.render();
+      html = renderToStaticMarkup(tree);
+      expect(html).toContain('aria-expanded="true"');
+      expect(html).not.toContain("hidden sm:grid");
+
+      // Select Activity Type filter -> badge shows "1" active and Reset button cleans up
+      const typeSelect = expandAndFind(
+        tree,
+        (el) => el.props.id === "history-filter-type"
+      )[0];
+      typeSelect.props.onChange?.({ target: { value: "cardio" } });
+      tree = runner.render();
+      expect(renderToStaticMarkup(tree)).toContain('data-testid="active-filter-count"');
+      expect(historyCalls[historyCalls.length - 1]).toMatchObject({ activityType: "cardio" });
+
+      const resetBtn = expandAndFind(
+        tree,
+        (el) =>
+          el.type === "button" &&
+          getElementText(el.props.children) === "Reset Filters"
+      )[0];
+      resetBtn.props.onClick?.();
+      const resetHtml = renderToStaticMarkup(runner.render());
+      expect(resetHtml).not.toContain('data-testid="active-filter-count"');
+      expect(historyCalls[historyCalls.length - 1]).toMatchObject({
+        activityType: "",
+        status: "completed",
+      });
+      runner.unmount();
     });
   });
 });

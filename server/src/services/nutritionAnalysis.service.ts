@@ -1,4 +1,5 @@
-import { NutritionAnalysisContext, NutritionAnalysisDTO } from "../types/nutritionAnalysis.types";
+import { INCOMPLETE_NUTRITION_NOTICE, NutritionAnalysisContext, NutritionAnalysisDTO } from "../types/nutritionAnalysis.types";
+import type { NutritionTrackingStatus } from "../models/NutritionDayStatus";
 import { AIProvider } from "./aiProvider.service";
 import { normalizeGeminiError } from "../utils/geminiError";
 import { AppError } from "../errors/AppError";
@@ -64,6 +65,9 @@ export class NutritionAnalysisService {
     }
 
     const workoutRec = await workoutRecommendationService.getTodayRecommendation(userId, date);
+    const hasExplicitTrackingStatus = summary.trackingStatus !== undefined;
+    const trackingStatus: NutritionTrackingStatus = summary.trackingStatus ?? "unknown";
+    const isDayComplete = trackingStatus === "complete";
 
     const context: NutritionAnalysisContext = {
       date,
@@ -77,6 +81,11 @@ export class NutritionAnalysisService {
       fatConsumed: summary.totalFat,
       fitnessGoal: user.fitnessGoal ?? null,
       nutritionStatus,
+      trackingStatus,
+      isDayComplete,
+      loggedEntryCount: typeof summary.entryCount === "number" ? summary.entryCount : null,
+      valuesAreEstimates: true,
+      targetsAreEstimates: targets !== null,
       workoutRecommendationName: workoutRec.recommendation?.workoutName ?? null,
     };
 
@@ -95,9 +104,17 @@ export class NutritionAnalysisService {
 
     // --- Gemini call ---
     try {
-      const aiResponse = abortSignal
+      const rawResponse = abortSignal
         ? await AIProvider.generateNutritionAnalysis(userId, context, { abortSignal })
         : await AIProvider.generateNutritionAnalysis(userId, context);
+
+      const aiResponse: NutritionAnalysisDTO =
+        hasExplicitTrackingStatus && !isDayComplete && !rawResponse.summary.includes(INCOMPLETE_NUTRITION_NOTICE)
+          ? {
+              ...rawResponse,
+              summary: `${INCOMPLETE_NUTRITION_NOTICE}${rawResponse.summary ? ` ${rawResponse.summary}` : ""}`,
+            }
+          : rawResponse;
 
       // Save to cache only on success
       await aiAnalysisCacheRepository.save({

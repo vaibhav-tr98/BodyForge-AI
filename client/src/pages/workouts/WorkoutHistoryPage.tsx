@@ -161,9 +161,9 @@ export default function WorkoutHistoryPage() {
                   to={`/workouts/session/${session.id}/detail`}
                   className={`group flex flex-col sm:flex-row justify-between gap-4 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm transition hover:border-cyan-500 hover:shadow-md ${isFetching ? 'opacity-70 pointer-events-none' : ''}`}
                 >
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-3 mb-2">
-                      <h3 className={`text-lg font-bold truncate ${isDeleted ? 'text-[#6B7280] italic' : 'text-[#111827] group-hover:text-cyan-600 transition-colors'}`}>
+                      <h3 className={`text-lg font-bold break-words [overflow-wrap:anywhere] ${isDeleted ? 'text-[#6B7280] italic' : 'text-[#111827] group-hover:text-cyan-600 transition-colors'}`}>
                         {workoutName}
                       </h3>
                       {isCompleted && (

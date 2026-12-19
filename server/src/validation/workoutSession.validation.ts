@@ -28,14 +28,48 @@ export const startSessionSchema = z.object({
     .optional(),
 });
 
+const optionalRirSchema = z
+  .number({ message: "RIR must be a number between 0 and 10" })
+  .int("RIR must be an integer")
+  .min(0, "RIR must be >= 0")
+  .max(10, "RIR must be <= 10")
+  .nullable()
+  .optional();
+
+type ValidatedSessionSet = {
+  setNumber: number;
+  weight: number;
+  reps: number;
+  completed: boolean;
+  rir?: number;
+};
+
+type ValidatedPreviousSet = {
+  setNumber: number;
+  weight: number;
+  reps: number;
+  rir?: number;
+};
+
 export const sessionSetSchema = z
   .object({
     setNumber: z.number().int().min(1, "Set number must be >= 1"),
     weight: z.number().min(0, "Weight must be >= 0"),
     reps: z.number().int().min(1, "Reps must be >= 1"),
     completed: z.boolean(),
+    rir: optionalRirSchema,
   })
-  .strict();
+  .strict()
+  .transform((set): ValidatedSessionSet => {
+    if (set.rir === null || set.rir === undefined) {
+      const { rir: _omitted, ...rest } = set;
+      return rest;
+    }
+    return {
+      ...set,
+      rir: set.rir,
+    };
+  });
 
 export const sessionExerciseSchema = z
   .object({
@@ -48,6 +82,28 @@ export const sessionExerciseSchema = z
         reason: z.string(),
         previousWeight: z.number().optional(),
         previousReps: z.number().optional(),
+        previousTotalReps: z.number().optional(),
+        previousSets: z
+          .array(
+            z
+              .object({
+                setNumber: z.number().int().min(1),
+                weight: z.number().min(0),
+                reps: z.number().min(1),
+                rir: optionalRirSchema,
+              })
+              .transform((prevSet): ValidatedPreviousSet => {
+                if (prevSet.rir === null || prevSet.rir === undefined) {
+                  const { rir: _omitted, ...rest } = prevSet;
+                  return rest;
+                }
+                return {
+                  ...prevSet,
+                  rir: prevSet.rir,
+                };
+              })
+          )
+          .optional(),
       })
       .optional(),
     sets: z.array(sessionSetSchema).max(50, "Maximum of 50 sets allowed per exercise"),

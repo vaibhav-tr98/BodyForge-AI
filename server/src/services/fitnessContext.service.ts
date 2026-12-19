@@ -4,6 +4,7 @@ import { programRepository } from "../repositories/program.repository";
 import { analyticsService } from "./analytics.service";
 import { nutritionService } from "./nutrition.service";
 import { nutritionTargetService } from "./nutritionTarget.service";
+import type { NutritionTrackingStatus } from "../models/NutritionDayStatus";
 import { DateEngine } from "../utils/dateEngine";
 import {
   FitnessContext,
@@ -183,7 +184,18 @@ export class FitnessContextService {
 
     const recentSummaries: NutritionDaySummary[] = [];
     if (nutritionHistoryResult.status === "fulfilled" && nutritionHistoryResult.value?.days) {
-      for (const day of nutritionHistoryResult.value.days) {
+      for (const day of nutritionHistoryResult.value.days as Array<{
+        date: string;
+        calories: number;
+        protein: number;
+        carbs: number;
+        fat: number;
+        entryCount: number;
+        trackingStatus?: NutritionTrackingStatus;
+      }>) {
+        const trackingStatus: NutritionTrackingStatus = day.trackingStatus ?? "unknown";
+        const isDayComplete = trackingStatus === "complete";
+
         let status = "logged";
         if (targets?.calories && day.calories > 0) {
           if (day.calories >= targets.calories) {
@@ -205,7 +217,23 @@ export class FitnessContextService {
           fat: day.fat,
           entryCount: day.entryCount,
           status,
+          trackingStatus,
+          isDayComplete,
         });
+      }
+    }
+
+    const todayDate = DateEngine.getCurrentDateInTimezone(new Date(), timezone);
+    const todaySummary = recentSummaries.find((s) => s.date === todayDate);
+    let todayTrackingStatus: NutritionTrackingStatus = todaySummary?.trackingStatus ?? "unknown";
+    if (!todaySummary?.trackingStatus && typeof nutritionService.getDayTrackingStatus === "function") {
+      try {
+        const directStatus = await nutritionService.getDayTrackingStatus(userId, todayDate);
+        if (directStatus) {
+          todayTrackingStatus = directStatus;
+        }
+      } catch {
+        todayTrackingStatus = "unknown";
       }
     }
 
@@ -219,6 +247,8 @@ export class FitnessContextService {
         readiness,
       },
       nutrition: {
+        todayDate,
+        todayTrackingStatus,
         targets,
         recentSummaries,
       },
@@ -292,24 +322,40 @@ export class FitnessContextService {
 
     // Nutrition Section
     lines.push("\n### NUTRITION & TARGET COMPLIANCE");
+    if (ctx.nutrition.todayDate && ctx.nutrition.todayTrackingStatus) {
+      const todayStatusLabel =
+        ctx.nutrition.todayTrackingStatus === "complete"
+          ? "complete (confirmed full-day intake)"
+          : ctx.nutrition.todayTrackingStatus === "partial"
+            ? "partial (incomplete full-day intake)"
+            : "unknown (unconfirmed completeness — do not treat as verified full-day consumption)";
+      lines.push(`- Today (${ctx.nutrition.todayDate}) Tracking Status: ${todayStatusLabel}`);
+    }
     if (ctx.nutrition.targets) {
       lines.push(
-        `- Daily Calorie Target: ${ctx.nutrition.targets.calories} kcal (${ctx.nutrition.targets.calculationMethod})`
+        `- Daily Calorie Target: ${ctx.nutrition.targets.calories} kcal (profile-dependent estimate; ${ctx.nutrition.targets.calculationMethod})`
       );
-      lines.push(`- Daily Protein Target: ${ctx.nutrition.targets.protein} g`);
+      lines.push(`- Daily Protein Target: ${ctx.nutrition.targets.protein} g (profile-dependent estimate)`);
     } else {
       lines.push("- Daily Nutrition Targets: Not set (profile lacks required age/gender/height/weight/activity metrics).");
     }
 
     if (ctx.nutrition.recentSummaries.length > 0) {
-      lines.push("- Recent Daily Logs:");
+      lines.push("- Recent Daily Logs (logged macro totals are estimates):");
       for (const s of ctx.nutrition.recentSummaries) {
+        const trackingLabel =
+          s.trackingStatus === "complete"
+            ? "Day Confirmed Complete"
+            : s.trackingStatus === "partial"
+              ? "Partial Log — Incomplete Full-Day Intake"
+              : "Unconfirmed Completeness — Do Not Treat As Confirmed Full-Day Intake";
+
         if (s.entryCount > 0) {
           lines.push(
-            `  * ${s.date}: ${s.calories} kcal, ${s.protein}g protein, ${s.carbs}g carbs, ${s.fat}g fat (${s.status})`
+            `  * ${s.date} [${trackingLabel}]: ${s.calories} kcal estimated, ${s.protein}g protein, ${s.carbs}g carbs, ${s.fat}g fat (${s.status})`
           );
         } else {
-          lines.push(`  * ${s.date}: No food logged`);
+          lines.push(`  * ${s.date} [${trackingLabel}]: No food logged`);
         }
       }
     } else {

@@ -10,6 +10,31 @@ import { getErrorMessage } from "../../services/api";
 import { useVisualViewportKeyboard } from "../../hooks/useVisualViewportKeyboard";
 import Loader from "../../components/ui/Loader";
 import type { SessionSet, WorkoutSession } from "../../types";
+import {
+  applyValidRepsDraftsToSession,
+  detectSetPerformanceAnomalies,
+  getCurrentTimestampMs,
+  getDisplayedRepsValue,
+  getDisplayedRirValue,
+  getExerciseSets,
+  getHttpErrorStatus,
+  getLegacyPreviousSummary,
+  getNormalizedValidDrafts,
+  getNormalizedValidRirDrafts,
+  getPreviousSetDisplay,
+  getPreviousSetSnapshot,
+  getRepsDraftKey,
+  isAllowedRepsInput,
+  isAllowedRirInput,
+  isOfflineOrTransientNetworkError,
+  isRapidSetCompletion,
+  isSetRepsDraftInvalid,
+  isSetRirDraftInvalid,
+  parseOptionalRirDraft,
+  parseValidRepsDraft,
+  validateSessionRepsDrafts,
+  validateSessionRirDrafts,
+} from "../../utils/workoutSession";
 
 function WorkoutTimer({ startedAt }: { startedAt: string }) {
   const [elapsed, setElapsed] = useState(() => {
@@ -46,18 +71,12 @@ function WorkoutTimer({ startedAt }: { startedAt: string }) {
   return <>{m.toString().padStart(2, '0')}:{s.toString().padStart(2, '0')}</>;
 }
 
-function RestTimer({ defaultSeconds = 90, autoStartTrigger = 0 }: { defaultSeconds?: number; autoStartTrigger?: number }) {
-  const [endTime, setEndTime] = useState<number | null>(null);
+function RestTimer({ defaultSeconds = 90, autoStart = false }: { defaultSeconds?: number; autoStart?: boolean }) {
+  const [endTime, setEndTime] = useState<number | null>(() =>
+    autoStart ? Date.now() + defaultSeconds * 1000 : null
+  );
   const [timeLeft, setTimeLeft] = useState(defaultSeconds);
-  const [isActive, setIsActive] = useState(false);
-
-  useEffect(() => {
-    if (autoStartTrigger > 0) {
-      setEndTime(Date.now() + defaultSeconds * 1000);
-      setTimeLeft(defaultSeconds);
-      setIsActive(true);
-    }
-  }, [autoStartTrigger, defaultSeconds]);
+  const [isActive, setIsActive] = useState(autoStart);
 
   useEffect(() => {
     let interval: ReturnType<typeof setInterval>;
@@ -158,10 +177,30 @@ export default function WorkoutSessionPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
-  const [localSession, setLocalSession] = useState<WorkoutSession | null>(null);
+  const [editedSession, setEditedSession] = useState<WorkoutSession | null>(null);
+  const [repsDrafts, setRepsDrafts] = useState<Record<string, string>>({});
+  const [rirDrafts, setRirDrafts] = useState<Record<string, string>>({});
+  const [expandedRirKeys, setExpandedRirKeys] = useState<Record<string, boolean>>({});
+  const [pendingConfirmation, setPendingConfirmation] = useState<{
+    kind: "anomaly" | "rapid";
+    exerciseIndex: number;
+    setIdx: number;
+    setNumber: number;
+    reasons?: string[];
+    signature?: string;
+    validatedSession: WorkoutSession;
+  } | null>(null);
   const [timerTrigger, setTimerTrigger] = useState(0);
   const [updatingSetIdx, setUpdatingSetIdx] = useState<number | null>(null);
   const isTogglingRef = useRef(false);
+  const localSessionRef = useRef<WorkoutSession | null>(null);
+  const repsDraftsRef = useRef<Record<string, string>>({});
+  const rirDraftsRef = useRef<Record<string, string>>({});
+  const lastCompletedAtRef = useRef<number | null>(null);
+  const prevSessionIdRef = useRef<string | undefined>(id);
+  const confirmedAnomalySignaturesRef = useRef<Record<string, string>>({});
+  const lastSavedExercisesRef = useRef<{ sessionId: string; json: string } | null>(null);
+  const suppressMouseUpSelectRef = useRef<HTMLInputElement | null>(null);
   const { isKeyboardOpen } = useVisualViewportKeyboard();
 
   const resolveOfflineUserId = (sessionData?: WorkoutSession | null): string => {
@@ -180,11 +219,22 @@ export default function WorkoutSessionPage() {
     enabled: !!id,
   });
 
+  const localSession =
+    editedSession && (!session || editedSession.id === session.id)
+      ? editedSession
+      : (session ?? null);
+
   useEffect(() => {
-    if (session && !localSession) {
-      setLocalSession(session);
+    localSessionRef.current = localSession;
+  }, [localSession]);
+
+  useEffect(() => {
+    if (prevSessionIdRef.current !== id) {
+      prevSessionIdRef.current = id;
+      lastCompletedAtRef.current = null;
+      confirmedAnomalySignaturesRef.current = {};
     }
-  }, [session, localSession]);
+  }, [id]);
 
   const updateMutation = useMutation({
     mutationFn: async (data: WorkoutSession) => {
@@ -193,13 +243,24 @@ export default function WorkoutSessionPage() {
       }
       return updateWorkoutSession(data.id, { exercises: data.exercises, expectedUpdatedAt: data.updatedAt });
     },
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       queryClient.setQueryData(["workoutSession", id], data);
-      setLocalSession(prev => prev ? { ...prev, updatedAt: data.updatedAt } : prev);
+      const savedExercises = data?.exercises ?? variables?.exercises;
+      if (savedExercises) {
+        lastSavedExercisesRef.current = {
+          sessionId: data?.id ?? variables.id,
+          json: JSON.stringify(savedExercises),
+        };
+      }
+      setEditedSession((prev) => {
+        const base = prev ?? localSessionRef.current;
+        const next = base && data?.updatedAt ? { ...base, updatedAt: data.updatedAt } : base;
+        localSessionRef.current = next;
+        return next;
+      });
     },
-    onError: async (err: any, data: WorkoutSession) => {
-      const isAxiosNetwork = err?.isAxiosError && (!err.response || err.response.status >= 500 || err.response.status === 429);
-      const isNetworkError = !navigator.onLine || err?.message === "offline" || isAxiosNetwork;
+    onError: async (err: unknown, data: WorkoutSession) => {
+      const isNetworkError = isOfflineOrTransientNetworkError(err);
       const offlineUserId = resolveOfflineUserId(data);
       if (isNetworkError && offlineUserId) {
         toast.success("Saved offline", { id: "offline-save", duration: 2000 });
@@ -214,7 +275,8 @@ export default function WorkoutSessionPage() {
   const completeMutation = useMutation({
     mutationFn: async () => {
       if (!navigator.onLine) throw new Error("offline");
-      return completeWorkoutSession(id!, undefined, localSession?.updatedAt);
+      const latest = localSessionRef.current ?? localSession;
+      return completeWorkoutSession(id!, undefined, latest?.updatedAt);
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["workoutSessions"] });
@@ -243,16 +305,16 @@ export default function WorkoutSessionPage() {
 
       navigate("/workouts/history");
     },
-    onError: async (err: any) => {
-      const status = err?.response?.status;
-      const isAxiosNetwork = err?.isAxiosError && (!err.response || status >= 500 || status === 429);
-      const isNetworkError = !navigator.onLine || err?.message === "offline" || isAxiosNetwork;
-      const offlineUserId = resolveOfflineUserId(localSession);
+    onError: async (err: unknown) => {
+      const status = getHttpErrorStatus(err);
+      const isNetworkError = isOfflineOrTransientNetworkError(err);
+      const latestSession = localSessionRef.current ?? localSession;
+      const offlineUserId = resolveOfflineUserId(latestSession);
 
-      if (isNetworkError && localSession && offlineUserId) {
+      if (isNetworkError && latestSession && offlineUserId) {
         toast.success("Unable to reach server. Your workout is saved locally and will sync.", { duration: 3000 });
         const { enqueueCompleteMutation } = await import("../../lib/syncQueue");
-        await enqueueCompleteMutation(offlineUserId, id!, localSession.updatedAt);
+        await enqueueCompleteMutation(offlineUserId, id!, latestSession.updatedAt);
         navigate("/workouts/history");
       } else if (status === 409) {
         toast.error("Workout changed elsewhere. Please review and try again.", { duration: 4000 });
@@ -304,30 +366,26 @@ export default function WorkoutSessionPage() {
   const currentExercise = localSession.exercises[safeExerciseIndex];
   const isFirstExercise = safeExerciseIndex === 0;
   const isLastExercise = safeExerciseIndex === localSession.exercises.length - 1;
+  const legacyPreviousSummary = getLegacyPreviousSummary(currentExercise);
 
-  const activeSets = currentExercise.sets.length > 0 ? currentExercise.sets :
-    Array.from({ length: currentExercise.plannedSets }).map((_, i) => ({
-      setNumber: i + 1,
-      weight: currentExercise.plannedWeight || 0,
-      reps: currentExercise.plannedReps,
-      completed: false
-    }));
+  const activeSets = getExerciseSets(currentExercise);
+
+  const getLatestSession = (): WorkoutSession => {
+    const refSession = localSessionRef.current;
+    if (refSession && refSession.id === localSession.id) {
+      return refSession;
+    }
+    return localSession;
+  };
 
   const cloneWithUpdatedExerciseSets = (
     base: WorkoutSession,
+    exerciseIndex: number,
     updater: (sets: SessionSet[], ex: WorkoutSession["exercises"][number]) => SessionSet[]
   ): WorkoutSession => {
     const exercises = base.exercises.map((ex, idx) => {
-      if (idx !== safeExerciseIndex) return ex;
-      const baseSets =
-        ex.sets.length > 0
-          ? ex.sets.map((s) => ({ ...s }))
-          : Array.from({ length: ex.plannedSets }).map((_, i) => ({
-              setNumber: i + 1,
-              weight: ex.plannedWeight || 0,
-              reps: ex.plannedReps,
-              completed: false,
-            }));
+      if (idx !== exerciseIndex) return ex;
+      const baseSets = getExerciseSets(ex);
       return {
         ...ex,
         sets: updater(baseSets, ex),
@@ -336,58 +394,185 @@ export default function WorkoutSessionPage() {
     return { ...base, exercises };
   };
 
+  const commitLocalSession = (updater: (prev: WorkoutSession) => WorkoutSession): WorkoutSession => {
+    const next = updater(getLatestSession());
+    localSessionRef.current = next;
+    setEditedSession(next);
+    return next;
+  };
+
+  const commitValidatedDrafts = (validatedSession: WorkoutSession): void => {
+    const remainingDrafts = getNormalizedValidDrafts(validatedSession, repsDraftsRef.current);
+    repsDraftsRef.current = remainingDrafts;
+    setRepsDrafts(remainingDrafts);
+
+    const remainingRirDrafts = getNormalizedValidRirDrafts(validatedSession, rirDraftsRef.current);
+    rirDraftsRef.current = remainingRirDrafts;
+    setRirDrafts(remainingRirDrafts);
+
+    localSessionRef.current = validatedSession;
+    setEditedSession(validatedSession);
+  };
+
+  const validateAllSetDrafts = (
+    baseSession: WorkoutSession,
+    target?: { exerciseIndex: number; setIdx: number }
+  ) => {
+    const repsCheck = validateSessionRepsDrafts(baseSession, repsDraftsRef.current, target);
+    if (!repsCheck.valid) return repsCheck;
+    return validateSessionRirDrafts(repsCheck.session, rirDraftsRef.current, target);
+  };
+
   const handleUpdateSet = (setIdx: number, field: keyof SessionSet, value: number | boolean) => {
     let finalValue = value;
     if (typeof value === "number") {
       if (field === "weight") {
         finalValue = Math.max(0, Number.isFinite(value) ? value : 0);
       } else if (field === "reps") {
-        finalValue = Math.max(1, Number.isFinite(value) ? value : 1);
+        finalValue = Math.max(1, Number.isFinite(value) ? Math.trunc(value) : 1);
       }
     }
 
-    setLocalSession((prev) =>
-      prev
-        ? cloneWithUpdatedExerciseSets(prev, (sets) =>
-            sets.map((s, idx) => (idx === setIdx ? { ...s, [field]: finalValue } : s))
-          )
-        : prev
+    commitLocalSession((prev) =>
+      cloneWithUpdatedExerciseSets(prev, safeExerciseIndex, (sets) =>
+        sets.map((s, idx) => (idx === setIdx ? { ...s, [field]: finalValue } : s))
+      )
     );
   };
 
-  const handleToggleComplete = (setIdx: number) => {
-    if (updateMutation.isPending || isTogglingRef.current) return;
+  const handleRepsDraftChange = (
+    exerciseIndex: number,
+    setNumber: number,
+    setIdx: number,
+    rawValue: string
+  ) => {
+    if (!isAllowedRepsInput(rawValue)) return;
+
+    const currentSession = getLatestSession();
+    const draftKey = getRepsDraftKey(currentSession.id, exerciseIndex, setNumber);
+    const nextDrafts = { ...repsDraftsRef.current, [draftKey]: rawValue };
+    repsDraftsRef.current = nextDrafts;
+    setRepsDrafts(nextDrafts);
+
+    const parsed = parseValidRepsDraft(rawValue);
+    if (parsed !== null) {
+      commitLocalSession((prev) =>
+        cloneWithUpdatedExerciseSets(prev, exerciseIndex, (sets) =>
+          sets.map((s, idx) => (idx === setIdx ? { ...s, reps: parsed } : s))
+        )
+      );
+    }
+  };
+
+  const handleRepsDraftBlur = (exerciseIndex: number, setNumber: number) => {
+    const currentSession = getLatestSession();
+    const draftKey = getRepsDraftKey(currentSession.id, exerciseIndex, setNumber);
+    if (!Object.prototype.hasOwnProperty.call(repsDraftsRef.current, draftKey)) {
+      return;
+    }
+
+    const parsed = parseValidRepsDraft(repsDraftsRef.current[draftKey]);
+    if (parsed === null) {
+      // Preserve invalid/empty drafts so blur never silently reverts or allows invalid saves.
+      return;
+    }
+
+    const nextDrafts = { ...repsDraftsRef.current };
+    delete nextDrafts[draftKey];
+    repsDraftsRef.current = nextDrafts;
+    setRepsDrafts(nextDrafts);
+  };
+
+  const handleRirDraftChange = (
+    exerciseIndex: number,
+    setNumber: number,
+    setIdx: number,
+    rawValue: string
+  ) => {
+    if (!isAllowedRirInput(rawValue)) return;
+
+    const currentSession = getLatestSession();
+    const draftKey = getRepsDraftKey(currentSession.id, exerciseIndex, setNumber);
+    const nextDrafts = { ...rirDraftsRef.current, [draftKey]: rawValue };
+    rirDraftsRef.current = nextDrafts;
+    setRirDrafts(nextDrafts);
+
+    const parsed = parseOptionalRirDraft(rawValue);
+    if (parsed.valid) {
+      commitLocalSession((prev) =>
+        cloneWithUpdatedExerciseSets(prev, exerciseIndex, (sets) =>
+          sets.map((s, idx) => {
+            if (idx !== setIdx) return s;
+            if (parsed.rir === undefined) {
+              const nextSet = { ...s };
+              delete nextSet.rir;
+              return nextSet;
+            }
+            return { ...s, rir: parsed.rir };
+          })
+        )
+      );
+    }
+  };
+
+  const handleRirDraftBlur = (exerciseIndex: number, setNumber: number) => {
+    const currentSession = getLatestSession();
+    const draftKey = getRepsDraftKey(currentSession.id, exerciseIndex, setNumber);
+    if (!Object.prototype.hasOwnProperty.call(rirDraftsRef.current, draftKey)) {
+      return;
+    }
+
+    const parsed = parseOptionalRirDraft(rirDraftsRef.current[draftKey]);
+    if (!parsed.valid) {
+      return;
+    }
+
+    const nextDrafts = { ...rirDraftsRef.current };
+    delete nextDrafts[draftKey];
+    rirDraftsRef.current = nextDrafts;
+    setRirDrafts(nextDrafts);
+  };
+
+  const toggleRirControl = (exerciseIndex: number, setNumber: number) => {
+    const currentSession = getLatestSession();
+    const draftKey = getRepsDraftKey(currentSession.id, exerciseIndex, setNumber);
+    setExpandedRirKeys((prev) => ({ ...prev, [draftKey]: !prev[draftKey] }));
+  };
+
+  const executeSetCompletion = (
+    validatedSession: WorkoutSession,
+    exerciseIndex: number,
+    setIdx: number,
+    isNowCompleted: boolean
+  ) => {
     isTogglingRef.current = true;
+    commitValidatedDrafts(validatedSession);
 
-    const currentSets =
-      currentExercise.sets.length > 0
-        ? currentExercise.sets
-        : Array.from({ length: currentExercise.plannedSets }).map((_, i) => ({
-            setNumber: i + 1,
-            weight: currentExercise.plannedWeight || 0,
-            reps: currentExercise.plannedReps,
-            completed: false,
-          }));
-    const isNowCompleted = !currentSets[setIdx]?.completed;
+    if (isNowCompleted) {
+      lastCompletedAtRef.current = getCurrentTimestampMs();
+    }
 
-    const newSession = cloneWithUpdatedExerciseSets(localSession, (sets) =>
+    const newSession = cloneWithUpdatedExerciseSets(validatedSession, exerciseIndex, (sets) =>
       sets.map((s, idx) => (idx === setIdx ? { ...s, completed: isNowCompleted } : s))
     );
 
-    setLocalSession(newSession);
+    localSessionRef.current = newSession;
+    setEditedSession(newSession);
     setUpdatingSetIdx(setIdx);
 
     if (isNowCompleted) {
-      setTimerTrigger(Date.now());
+      setTimerTrigger((prev) => prev + 1);
     }
 
-    const updatedEx = newSession.exercises[safeExerciseIndex];
+    const updatedEx = newSession.exercises[exerciseIndex];
     const allSetsCompleted = isNowCompleted && updatedEx.sets.every((s) => s.completed);
-    const isLastEx = safeExerciseIndex === newSession.exercises.length - 1;
+    const isLastEx = exerciseIndex === newSession.exercises.length - 1;
 
     if (allSetsCompleted && !isLastEx) {
       setTimeout(() => {
-        setCurrentExerciseIndex(prev => prev + 1);
+        lastCompletedAtRef.current = null;
+        setPendingConfirmation(null);
+        setCurrentExerciseIndex((prev) => prev + 1);
       }, 400);
     }
 
@@ -395,41 +580,194 @@ export default function WorkoutSessionPage() {
       onSettled: () => {
         setUpdatingSetIdx(null);
         isTogglingRef.current = false;
-      }
+      },
     });
   };
 
+  const handleToggleComplete = (setIdx: number) => {
+    if (updateMutation.isPending || isTogglingRef.current || pendingConfirmation !== null) return;
+    const currentSession = getLatestSession();
+    const validation = validateAllSetDrafts(
+      currentSession,
+      { exerciseIndex: safeExerciseIndex, setIdx }
+    );
+    if (!validation.valid) {
+      toast.error(validation.error, { id: "invalid-reps-draft" });
+      return;
+    }
+
+    const targetExercise = validation.session.exercises[safeExerciseIndex];
+    const currentSets = getExerciseSets(targetExercise);
+    const targetSet = currentSets[setIdx];
+    if (!targetSet) return;
+    const isNowCompleted = !targetSet.completed;
+
+    if (!isNowCompleted) {
+      executeSetCompletion(validation.session, safeExerciseIndex, setIdx, false);
+      return;
+    }
+
+    const confirmKey = getRepsDraftKey(validation.session.id, safeExerciseIndex, targetSet.setNumber);
+    const anomaly = detectSetPerformanceAnomalies(targetExercise, targetSet, currentSets.length);
+    if (anomaly.isAnomalous && confirmedAnomalySignaturesRef.current[confirmKey] !== anomaly.signature) {
+      setPendingConfirmation({
+        kind: "anomaly",
+        exerciseIndex: safeExerciseIndex,
+        setIdx,
+        setNumber: targetSet.setNumber,
+        reasons: anomaly.reasons,
+        signature: anomaly.signature,
+        validatedSession: validation.session,
+      });
+      return;
+    }
+
+    if (isRapidSetCompletion(lastCompletedAtRef.current, getCurrentTimestampMs())) {
+      setPendingConfirmation({
+        kind: "rapid",
+        exerciseIndex: safeExerciseIndex,
+        setIdx,
+        setNumber: targetSet.setNumber,
+        validatedSession: validation.session,
+      });
+      return;
+    }
+
+    executeSetCompletion(validation.session, safeExerciseIndex, setIdx, true);
+  };
+
+  const handleConfirmPendingSet = () => {
+    if (!pendingConfirmation || updateMutation.isPending || isTogglingRef.current) return;
+    const pending = pendingConfirmation;
+
+    if (pending.kind === "anomaly") {
+      if (pending.signature) {
+        const confirmKey = getRepsDraftKey(
+          pending.validatedSession.id,
+          pending.exerciseIndex,
+          pending.setNumber
+        );
+        confirmedAnomalySignaturesRef.current[confirmKey] = pending.signature;
+      }
+      if (isRapidSetCompletion(lastCompletedAtRef.current, getCurrentTimestampMs())) {
+        setPendingConfirmation({
+          kind: "rapid",
+          exerciseIndex: pending.exerciseIndex,
+          setIdx: pending.setIdx,
+          setNumber: pending.setNumber,
+          validatedSession: pending.validatedSession,
+        });
+        return;
+      }
+    }
+
+    setPendingConfirmation(null);
+    executeSetCompletion(pending.validatedSession, pending.exerciseIndex, pending.setIdx, true);
+  };
+
+  const handleDismissPendingSet = () => {
+    setPendingConfirmation(null);
+  };
+
   const handleAddSet = () => {
-    setLocalSession((prev) =>
-      prev
-        ? cloneWithUpdatedExerciseSets(prev, (sets, ex) => {
-            const lastSet = sets[sets.length - 1];
-            return [
-              ...sets,
-              {
-                setNumber: sets.length + 1,
-                weight: lastSet ? lastSet.weight : ex.plannedWeight || 0,
-                reps: lastSet ? lastSet.reps : ex.plannedReps,
-                completed: false,
-              },
-            ];
-          })
-        : prev
+    commitLocalSession((prev) =>
+      cloneWithUpdatedExerciseSets(prev, safeExerciseIndex, (sets, ex) => {
+        const lastSet = sets[sets.length - 1];
+        return [
+          ...sets,
+          {
+            setNumber: sets.length + 1,
+            weight: lastSet ? lastSet.weight : ex.plannedWeight || 0,
+            reps: lastSet ? lastSet.reps : ex.plannedReps,
+            completed: false,
+          },
+        ];
+      })
     );
   };
 
-  const saveAndGoNext = () => {
-    updateMutation.mutate(localSession);
-    if (!isLastExercise) {
-      setCurrentExerciseIndex(prev => prev + 1);
+  const handleSaveSession = () => {
+    const currentSession = getLatestSession();
+    const validation = validateAllSetDrafts(currentSession);
+    if (!validation.valid) {
+      toast.error(validation.error, { id: "invalid-reps-draft" });
+      return;
     }
+
+    commitValidatedDrafts(validation.session);
+    updateMutation.mutate(validation.session);
+  };
+
+  const navigateToExercise = (targetIndex: number) => {
+    lastCompletedAtRef.current = null;
+    setPendingConfirmation(null);
+    const currentSession = getLatestSession();
+    const validation = validateAllSetDrafts(currentSession);
+    if (!validation.valid) {
+      const partialRepsSession = applyValidRepsDraftsToSession(currentSession, repsDraftsRef.current);
+      const rirMerged = validateSessionRirDrafts(partialRepsSession, rirDraftsRef.current);
+      const partialSession = rirMerged.valid ? rirMerged.session : partialRepsSession;
+      localSessionRef.current = partialSession;
+      setEditedSession(partialSession);
+      toast.error(validation.error, { id: "invalid-reps-draft" });
+      setCurrentExerciseIndex(targetIndex);
+      return;
+    }
+
+    commitValidatedDrafts(validation.session);
+    updateMutation.mutate(validation.session);
+    setCurrentExerciseIndex(targetIndex);
+  };
+
+  const saveAndGoNext = () => {
+    navigateToExercise(isLastExercise ? safeExerciseIndex : safeExerciseIndex + 1);
   };
 
   const saveAndGoPrev = () => {
-    updateMutation.mutate(localSession);
-    if (!isFirstExercise) {
-      setCurrentExerciseIndex(prev => prev - 1);
+    navigateToExercise(isFirstExercise ? safeExerciseIndex : safeExerciseIndex - 1);
+  };
+
+  const handleFinishWorkout = async () => {
+    const currentSession = getLatestSession();
+    const validation = validateAllSetDrafts(currentSession);
+    if (!validation.valid) {
+      toast.error(validation.error, { id: "invalid-reps-draft" });
+      return;
     }
+
+    if (!window.confirm("Are you sure you want to finish this workout?")) {
+      return;
+    }
+
+    commitValidatedDrafts(validation.session);
+
+    const baselineExercisesJson =
+      lastSavedExercisesRef.current?.sessionId === validation.session.id
+        ? lastSavedExercisesRef.current.json
+        : session?.id === validation.session.id
+          ? JSON.stringify(session.exercises)
+          : null;
+    const hasUnsavedChanges =
+      baselineExercisesJson !== null &&
+      JSON.stringify(validation.session.exercises) !== baselineExercisesJson;
+
+    if (hasUnsavedChanges) {
+      try {
+        const saved = await updateMutation.mutateAsync(validation.session);
+        if (saved?.updatedAt && localSessionRef.current) {
+          localSessionRef.current = {
+            ...localSessionRef.current,
+            updatedAt: saved.updatedAt,
+          };
+        }
+      } catch (err: unknown) {
+        if (!isOfflineOrTransientNetworkError(err)) {
+          return;
+        }
+      }
+    }
+
+    completeMutation.mutate();
   };
 
   const totalSets = localSession?.exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).length, 0) || 0;
@@ -447,7 +785,7 @@ export default function WorkoutSessionPage() {
           <ChevronLeft size={24} />
         </button>
         <div className="flex-1 min-w-0 text-center px-1">
-          <h1 className="text-base font-bold text-[#111827] truncate">
+          <h1 className="text-sm sm:text-base font-bold text-[#111827] leading-tight break-words [overflow-wrap:anywhere]">
             {typeof localSession.workout === 'object' ? localSession.workout.name : "Workout Session"}
           </h1>
           <p className="text-xs text-[#6B7280] font-medium mt-0.5 flex items-center justify-center gap-1.5">
@@ -461,7 +799,7 @@ export default function WorkoutSessionPage() {
           ) : (
             <button
               type="button"
-              onClick={() => updateMutation.mutate(localSession)}
+              onClick={handleSaveSession}
               className="text-cyan-600 text-sm font-bold min-h-[44px] min-w-[44px] px-2 flex items-center justify-center transition hover:opacity-80"
               disabled={updateMutation.isPending}
             >
@@ -557,9 +895,19 @@ export default function WorkoutSessionPage() {
               {currentExercise.progressionInsight && (
                 <div className="px-3 sm:px-4 py-3 bg-cyan-50 border-b border-cyan-100 flex items-start gap-3">
                   <Trophy size={16} className="text-cyan-600 shrink-0 mt-0.5" />
-                  <p className="text-xs font-semibold text-cyan-900 leading-tight">
-                    {currentExercise.progressionInsight.reason}
-                  </p>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-cyan-900 leading-tight">
+                      {currentExercise.progressionInsight.reason}
+                    </p>
+                    {legacyPreviousSummary && (
+                      <p
+                        data-testid="legacy-previous-summary"
+                        className="text-[11px] font-medium text-cyan-700 mt-1"
+                      >
+                        Last session total: {legacyPreviousSummary}
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -574,70 +922,200 @@ export default function WorkoutSessionPage() {
 
                 <div className="flex flex-col divide-y divide-[#E5E7EB]">
                   {activeSets.map((set, idx) => {
-                    const previousText = currentExercise.progressionInsight?.previousWeight !== undefined
-                      ? `${currentExercise.progressionInsight.previousWeight > 0 ? currentExercise.progressionInsight.previousWeight : 'BW'} × ${currentExercise.progressionInsight.previousReps}`
-                      : "—";
+                    const previousSnapshot = getPreviousSetSnapshot(currentExercise, set.setNumber);
+                    const previousText = getPreviousSetDisplay(currentExercise, set.setNumber);
                     const isCompleted = set.completed;
+                    const draftKey = getRepsDraftKey(localSession.id, safeExerciseIndex, set.setNumber);
+                    const repsValue = getDisplayedRepsValue(
+                      localSession.id,
+                      safeExerciseIndex,
+                      set,
+                      repsDrafts
+                    );
+                    const isRepsInvalid = isSetRepsDraftInvalid(
+                      localSession.id,
+                      safeExerciseIndex,
+                      set.setNumber,
+                      repsDrafts
+                    );
+                    const rirValue = getDisplayedRirValue(
+                      localSession.id,
+                      safeExerciseIndex,
+                      set,
+                      rirDrafts
+                    );
+                    const isRirInvalid = isSetRirDraftInvalid(
+                      localSession.id,
+                      safeExerciseIndex,
+                      set.setNumber,
+                      rirDrafts
+                    );
+                    const isRirExpanded = Boolean(expandedRirKeys[draftKey]);
+                    const rirHelperId = `rir-helper-${safeExerciseIndex}-${set.setNumber}`;
 
                     return (
                       <div
-                        key={idx}
-                        className={`grid grid-cols-[2rem_minmax(0,1fr)_3.75rem_3.75rem_2.75rem] sm:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] items-center gap-1 px-3 sm:px-4 py-2 transition-colors ${isCompleted ? "bg-emerald-50/50" : "bg-[#FFFFFF]"}`}
+                        key={set.setNumber}
+                        className={`transition-colors ${isCompleted ? "bg-emerald-50/50" : "bg-[#FFFFFF]"}`}
                       >
-                        <div className="text-center font-bold text-[#6B7280] text-sm">
-                          {set.setNumber}
-                        </div>
-                        <div className="text-xs font-medium text-[#9CA3AF] truncate pr-1">
-                          {previousText}
-                        </div>
-                        <div className="relative">
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            step={0.5}
-                            value={set.weight}
-                            aria-label={`Set ${idx + 1} weight`}
-                            onChange={(e) => {
-                              e.target.value = e.target.value.replace(/^0+(?=\d)/, '');
-                              handleUpdateSet(idx, "weight", parseFloat(e.target.value) || 0);
-                            }}
-                            className={`w-full bg-[#F1F3F5] rounded-xl h-[44px] text-center text-base sm:text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
-                            disabled={isCompleted}
-                          />
-                        </div>
-                        <div className="relative">
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={1}
-                            step={1}
-                            value={set.reps || ""}
-                            aria-label={`Set ${idx + 1} reps`}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              handleUpdateSet(idx, "reps", val === "" ? 0 : parseInt(val) || 0);
-                            }}
-                            className={`w-full bg-[#F1F3F5] rounded-xl h-[44px] text-center text-base sm:text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
-                            disabled={isCompleted}
-                          />
-                        </div>
-                        <div className="flex justify-center">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleComplete(idx)}
-                            disabled={updateMutation.isPending}
-                            aria-label={`Mark set ${idx + 1} as ${isCompleted ? 'incomplete' : 'complete'}`}
-                            className={`flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition shadow-sm border ${isCompleted ? "bg-emerald-500 border-emerald-600 text-white" : "bg-[#F7F8FA] border-[#E5E7EB] text-[#9CA3AF] hover:bg-[#F1F3F5]"} ${updateMutation.isPending && updatingSetIdx === idx ? "opacity-50 cursor-not-allowed" : ""}`}
-                          >
-                            {updateMutation.isPending && updatingSetIdx === idx ? (
-                              <Loader2 className="h-5 w-5 animate-spin" />
-                            ) : isCompleted ? (
-                              <Check size={20} strokeWidth={3} />
-                            ) : (
-                              <div className="h-4 w-4 rounded-full border-2 border-[#9CA3AF]" />
+                        <div className="grid grid-cols-[2rem_minmax(0,1fr)_3.75rem_3.75rem_2.75rem] sm:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] items-center gap-1 px-3 sm:px-4 pt-2 pb-1.5">
+                          <div className="text-center font-bold text-[#6B7280] text-sm">
+                            {set.setNumber}
+                          </div>
+                          <div className="min-w-0 pr-1">
+                            <div
+                              data-testid={`previous-set-${set.setNumber}`}
+                              className="text-xs font-medium text-[#9CA3AF] truncate"
+                            >
+                              {previousText}
+                            </div>
+                            {typeof previousSnapshot?.rir === "number" && (
+                              <div
+                                data-testid={`previous-rir-${set.setNumber}`}
+                                className="text-[10px] font-medium text-[#6B7280]"
+                              >
+                                Prev RIR {previousSnapshot.rir}
+                              </div>
                             )}
-                          </button>
+                          </div>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min={0}
+                              step={0.5}
+                              value={set.weight}
+                              aria-label={`Set ${idx + 1} weight`}
+                              onChange={(e) => {
+                                e.target.value = e.target.value.replace(/^0+(?=\d)/, '');
+                                handleUpdateSet(idx, "weight", parseFloat(e.target.value) || 0);
+                              }}
+                              className={`w-full bg-[#F1F3F5] rounded-xl h-[44px] text-center text-base sm:text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
+                              disabled={isCompleted}
+                            />
+                          </div>
+                          <div className="relative">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              value={repsValue}
+                              aria-label={`Set ${idx + 1} reps`}
+                              aria-invalid={isRepsInvalid || undefined}
+                              onMouseDown={(e) => {
+                                if (typeof document !== "undefined" && document.activeElement !== e.currentTarget) {
+                                  suppressMouseUpSelectRef.current = e.currentTarget;
+                                }
+                              }}
+                              onFocus={(e) => {
+                                e.currentTarget.select?.();
+                              }}
+                              onMouseUp={(e) => {
+                                if (suppressMouseUpSelectRef.current === e.currentTarget) {
+                                  e.preventDefault();
+                                  suppressMouseUpSelectRef.current = null;
+                                }
+                              }}
+                              onChange={(e) =>
+                                handleRepsDraftChange(safeExerciseIndex, set.setNumber, idx, e.target.value)
+                              }
+                              onBlur={() => {
+                                suppressMouseUpSelectRef.current = null;
+                                handleRepsDraftBlur(safeExerciseIndex, set.setNumber);
+                              }}
+                              className={`w-full rounded-xl h-[44px] text-center text-base sm:text-sm font-bold outline-none focus:ring-2 transition ${
+                                isRepsInvalid
+                                  ? "bg-red-50 text-red-900 border border-red-400 focus:ring-red-500"
+                                  : "bg-[#F1F3F5] text-[#111827] focus:ring-cyan-500 focus:bg-[#FFFFFF]"
+                              } ${isCompleted ? "opacity-50" : ""}`}
+                              disabled={isCompleted}
+                            />
+                          </div>
+                          <div className="flex justify-center">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleComplete(idx)}
+                              disabled={updateMutation.isPending || pendingConfirmation !== null}
+                              aria-label={`Mark set ${idx + 1} as ${isCompleted ? 'incomplete' : 'complete'}`}
+                              className={`flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition shadow-sm border ${isCompleted ? "bg-emerald-500 border-emerald-600 text-white" : "bg-[#F7F8FA] border-[#E5E7EB] text-[#9CA3AF] hover:bg-[#F1F3F5]"} ${updateMutation.isPending && updatingSetIdx === idx ? "opacity-50 cursor-not-allowed" : ""}`}
+                            >
+                              {updateMutation.isPending && updatingSetIdx === idx ? (
+                                <Loader2 className="h-5 w-5 animate-spin" />
+                              ) : isCompleted ? (
+                                <Check size={20} strokeWidth={3} />
+                              ) : (
+                                <div className="h-4 w-4 rounded-full border-2 border-[#9CA3AF]" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="px-3 sm:px-4 pb-2">
+                          <div className="flex items-center justify-between gap-2 pl-[2.25rem] sm:pl-[2.75rem]">
+                            <button
+                              type="button"
+                              onClick={() => toggleRirControl(safeExerciseIndex, set.setNumber)}
+                              aria-expanded={isRirExpanded}
+                              data-testid={`toggle-rir-${set.setNumber}`}
+                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] transition"
+                            >
+                              <span>{typeof set.rir === "number" ? `RIR ${set.rir}` : "+ RIR (optional)"}</span>
+                              <span className="text-[10px] opacity-70">{isRirExpanded ? "Hide" : "Edit"}</span>
+                            </button>
+                          </div>
+
+                          {isRirExpanded && (
+                            <div
+                              data-testid={`rir-panel-${set.setNumber}`}
+                              className="mt-1.5 ml-[2.25rem] sm:ml-[2.75rem] rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-2.5 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-xs font-semibold text-[#374151]">
+                                  RIR (0–10, optional)
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    pattern="[0-9]*"
+                                    placeholder="—"
+                                    value={rirValue}
+                                    aria-label={`Set ${idx + 1} RIR`}
+                                    aria-describedby={rirHelperId}
+                                    aria-invalid={isRirInvalid || undefined}
+                                    onChange={(e) =>
+                                      handleRirDraftChange(safeExerciseIndex, set.setNumber, idx, e.target.value)
+                                    }
+                                    onBlur={() => handleRirDraftBlur(safeExerciseIndex, set.setNumber)}
+                                    disabled={isCompleted}
+                                    className={`w-16 rounded-lg h-9 text-center text-sm font-bold outline-none focus:ring-2 transition ${
+                                      isRirInvalid
+                                        ? "bg-red-50 text-red-900 border border-red-400 focus:ring-red-500"
+                                        : "bg-white text-[#111827] border border-[#E5E7EB] focus:ring-cyan-500"
+                                    } ${isCompleted ? "opacity-50" : ""}`}
+                                  />
+                                  {!isCompleted && rirValue !== "" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRirDraftChange(safeExerciseIndex, set.setNumber, idx, "")}
+                                      aria-label={`Clear set ${idx + 1} RIR`}
+                                      className="rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] font-semibold text-[#6B7280] hover:bg-[#F1F3F5]"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <p id={rirHelperId} className="text-[11px] text-[#6B7280] leading-snug">
+                                Reps In Reserve (0 = no more reps possible, 1 = 1 left, 2 = 2 left, up to 10). Leave blank if not tracked.
+                              </p>
+                              {isRirInvalid && (
+                                <p className="text-[11px] font-semibold text-red-600">
+                                  Enter a whole number from 0 to 10, or clear to omit.
+                                </p>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -656,7 +1134,7 @@ export default function WorkoutSessionPage() {
               </div>
             </div>
 
-            <RestTimer autoStartTrigger={timerTrigger} />
+            <RestTimer key={timerTrigger} autoStart={timerTrigger > 0} />
           </div>
 
           {/* DESKTOP SIDEBAR OVERVIEW */}
@@ -683,15 +1161,12 @@ export default function WorkoutSessionPage() {
               <div className="divide-y divide-[#E5E7EB]">
                 {localSession.exercises.map((ex, idx) => {
                   const exSetsCompleted = ex.sets.filter(s => s.completed).length;
-                  const isCurrent = idx === currentExerciseIndex;
+                  const isCurrent = idx === safeExerciseIndex;
                   return (
                     <button
                       key={idx}
                       type="button"
-                      onClick={() => {
-                        updateMutation.mutate(localSession);
-                        setCurrentExerciseIndex(idx);
-                      }}
+                      onClick={() => navigateToExercise(idx)}
                       className={`w-full min-h-[52px] flex items-center justify-between px-5 py-3.5 text-left transition ${isCurrent ? "bg-cyan-50" : "hover:bg-[#F7F8FA]"}`}
                     >
                       <div className="flex flex-col pr-4 min-w-0 flex-1">
@@ -716,6 +1191,66 @@ export default function WorkoutSessionPage() {
         </div>
       </div>
 
+      {pendingConfirmation && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="set-confirmation-title"
+          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                <AlertTriangle size={20} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2
+                  id="set-confirmation-title"
+                  className="text-base font-bold text-[#111827]"
+                >
+                  {pendingConfirmation.kind === "anomaly"
+                    ? "Unusual performance detected"
+                    : "Rapid set logging check"}
+                </h2>
+                {pendingConfirmation.kind === "anomaly" ? (
+                  <div className="mt-2 space-y-1.5 text-sm text-[#4B5563]">
+                    <p>Please review Set {pendingConfirmation.setNumber} before saving:</p>
+                    <ul className="list-disc pl-5 space-y-1 text-xs font-medium text-[#374151]">
+                      {(pendingConfirmation.reasons ?? []).map((reason, reasonIdx) => (
+                        <li key={reasonIdx}>{reason}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm text-[#4B5563]">
+                    You marked this set complete very quickly after the previous set. Did you finish it?
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={handleDismissPendingSet}
+                className="min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-4 py-2.5 text-sm font-bold text-[#374151] hover:bg-[#F1F3F5] transition"
+              >
+                {pendingConfirmation.kind === "anomaly" ? "Edit set" : "Return to editing"}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmPendingSet}
+                className="min-h-[44px] rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-cyan-700 transition"
+              >
+                {pendingConfirmation.kind === "anomaly"
+                  ? "Yes, I completed this set"
+                  : "Confirm completion"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {!isKeyboardOpen && (
         <div className="fixed bottom-0 left-0 right-0 border-t border-[#E5E7EB] bg-[#FFFFFF]/95 backdrop-blur-md p-3.5 sm:p-4 pb-[calc(env(safe-area-inset-bottom,0px)+0.875rem)] z-50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
           <div className="mx-auto max-w-5xl flex justify-between items-center gap-4">
@@ -736,9 +1271,7 @@ export default function WorkoutSessionPage() {
             <button
               type="button"
               onClick={() => {
-                if (window.confirm("Are you sure you want to finish this workout?")) {
-                  completeMutation.mutate();
-                }
+                void handleFinishWorkout();
               }}
               disabled={completeMutation.isPending || updateMutation.isPending}
               className="w-full md:w-auto md:min-w-[280px] min-h-[48px] rounded-2xl bg-cyan-600 py-3 px-8 font-bold text-white shadow-sm transition hover:bg-cyan-700 active:scale-[0.98] disabled:opacity-50"

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Utensils, CheckCircle, AlertTriangle, Info } from "lucide-react";
+import { Utensils, CheckCircle, AlertTriangle, Info, Clock } from "lucide-react";
 import { getTodayOverview } from "../../services/nutrition.service";
 
 const getLocalDate = () => {
@@ -77,13 +77,15 @@ export default function NutritionTodaySection() {
     );
   }
 
-  const { nutrition, targets, progress, workout, status } = overview;
+  const { nutrition, targets, progress, workout, status, trackingStatus, isDayComplete } = overview;
 
   const hasNutritionLogs =
     nutrition.calories > 0 ||
     nutrition.protein > 0 ||
     nutrition.carbs > 0 ||
     nutrition.fat > 0;
+  const resolvedTrackingStatus = trackingStatus ?? "unknown";
+  const resolvedDayComplete = typeof isDayComplete === "boolean" ? isDayComplete : resolvedTrackingStatus === "complete";
 
   if (!hasNutritionLogs && !workout.hasWorkout && !targets) {
     return (
@@ -160,7 +162,7 @@ export default function NutritionTodaySection() {
                   />
                 </div>
                 <div className="text-right text-xs font-medium text-[#6B7280]">
-                  {progress.caloriesPercent}%
+                  {progress.caloriesPercent}% of est. target
                 </div>
               </>
             ) : (
@@ -185,7 +187,7 @@ export default function NutritionTodaySection() {
                   />
                 </div>
                 <div className="text-right text-xs font-medium text-[#6B7280]">
-                  {progress.proteinPercent}%
+                  {progress.proteinPercent}% of est. target
                 </div>
               </>
             ) : (
@@ -243,6 +245,20 @@ export default function NutritionTodaySection() {
                     </div>
                   ) : (
                     <>
+                      <div className="flex items-center gap-1.5 text-sm text-[#374151]">
+                        {resolvedDayComplete ? (
+                          <CheckCircle size={16} className="text-emerald-600 shrink-0" />
+                        ) : (
+                          <Clock size={14} className="text-amber-600 shrink-0" />
+                        )}
+                        <span data-testid="dashboard-nutrition-tracking-status" className="font-medium">
+                          {resolvedDayComplete
+                            ? "Day confirmed complete"
+                            : resolvedTrackingStatus === "partial"
+                              ? "Partial log (still logging)"
+                              : "Log completeness unconfirmed"}
+                        </span>
+                      </div>
                       <div className="flex items-center gap-1.5 text-sm text-[#374151]">
                         {getStatusIcon(status.protein)}
                         <span>{getStatusText("Protein", status.protein)}</span>

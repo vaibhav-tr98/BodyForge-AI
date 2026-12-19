@@ -7,11 +7,19 @@ import { AppError } from "../errors/AppError";
 import { analyticsService } from "./analytics.service";
 import { programService } from "./program.service";
 
+export interface SafePreviousWorkoutSet {
+  setNumber: number;
+  weight: number;
+  reps: number;
+  rir?: number;
+}
+
 export interface SafeWorkoutSessionSet {
   setNumber: number;
   weight: number;
   reps: number;
   completed: boolean;
+  rir?: number;
 }
 
 export interface SafeWorkoutSessionExercise {
@@ -23,6 +31,8 @@ export interface SafeWorkoutSessionExercise {
     reason: string;
     previousWeight?: number;
     previousReps?: number;
+    previousTotalReps?: number;
+    previousSets?: SafePreviousWorkoutSet[];
   };
   sets: SafeWorkoutSessionSet[];
 }
@@ -60,13 +70,31 @@ const toWorkoutSessionResponse = (session: any): SafeWorkoutSession => {
       progressionInsight: ex.progressionInsight ? {
         reason: ex.progressionInsight.reason,
         previousWeight: ex.progressionInsight.previousWeight,
-        previousReps: ex.progressionInsight.previousReps
+        previousReps: ex.progressionInsight.previousReps,
+        ...(ex.progressionInsight.previousTotalReps !== undefined
+          ? { previousTotalReps: ex.progressionInsight.previousTotalReps }
+          : {}),
+        ...(Array.isArray(ex.progressionInsight.previousSets)
+          ? {
+              previousSets: ex.progressionInsight.previousSets.map((s: any) => ({
+                setNumber: s.setNumber,
+                weight: s.weight,
+                reps: s.reps,
+                ...(typeof s.rir === "number" && Number.isInteger(s.rir) && s.rir >= 0 && s.rir <= 10
+                  ? { rir: s.rir }
+                  : {}),
+              })),
+            }
+          : {}),
       } : undefined,
       sets: ex.sets.map((set: any) => ({
         setNumber: set.setNumber,
         weight: set.weight,
         reps: set.reps,
         completed: set.completed,
+        ...(typeof set.rir === "number" && Number.isInteger(set.rir) && set.rir >= 0 && set.rir <= 10
+          ? { rir: set.rir }
+          : {}),
       })),
     })),
     updatedAt: session.updatedAt,
@@ -136,7 +164,7 @@ class WorkoutSessionService {
       workout.exercises.map(async (ex) => {
         let plannedWeight = ex.weight;
         let plannedReps = ex.reps;
-        let progressionInsight: { reason: string; previousWeight?: number; previousReps?: number; } | undefined = undefined;
+        let progressionInsight: IWorkoutSessionExercise["progressionInsight"] = undefined;
 
         const progression = await progressionService.getRecommendation(
           userId,
@@ -149,10 +177,25 @@ class WorkoutSessionService {
           plannedWeight = progression.recommendation.weight;
           // we can map the min/max reps back to plannedReps since the schema expects a single number for plannedReps
           plannedReps = progression.recommendation.maxReps;
+          const latestPerf = progression.latestPerformance;
+          const previousSets = Array.isArray(latestPerf?.sets)
+            ? latestPerf.sets.map((s) => ({
+                setNumber: s.setNumber,
+                weight: s.weight,
+                reps: s.reps,
+                ...(typeof s.rir === "number" && Number.isInteger(s.rir) && s.rir >= 0 && s.rir <= 10
+                  ? { rir: s.rir }
+                  : {}),
+              }))
+            : undefined;
           progressionInsight = {
             reason: progression.reason,
-            previousWeight: progression.latestPerformance?.weight,
-            previousReps: progression.latestPerformance?.totalReps
+            previousWeight: latestPerf?.weight,
+            previousReps: latestPerf?.totalReps,
+            ...(latestPerf?.totalReps !== undefined
+              ? { previousTotalReps: latestPerf.totalReps }
+              : {}),
+            ...(previousSets ? { previousSets } : {}),
           };
         } else if (progression && progression.recommendation === null) {
            progressionInsight = undefined;
@@ -210,7 +253,43 @@ class WorkoutSessionService {
       throw new AppError("Cannot update a completed workout session", 400);
     }
 
-    const updatedSession = await workoutSessionRepository.updateSession(sessionId, userId, data);
+    const sanitizeRirContainer = <T extends { rir?: number | null }>(item: T): Omit<T, "rir"> & { rir?: number } => {
+      const { rir, ...rest } = item;
+      if (typeof rir === "number" && Number.isInteger(rir) && rir >= 0 && rir <= 10) {
+        return { ...rest, rir };
+      }
+      return rest;
+    };
+
+    const sanitizedExercises = Array.isArray(data.exercises)
+      ? data.exercises.map((ex) => ({
+          ...ex,
+          ...(ex.progressionInsight
+            ? {
+                progressionInsight: {
+                  ...ex.progressionInsight,
+                  ...(Array.isArray(ex.progressionInsight.previousSets)
+                    ? {
+                        previousSets: ex.progressionInsight.previousSets.map((prevSet) =>
+                          sanitizeRirContainer(prevSet as { setNumber: number; weight: number; reps: number; rir?: number | null })
+                        ),
+                      }
+                    : {}),
+                },
+              }
+            : {}),
+          sets: Array.isArray(ex.sets)
+            ? ex.sets.map((set) =>
+                sanitizeRirContainer(set as { setNumber: number; weight: number; reps: number; completed: boolean; rir?: number | null })
+              )
+            : ex.sets,
+        }))
+      : data.exercises;
+
+    const updatedSession = await workoutSessionRepository.updateSession(sessionId, userId, {
+      ...data,
+      exercises: sanitizedExercises,
+    });
     if (!updatedSession) {
       if (data.expectedUpdatedAt) {
         throw new AppError("Concurrency conflict: session has been modified since last read", 409, true, "ERR_CONCURRENCY_CONFLICT");

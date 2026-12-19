@@ -1,5 +1,6 @@
 import { nutritionService } from "./nutrition.service";
 import { nutritionRepository } from "../repositories/nutrition.repository";
+import { nutritionDayStatusRepository } from "../repositories/nutritionDayStatus.repository";
 import { AppError } from "../errors/AppError";
 import { userRepository } from "../repositories/user.repository";
 import { workoutRecommendationService } from "./workoutRecommendation.service";
@@ -13,6 +14,15 @@ jest.mock("../repositories/nutrition.repository", () => ({
     find: jest.fn(),
     updateOne: jest.fn(),
     deleteOne: jest.fn(),
+  },
+}));
+
+jest.mock("../repositories/nutritionDayStatus.repository", () => ({
+  nutritionDayStatusRepository: {
+    findByUserAndDate: jest.fn(),
+    findByUserAndDateRange: jest.fn(),
+    upsertByUserAndDate: jest.fn(),
+    downgradeCompleteToPartial: jest.fn(),
   },
 }));
 
@@ -52,6 +62,12 @@ jest.mock("./aiProvider.service", () => ({
 describe("NutritionService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (nutritionDayStatusRepository.findByUserAndDate as jest.Mock).mockResolvedValue(null);
+    (nutritionDayStatusRepository.findByUserAndDateRange as jest.Mock).mockResolvedValue([]);
+    (nutritionDayStatusRepository.upsertByUserAndDate as jest.Mock).mockImplementation(
+      async (_userId: string, date: string, trackingStatus: string) => ({ date, trackingStatus })
+    );
+    (nutritionDayStatusRepository.downgradeCompleteToPartial as jest.Mock).mockResolvedValue(null);
     (foodService.calculateMacros as jest.Mock).mockResolvedValue({
       calories: 165,
       protein: 31,
@@ -81,6 +97,7 @@ describe("NutritionService", () => {
       const result = await nutritionService.addEntry(mockUserId, mockData);
       
       expect(nutritionRepository.create).toHaveBeenCalledWith(expect.objectContaining({ foodName: "Chicken Breast", user: mockUserId, calories: 165 }));
+      expect(nutritionDayStatusRepository.downgradeCompleteToPartial).toHaveBeenCalledWith(mockUserId, mockDate);
       expect(result).toEqual(mockCreated);
     });
 
@@ -110,6 +127,48 @@ describe("NutritionService", () => {
       expect(result.totalFat).toBe(15);
       expect(result.entryCount).toBe(2);
       expect(result.date).toBe(mockDate);
+      expect(result.trackingStatus).toBe("unknown");
+      expect(result.isDayComplete).toBe(false);
+    });
+
+    it("should surface explicit complete or partial trackingStatus without inferring complete on unmarked days", async () => {
+      (nutritionRepository.find as jest.Mock).mockResolvedValue([
+        { calories: 358, protein: 24, carbs: 35, fat: 10 },
+      ]);
+      (nutritionDayStatusRepository.findByUserAndDate as jest.Mock).mockResolvedValueOnce({
+        date: mockDate,
+        trackingStatus: "partial",
+      });
+
+      const partialSummary = await nutritionService.getSummary(mockUserId, mockDate);
+      expect(partialSummary.trackingStatus).toBe("partial");
+      expect(partialSummary.isDayComplete).toBe(false);
+
+      (nutritionDayStatusRepository.findByUserAndDate as jest.Mock).mockResolvedValueOnce({
+        date: mockDate,
+        trackingStatus: "complete",
+      });
+
+      const completeSummary = await nutritionService.getSummary(mockUserId, mockDate);
+      expect(completeSummary.trackingStatus).toBe("complete");
+      expect(completeSummary.isDayComplete).toBe(true);
+    });
+
+    it("should set explicit day tracking status via setDayTrackingStatus", async () => {
+      const completeRes = await nutritionService.setDayTrackingStatus(mockUserId, mockDate, "complete");
+      expect(nutritionDayStatusRepository.upsertByUserAndDate).toHaveBeenCalledWith(mockUserId, mockDate, "complete");
+      expect(completeRes).toEqual({
+        date: mockDate,
+        trackingStatus: "complete",
+        isDayComplete: true,
+      });
+
+      const partialRes = await nutritionService.setDayTrackingStatus(mockUserId, mockDate, "partial");
+      expect(partialRes).toEqual({
+        date: mockDate,
+        trackingStatus: "partial",
+        isDayComplete: false,
+      });
     });
 
     it("should handle empty nutrition history", async () => {
@@ -122,6 +181,8 @@ describe("NutritionService", () => {
       expect(result.totalCarbs).toBe(0);
       expect(result.totalFat).toBe(0);
       expect(result.entryCount).toBe(0);
+      expect(result.trackingStatus).toBe("unknown");
+      expect(result.isDayComplete).toBe(false);
     });
   });
 
@@ -133,6 +194,9 @@ describe("NutritionService", () => {
         { date: "2026-11-03", calories: 600, protein: 50, carbs: 60, fat: 20 }
       ];
       (nutritionRepository.find as jest.Mock).mockResolvedValue(mockEntries);
+      (nutritionDayStatusRepository.findByUserAndDateRange as jest.Mock).mockResolvedValue([
+        { date: "2026-11-01", trackingStatus: "complete" },
+      ]);
 
       const result = await nutritionService.getHistory(mockUserId, "2026-11-01", "2026-11-03", 3, "UTC");
 
@@ -143,7 +207,9 @@ describe("NutritionService", () => {
         protein: 60,
         carbs: 80,
         fat: 25,
-        entryCount: 2
+        entryCount: 2,
+        trackingStatus: "complete",
+        isDayComplete: true,
       });
       expect(result.days[1]).toEqual({
         date: "2026-11-02",
@@ -151,7 +217,9 @@ describe("NutritionService", () => {
         protein: 0,
         carbs: 0,
         fat: 0,
-        entryCount: 0
+        entryCount: 0,
+        trackingStatus: "unknown",
+        isDayComplete: false,
       });
       expect(result.days[2]).toEqual({
         date: "2026-11-03",
@@ -159,7 +227,9 @@ describe("NutritionService", () => {
         protein: 50,
         carbs: 60,
         fat: 20,
-        entryCount: 1
+        entryCount: 1,
+        trackingStatus: "unknown",
+        isDayComplete: false,
       });
       expect(result.averageCalories).toBe(Math.round(1400 / 3));
     });
@@ -197,17 +267,46 @@ describe("NutritionService", () => {
       await expect(nutritionService.updateEntry(mockUserId, mockEntryId, {})).rejects.toThrow(AppError);
       await expect(nutritionService.updateEntry(mockUserId, mockEntryId, {})).rejects.toThrow("Not authorized");
     });
+
+    it("should downgrade complete day status to partial for both original and moved dates on update", async () => {
+      const mockEntry = {
+        _id: mockEntryId,
+        user: mockUserId,
+        foodName: "Apple",
+        quantity: 100,
+        unit: "g",
+        date: "2026-08-21",
+      };
+      const mockUpdated = {
+        ...mockEntry,
+        quantity: 150,
+        date: "2026-08-22",
+      };
+
+      (nutritionRepository.findById as jest.Mock).mockResolvedValue(mockEntry);
+      (nutritionRepository.updateOne as jest.Mock).mockResolvedValue(mockUpdated);
+
+      const result = await nutritionService.updateEntry(mockUserId, mockEntryId, {
+        quantity: 150,
+        date: "2026-08-22",
+      });
+
+      expect(result).toEqual(mockUpdated);
+      expect(nutritionDayStatusRepository.downgradeCompleteToPartial).toHaveBeenCalledWith(mockUserId, "2026-08-21");
+      expect(nutritionDayStatusRepository.downgradeCompleteToPartial).toHaveBeenCalledWith(mockUserId, "2026-08-22");
+    });
   });
 
   describe("deleteEntry", () => {
     it("should delete entry if it belongs to user", async () => {
-      const mockEntry = { _id: mockEntryId, user: mockUserId };
+      const mockEntry = { _id: mockEntryId, user: mockUserId, date: mockDate };
       (nutritionRepository.findById as jest.Mock).mockResolvedValue(mockEntry);
       (nutritionRepository.deleteOne as jest.Mock).mockResolvedValue(true);
       
       await nutritionService.deleteEntry(mockUserId, mockEntryId);
       
       expect(nutritionRepository.deleteOne).toHaveBeenCalledWith({ _id: mockEntryId });
+      expect(nutritionDayStatusRepository.downgradeCompleteToPartial).toHaveBeenCalledWith(mockUserId, mockDate);
     });
 
     it("should enforce user isolation on delete", async () => {
@@ -215,6 +314,7 @@ describe("NutritionService", () => {
       (nutritionRepository.findById as jest.Mock).mockResolvedValue(mockEntry);
       
       await expect(nutritionService.deleteEntry(mockUserId, mockEntryId)).rejects.toThrow(AppError);
+      expect(nutritionDayStatusRepository.downgradeCompleteToPartial).not.toHaveBeenCalled();
     });
   });
 

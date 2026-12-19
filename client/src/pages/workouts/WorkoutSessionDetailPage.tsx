@@ -162,7 +162,15 @@ export default function WorkoutSessionDetailPage() {
                             {set.weight}
                           </div>
                           <div className={`text-center text-sm font-semibold ${set.completed ? "text-[#111827]" : "text-[#9CA3AF] line-through"}`}>
-                            {set.reps}
+                            <span>{set.reps}</span>
+                            {typeof set.rir === "number" && (
+                              <span
+                                data-testid={`history-set-rir-${set.setNumber}`}
+                                className="block text-[10px] font-semibold text-cyan-700 mt-0.5"
+                              >
+                                RIR {set.rir}
+                              </span>
+                            )}
                           </div>
                           <div className="flex justify-center">
                             {set.completed ? (

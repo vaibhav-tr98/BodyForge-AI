@@ -1,4 +1,4 @@
-import { nutritionEntrySchema } from "./nutrition.validation";
+import { nutritionEntrySchema, updateDayTrackingStatusSchema } from "./nutrition.validation";
 
 describe("Nutrition Validation", () => {
   it("passes when quantity <= 10000", () => {
@@ -21,5 +21,22 @@ describe("Nutrition Validation", () => {
     };
     const result = nutritionEntrySchema.safeParse(invalidData);
     expect(result.success).toBe(false);
+  });
+
+  it("validates day tracking status payloads", () => {
+    for (const status of ["complete", "partial", "unknown"]) {
+      const ok = updateDayTrackingStatusSchema.body.safeParse({
+        date: "2026-12-19",
+        trackingStatus: status,
+      });
+      expect(ok.success).toBe(true);
+    }
+
+    expect(
+      updateDayTrackingStatusSchema.body.safeParse({
+        date: "2026-12-19",
+        trackingStatus: "finished",
+      }).success
+    ).toBe(false);
   });
 });

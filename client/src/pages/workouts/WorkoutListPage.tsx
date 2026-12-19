@@ -288,7 +288,7 @@ export default function WorkoutListPage() {
                       className="flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 transition-all hover:shadow-md"
                     >
                       <div>
-                        <h3 className="text-base font-bold text-[#111827] line-clamp-1" title={workout.name}>
+                        <h3 className="text-base font-bold text-[#111827] break-words [overflow-wrap:anywhere]" title={workout.name}>
                           {workout.name}
                         </h3>
                         {workout.description && (

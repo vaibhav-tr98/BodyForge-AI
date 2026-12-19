@@ -263,6 +263,157 @@ describe("WorkoutSessionService - Adaptive Session Loading", () => {
       expect(result.exercises[1].progressionInsight?.reason).toBe("Push Up Reason");
       expect(result.exercises[1].progressionInsight?.previousWeight).toBe(0);
     });
+
+    it("13. startSession attaches previousSets and previousTotalReps while preserving aggregate previousReps", async () => {
+      const previousSets = [
+        { setNumber: 1, weight: 20.5, reps: 15 },
+        { setNumber: 2, weight: 20.5, reps: 12 },
+        { setNumber: 3, weight: 20.5, reps: 9 },
+      ];
+      mockProgressionService.getRecommendation.mockImplementation(async (_uid, exName) => {
+        if (exName === "Squat") {
+          return {
+            reason: "Maintain 20.5 kg and increase total reps.",
+            latestPerformance: {
+              weight: 20.5,
+              totalReps: 36,
+              setsCompleted: 3,
+              sets: previousSets,
+            },
+            recommendation: { weight: 20.5, sets: 3, minReps: 8, maxReps: 12 },
+          } as any;
+        }
+        return {
+          reason: "Great progress on reps.",
+          latestPerformance: {
+            weight: 0,
+            totalReps: 40,
+            setsCompleted: 3,
+            sets: [
+              { setNumber: 1, weight: 0, reps: 15 },
+              { setNumber: 2, weight: 0, reps: 13 },
+              { setNumber: 3, weight: 0, reps: 12 },
+            ],
+          },
+          recommendation: { weight: 0, sets: 3, minReps: 15, maxReps: 20 },
+        } as any;
+      });
+
+      const result = await workoutSessionService.startSession(userId, workoutId);
+      expect(result.exercises[0].progressionInsight).toEqual({
+        reason: "Maintain 20.5 kg and increase total reps.",
+        previousWeight: 20.5,
+        previousReps: 36,
+        previousTotalReps: 36,
+        previousSets,
+      });
+      expect(result.exercises[1].progressionInsight?.previousSets).toEqual([
+        { setNumber: 1, weight: 0, reps: 15 },
+        { setNumber: 2, weight: 0, reps: 13 },
+        { setNumber: 3, weight: 0, reps: 12 },
+      ]);
+    });
+
+    it("14. safe API response retains previousSets and keeps historical sessions without previousSets readable", async () => {
+      const legacyInsight = { reason: "Legacy insight", previousWeight: 80, previousReps: 30 };
+      const perSetInsight = {
+        reason: "Modern insight",
+        previousWeight: 20.5,
+        previousReps: 36,
+        previousTotalReps: 36,
+        previousSets: [
+          { setNumber: 1, weight: 20.5, reps: 15, _id: "mongo-subdoc-id" },
+          { setNumber: 2, weight: 20.5, reps: 12, _id: "mongo-subdoc-id-2" },
+        ],
+      };
+
+      mockSessionRepo.findByIdAndUser.mockResolvedValue({
+        _id: new mongoose.Types.ObjectId(),
+        workout: mockWorkout,
+        startedAt: new Date(),
+        status: "active",
+        updatedAt: new Date(),
+        exercises: [
+          { exerciseName: "Squat", plannedSets: 3, plannedReps: 10, progressionInsight: perSetInsight, sets: [] },
+          { exerciseName: "Push Up", plannedSets: 3, plannedReps: 15, progressionInsight: legacyInsight, sets: [] },
+        ],
+      } as any);
+
+      const session = await workoutSessionService.getSessionById("session-1", userId);
+      expect(session.exercises[0].progressionInsight).toEqual({
+        reason: "Modern insight",
+        previousWeight: 20.5,
+        previousReps: 36,
+        previousTotalReps: 36,
+        previousSets: [
+          { setNumber: 1, weight: 20.5, reps: 15 },
+          { setNumber: 2, weight: 20.5, reps: 12 },
+        ],
+      });
+      expect(session.exercises[1].progressionInsight).toEqual(legacyInsight);
+      expect(session.exercises[1].progressionInsight?.previousSets).toBeUndefined();
+    });
+
+    it("persists optional RIR without inventing RIR for legacy sets", async () => {
+      mockProgressionService.getRecommendation.mockResolvedValue({
+        exerciseName: "Squat",
+        recommendation: { weight: 80, sets: 3, minReps: 8, maxReps: 10 },
+        reason: "Maintain 80 kg",
+        confidence: "medium",
+        basedOnSessions: 2,
+        latestPerformance: {
+          weight: 80,
+          setsCompleted: 2,
+          totalReps: 18,
+          sets: [
+            { setNumber: 1, weight: 80, reps: 10, rir: 2 },
+            { setNumber: 2, weight: 80, reps: 8 },
+          ],
+        },
+      });
+
+      const started = await workoutSessionService.startSession(userId, workoutId);
+      expect(started.exercises[0].progressionInsight?.previousSets).toEqual([
+        { setNumber: 1, weight: 80, reps: 10, rir: 2 },
+        { setNumber: 2, weight: 80, reps: 8 },
+      ]);
+
+      mockSessionRepo.findByIdAndUser.mockResolvedValue({
+        _id: "session-rir",
+        status: "active",
+      } as any);
+      mockSessionRepo.updateSession.mockImplementation(async (_id, _uid, payload) => ({
+        _id: "session-rir",
+        workout: mockWorkout,
+        startedAt: new Date(),
+        updatedAt: new Date(),
+        status: "active",
+        exercises: payload.exercises,
+      } as any));
+
+      const updated = await workoutSessionService.updateSession("session-rir", userId, {
+        exercises: [
+          {
+            exerciseName: "Squat",
+            plannedSets: 3,
+            plannedReps: 10,
+            plannedWeight: 80,
+            sets: [
+              { setNumber: 1, weight: 80, reps: 10, completed: true, rir: 0 },
+              { setNumber: 2, weight: 80, reps: 9, completed: true, rir: null as unknown as number },
+              { setNumber: 3, weight: 80, reps: 8, completed: true },
+            ],
+          },
+        ],
+      });
+
+      expect(updated.exercises[0].sets).toEqual([
+        { setNumber: 1, weight: 80, reps: 10, completed: true, rir: 0 },
+        { setNumber: 2, weight: 80, reps: 9, completed: true },
+        { setNumber: 3, weight: 80, reps: 8, completed: true },
+      ]);
+      expect("rir" in updated.exercises[0].sets[1]).toBe(false);
+    });
   });
 
   describe("Phase 8.1: Scheduled Sessions", () => {

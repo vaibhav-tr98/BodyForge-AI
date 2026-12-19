@@ -787,4 +787,381 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     expect(metrics.innerWidth).toBe(360);
     expect(metrics.innerHeight).toBe(800);
   });
+
+  test("Mobile workout logger numeric reps entry & per-set previous performance regression", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    const savedPayloads: Array<{ exercises: Array<{ exerciseName: string; sets: Array<{ setNumber: number; reps: number; completed: boolean }> }> }> = [];
+    const customSession = {
+      id: "session-1",
+      _id: "session-1",
+      workout: { _id: "workout-1", id: "workout-1", name: "Upper Pull" },
+      status: "active",
+      startedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      updatedAt: "2026-12-19T10:00:00.000Z",
+      exercises: [
+        {
+          exerciseName: "Incline Dumbbell Curl",
+          plannedSets: 3,
+          plannedReps: 15,
+          plannedWeight: 20.5,
+          sets: [],
+          progressionInsight: {
+            reason: "Maintain 20.5 kg and aim to increase total reps.",
+            previousWeight: 20.5,
+            previousReps: 36,
+            previousTotalReps: 36,
+            previousSets: [
+              { setNumber: 1, weight: 20.5, reps: 15 },
+              { setNumber: 2, weight: 20.5, reps: 12 },
+              { setNumber: 3, weight: 20.5, reps: 9 },
+            ],
+          },
+        },
+        {
+          exerciseName: "Pull Up",
+          plannedSets: 2,
+          plannedReps: 10,
+          plannedWeight: 0,
+          sets: [],
+          progressionInsight: {
+            reason: "Great progress on reps.",
+            previousWeight: 0,
+            previousReps: 22,
+            previousTotalReps: 22,
+            previousSets: [
+              { setNumber: 1, weight: 0, reps: 12 },
+              { setNumber: 2, weight: 0, reps: 10 },
+            ],
+          },
+        },
+      ],
+    };
+
+    await page.route("**/api/workout-sessions/session-1", async (route) => {
+      const req = route.request();
+      if (req.method() === "PATCH") {
+        const body = req.postDataJSON();
+        savedPayloads.push(body);
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: true,
+            data: {
+              session: {
+                ...customSession,
+                exercises: body.exercises,
+                updatedAt: "2026-12-19T10:05:00.000Z",
+              },
+            },
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: { session: customSession } }),
+      });
+    });
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/workouts/session/session-1", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    // Per-set previous performance rendering (not aggregate 36)
+    await expect(page.getByTestId("previous-set-1")).toHaveText("20.5 × 15");
+    await expect(page.getByTestId("previous-set-2")).toHaveText("20.5 × 12");
+    await expect(page.getByTestId("previous-set-3")).toHaveText("20.5 × 9");
+
+    // Numeric text input selects existing value on focus and replaces 15 -> 8 directly
+    const set1Reps = page.locator('input[aria-label="Set 1 reps"]');
+    await expect(set1Reps).toHaveAttribute("type", "text");
+    await expect(set1Reps).toHaveAttribute("inputmode", "numeric");
+    await set1Reps.click();
+    const selectionRange = await set1Reps.evaluate((el) => {
+      const input = el as HTMLInputElement;
+      return { start: input.selectionStart, end: input.selectionEnd, val: input.value };
+    });
+    expect(selectionRange).toEqual({ start: 0, end: 2, val: "15" });
+    await page.keyboard.type("8");
+    await expect(set1Reps).toHaveValue("8");
+
+    // Clearing Set 2 temporarily leaves "" (not 1), rejects invalid chars, and blocks completing while blank
+    const set2Reps = page.locator('input[aria-label="Set 2 reps"]');
+    await set2Reps.click();
+    await page.keyboard.press("Backspace");
+    await expect(set2Reps).toHaveValue("");
+    await page.keyboard.type("-.");
+    await page.keyboard.type("a");
+    await expect(set2Reps).toHaveValue("");
+
+    const patchCountBeforeBlockedComplete = savedPayloads.length;
+    await page.getByRole("button", { name: "Mark set 2 as complete" }).click();
+    expect(savedPayloads.length).toBe(patchCountBeforeBlockedComplete);
+
+    // Optional RIR entry on Set 1
+    await page.getByTestId("toggle-rir-1").click();
+    const set1Rir = page.locator('input[aria-label="Set 1 RIR"]');
+    await expect(set1Rir).toBeVisible();
+    await set1Rir.fill("2");
+    await expect(set1Rir).toHaveValue("2");
+
+    // Enter multi-digit value 108 (vs previous 12) -> triggers anomaly confirmation dialog -> confirm once
+    await set2Reps.click();
+    await page.keyboard.type("108");
+    await expect(set2Reps).toHaveValue("108");
+    await page.getByRole("button", { name: "Mark set 2 as complete" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Unusual performance detected");
+    await page.getByRole("button", { name: "Yes, I completed this set" }).click();
+
+    await expect.poll(() => savedPayloads.length).toBe(1);
+    expect(savedPayloads[0].exercises[0].sets[0]).toMatchObject({ reps: 8, rir: 2 });
+    expect(savedPayloads[0].exercises[0].sets[1]).toMatchObject({ reps: 108, completed: true });
+
+    // Adding Set 4 shows em dash for missing historical set
+    await page.getByRole("button", { name: "+ Add Set" }).click();
+    await expect(page.getByTestId("previous-set-4")).toHaveText("—");
+
+    // Switching exercises preserves Set 1's edited 8 and renders bodyweight previous sets
+    await page.getByRole("button", { name: "Next exercise" }).click();
+    await expect(page.getByTestId("previous-set-1")).toHaveText("BW × 12");
+    await expect(page.getByTestId("previous-set-2")).toHaveText("BW × 10");
+
+    await page.getByRole("button", { name: "Previous exercise" }).click();
+    await expect(page.locator('input[aria-label="Set 1 reps"]')).toHaveValue("8");
+  });
+
+  test("Mobile beta milestone: Coach non-overlapping Latest messages, Progress CTA, and Activity filters", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    // 1. AI Coach: Latest messages control never covers assistant response content
+    const longMessages = Array.from({ length: 14 }, (_, idx) => ({
+      id: `coach-m-${idx}`,
+      role: idx % 2 === 0 ? "user" : "assistant",
+      content:
+        idx % 2 === 0
+          ? `Question ${idx}: How do I adjust training volume this week?`
+          : `Answer ${idx}: Focus on quality working sets at 1-2 RIR, stop shy of form breakdown, and track progressive overload week over week.`,
+      createdAt: new Date(Date.now() - (14 - idx) * 60_000).toISOString(),
+    }));
+
+    await page.route("**/api/conversations/conv-1/messages**", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: { messages: longMessages } }),
+      })
+    );
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/coach", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    const scrollContainer = page.getByLabel("Conversation messages");
+    await expect(scrollContainer).toBeVisible();
+    await scrollContainer.evaluate((el) => {
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event("scroll"));
+    });
+
+    const latestBar = page.getByTestId("latest-messages-bar");
+    await expect(latestBar).toBeVisible();
+
+    const scrollBox = await scrollContainer.boundingBox();
+    const barBox = await latestBar.boundingBox();
+    expect(scrollBox).not.toBeNull();
+    expect(barBox).not.toBeNull();
+    // Docked bar sits below the scrollable message viewport (no vertical overlap!)
+    expect(barBox!.y).toBeGreaterThanOrEqual(scrollBox!.y + scrollBox!.height - 1);
+
+    await page.getByRole("button", { name: "Scroll to newest messages" }).click();
+    await expect(latestBar).toBeHidden();
+
+    // 2. Progress empty state CTA focuses the measurement form
+    await page.route("**/api/progress/summary", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            summary: {
+              currentWeight: null,
+              startingWeight: null,
+              weightChange: null,
+              weightChangePercentage: null,
+              trend: "no_history",
+              totalEntries: 0,
+            },
+          },
+        }),
+      })
+    );
+    await page.route("**/api/progress", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: { history: [] } }),
+      })
+    );
+
+    await page.goto("/progress", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    await expect(page.getByTestId("progress-empty-onboarding")).toBeVisible();
+    await expect(page.getByText("Start tracking your progress")).toBeVisible();
+    await page.getByRole("button", { name: "+ Add First Measurement" }).click();
+    await expect(page.locator("#progress-weight-input")).toBeFocused();
+
+    // 3. Activity History mobile filters start collapsed, toggle cleanly, and reset
+    await page.goto("/activities", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    const toggleFiltersBtn = page.getByTestId("toggle-activity-filters");
+    await expect(toggleFiltersBtn).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#activity-history-filters")).toBeHidden();
+
+    await toggleFiltersBtn.click();
+    await expect(toggleFiltersBtn).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#activity-history-filters")).toBeVisible();
+
+    await page.locator("#history-filter-type").selectOption("cardio");
+    await expect(page.getByTestId("active-filter-count")).toHaveText("1");
+    await page.getByTestId("mobile-reset-filters").click();
+    await expect(page.locator("#history-filter-type")).toHaveValue("");
+  });
+
+  test("mobile nutrition completeness flips from complete to partial after logging or deleting an entry", async ({ page }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    let trackingStatus: "unknown" | "partial" | "complete" = "unknown";
+    let entries = [
+      {
+        _id: "nut-1",
+        date: "2026-12-19",
+        foodName: "Grilled Chicken Bowl",
+        quantity: 350,
+        unit: "g",
+        calories: 560,
+        protein: 52,
+        carbs: 48,
+        fat: 14,
+      },
+    ];
+
+    await page.route("**/api/nutrition/today-overview**", async (route) => {
+      const totalCalories = entries.reduce((sum, item) => sum + item.calories, 0);
+      const totalProtein = entries.reduce((sum, item) => sum + item.protein, 0);
+      const totalCarbs = entries.reduce((sum, item) => sum + item.carbs, 0);
+      const totalFat = entries.reduce((sum, item) => sum + item.fat, 0);
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            date: "2026-12-19",
+            nutrition: {
+              calories: totalCalories,
+              protein: totalProtein,
+              carbs: totalCarbs,
+              fat: totalFat,
+            },
+            entryCount: entries.length,
+            trackingStatus,
+            isDayComplete: trackingStatus === "complete",
+            valuesAreEstimates: true,
+            targetsAreEstimates: true,
+            targets: { calories: 2400, protein: 160 },
+            progress: { caloriesPercent: Math.round((totalCalories / 2400) * 100), proteinPercent: Math.round((totalProtein / 160) * 100) },
+            workout: { hasWorkout: true, workoutName: "Upper Body Strength A" },
+            status: { calories: "below_target", protein: "below_target" },
+          },
+        }),
+      });
+    });
+
+    await page.route("**/api/nutrition/day-status", async (route) => {
+      const body = route.request().postDataJSON() as { date: string; trackingStatus: "unknown" | "partial" | "complete" };
+      trackingStatus = body.trackingStatus;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            date: body.date,
+            trackingStatus,
+            isDayComplete: trackingStatus === "complete",
+          },
+        }),
+      });
+    });
+
+    await page.route("**/api/nutrition?*", async (route) => {
+      if (route.request().method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: entries }),
+        });
+      }
+      return route.fallback();
+    });
+
+    await page.route(/\/api\/nutrition\/[^/?]+$/, async (route) => {
+      if (route.request().method() === "DELETE") {
+        const id = route.request().url().split("/").pop();
+        entries = entries.filter((e) => e._id !== id);
+        if (trackingStatus === "complete") {
+          trackingStatus = "partial";
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, message: "Deleted" }),
+        });
+      }
+      return route.fallback();
+    });
+
+    await page.route("**/api/ai/nutrition-analysis**", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            summary:
+              trackingStatus === "complete"
+                ? "Your confirmed full-day intake totals an estimated 560 kcal."
+                : "Your logged food intake is currently incomplete or unconfirmed. I cannot accurately assess your full-day calorie intake yet.",
+            positives: [],
+            attention: [],
+            nextAction: "Mark day complete once all meals are logged.",
+          },
+        }),
+      })
+    );
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/nutrition", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    const badge = page.getByTestId("nutrition-tracking-badge");
+    await expect(badge).toContainText("Completeness Unconfirmed");
+
+    await page.getByRole("button", { name: "Mark Day Complete" }).click();
+    await expect(badge).toContainText("Day Confirmed Complete");
+
+    await page.getByRole("button", { name: "Delete entry" }).click();
+    await expect(badge).toContainText("Partial Log (Still Logging)");
+  });
 });

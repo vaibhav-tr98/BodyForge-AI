@@ -205,4 +205,51 @@ describe("FitnessContextService Unit Tests (M3.2)", () => {
     expect(context.profile.timezone).toBe("Asia/Tokyo");
     expect(context.training.recentWorkouts[0].date).toBe("2026-11-06");
   });
+
+  it("distinguishes partial, unknown, and complete nutrition tracking states and labels targets as estimates", async () => {
+    (userRepository.findById as jest.Mock).mockResolvedValue({
+      _id: userId,
+      age: 30,
+      gender: "male",
+      height: 178,
+      weight: 80,
+      fitnessGoal: "lose_fat",
+      activityLevel: "moderately_active",
+      timezone: "UTC",
+    });
+    (programRepository.findActiveProgram as jest.Mock).mockResolvedValue(null);
+    (workoutSessionRepository.findRecentCompletedDetailed as jest.Mock).mockResolvedValue([]);
+    (analyticsService.getPersonalRecordsAndInsights as jest.Mock).mockResolvedValue({ personalRecords: [] });
+    (analyticsService.getTrainingReadiness as jest.Mock).mockResolvedValue(null);
+    (nutritionTargetService.calculateTargets as jest.Mock).mockReturnValue({
+      calories: 2300,
+      protein: 160,
+      calculationMethod: "Mifflin-St Jeor",
+    });
+    (nutritionService.getHistory as jest.Mock).mockResolvedValue({
+      days: [
+        { date: "2026-11-05", calories: 358, protein: 25, carbs: 35, fat: 12, entryCount: 1, trackingStatus: "partial" },
+        { date: "2026-11-06", calories: 900, protein: 60, carbs: 80, fat: 25, entryCount: 2 },
+        { date: "2026-11-07", calories: 2250, protein: 162, carbs: 210, fat: 70, entryCount: 4, trackingStatus: "complete" },
+      ],
+    });
+
+    const context = await fitnessContextService.assembleFitnessContext(userId);
+    expect(context.nutrition.recentSummaries.map((d) => d.trackingStatus)).toEqual([
+      "partial",
+      "unknown",
+      "complete",
+    ]);
+    expect(context.nutrition.recentSummaries.map((d) => d.isDayComplete)).toEqual([
+      false,
+      false,
+      true,
+    ]);
+
+    const formatted = fitnessContextService.formatContextForPrompt(context);
+    expect(formatted).toContain("profile-dependent estimate");
+    expect(formatted).toContain("Partial Log — Incomplete Full-Day Intake");
+    expect(formatted).toContain("Unconfirmed Completeness — Do Not Treat As Confirmed Full-Day Intake");
+    expect(formatted).toContain("Day Confirmed Complete");
+  });
 });

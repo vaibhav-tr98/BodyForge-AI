@@ -114,4 +114,31 @@ describe("InsightService", () => {
     expect(result.type).toBe("no_workout");
     expect(result.priority).toBe("low");
   });
+
+  it("does not diagnose under-eating when explicit tracking status is partial or unknown", async () => {
+    (analyticsService.getTrainingReadiness as jest.Mock).mockResolvedValue({
+      status: "ready",
+      overallScore: 92,
+      muscleGroups: []
+    });
+    (workoutRecommendationService.getTodayRecommendation as jest.Mock).mockResolvedValue({
+      recommendation: { workoutName: "Push Day" }
+    });
+    (nutritionService.getTodayOverview as jest.Mock).mockResolvedValue({
+      targets: { protein: 160, calories: 2200 },
+      nutrition: { calories: 358, protein: 28, carbs: 35, fat: 10 },
+      entryCount: 1,
+      trackingStatus: "partial",
+      isDayComplete: false,
+      status: { protein: "below_target", calories: "below_target" },
+      progress: { proteinPercent: 18, caloriesPercent: 16 }
+    });
+
+    const result = await insightService.getInsight(userId, date);
+    expect(result.title).toBe("Nutrition log in progress");
+    expect(result.message).toContain(
+      "Your logged food intake is currently incomplete or unconfirmed. I cannot accurately assess your full-day calorie intake yet."
+    );
+    expect(result.message).toContain("estimates");
+  });
 });
