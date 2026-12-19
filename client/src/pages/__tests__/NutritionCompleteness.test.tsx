@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import NutritionPage from "../NutritionPage";
 import NutritionTodaySection from "../../components/dashboard/NutritionTodaySection";
 import { NutritionAnalysisSection } from "../../components/dashboard/NutritionAnalysisSection";
+import { syncNutritionCachesAfterEntryMutation } from "../../utils/nutritionCache";
 import type { NutritionOverview } from "../../types";
 
 let mockOverview: NutritionOverview | undefined;
@@ -199,5 +200,51 @@ describe("Nutrition Completeness & Estimate Trust UI", () => {
       "Your logged food intake is currently incomplete or unconfirmed. I cannot accurately assess your full-day calorie intake yet."
     );
     expect(analysisHtml).toContain("profile-based estimates");
+  });
+
+  it("downgrades cached complete overview to partial and invalidates coach/nutrition queries on entry mutation", () => {
+    const invalidateQueries = jest.fn();
+    let overviewCache = buildOverview({
+      date: "2026-12-19",
+      trackingStatus: "complete",
+      isDayComplete: true,
+    });
+
+    const mockClient = {
+      invalidateQueries,
+      setQueriesData: (_filter: unknown, updater: (prev: NutritionOverview | undefined) => NutritionOverview | undefined) => {
+        overviewCache = updater(overviewCache) as NutritionOverview;
+        return [];
+      },
+    } as unknown as Parameters<typeof syncNutritionCachesAfterEntryMutation>[0];
+
+    syncNutritionCachesAfterEntryMutation(mockClient, ["2026-12-19"]);
+
+    expect(overviewCache.trackingStatus).toBe("partial");
+    expect(overviewCache.isDayComplete).toBe(false);
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["nutrition"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["dailySummary"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["nutrition-analysis"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["ai-coaching"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["insight"] });
+
+    // Unknown and partial states must stay untouched (never upgraded to complete)
+    let unknownCache = buildOverview({
+      date: "2026-12-18",
+      trackingStatus: "unknown",
+      isDayComplete: false,
+    });
+    syncNutritionCachesAfterEntryMutation(
+      {
+        invalidateQueries: jest.fn(),
+        setQueriesData: ((_filter: unknown, updater: (prev: NutritionOverview | undefined) => NutritionOverview | undefined) => {
+          unknownCache = updater(unknownCache) as NutritionOverview;
+          return [];
+        }) as unknown as Parameters<typeof syncNutritionCachesAfterEntryMutation>[0]["setQueriesData"],
+      },
+      ["2026-12-18"]
+    );
+    expect(unknownCache.trackingStatus).toBe("unknown");
+    expect(unknownCache.isDayComplete).toBe(false);
   });
 });

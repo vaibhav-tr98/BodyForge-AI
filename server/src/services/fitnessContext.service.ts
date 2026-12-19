@@ -223,6 +223,20 @@ export class FitnessContextService {
       }
     }
 
+    const todayDate = DateEngine.getCurrentDateInTimezone(new Date(), timezone);
+    const todaySummary = recentSummaries.find((s) => s.date === todayDate);
+    let todayTrackingStatus: NutritionTrackingStatus = todaySummary?.trackingStatus ?? "unknown";
+    if (!todaySummary?.trackingStatus && typeof nutritionService.getDayTrackingStatus === "function") {
+      try {
+        const directStatus = await nutritionService.getDayTrackingStatus(userId, todayDate);
+        if (directStatus) {
+          todayTrackingStatus = directStatus;
+        }
+      } catch {
+        todayTrackingStatus = "unknown";
+      }
+    }
+
     return {
       assembledAt: new Date().toISOString(),
       profile,
@@ -233,6 +247,8 @@ export class FitnessContextService {
         readiness,
       },
       nutrition: {
+        todayDate,
+        todayTrackingStatus,
         targets,
         recentSummaries,
       },
@@ -306,6 +322,15 @@ export class FitnessContextService {
 
     // Nutrition Section
     lines.push("\n### NUTRITION & TARGET COMPLIANCE");
+    if (ctx.nutrition.todayDate && ctx.nutrition.todayTrackingStatus) {
+      const todayStatusLabel =
+        ctx.nutrition.todayTrackingStatus === "complete"
+          ? "complete (confirmed full-day intake)"
+          : ctx.nutrition.todayTrackingStatus === "partial"
+            ? "partial (incomplete full-day intake)"
+            : "unknown (unconfirmed completeness — do not treat as verified full-day consumption)";
+      lines.push(`- Today (${ctx.nutrition.todayDate}) Tracking Status: ${todayStatusLabel}`);
+    }
     if (ctx.nutrition.targets) {
       lines.push(
         `- Daily Calorie Target: ${ctx.nutrition.targets.calories} kcal (profile-dependent estimate; ${ctx.nutrition.targets.calculationMethod})`

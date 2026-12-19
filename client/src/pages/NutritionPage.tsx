@@ -13,6 +13,7 @@ import {
 } from "../services/nutrition.service";
 import { getErrorMessage } from "../services/api";
 import { getLocalDateString, shiftDateString, formatFriendlyDateLabel } from "../utils/date";
+import { syncNutritionCachesAfterEntryMutation } from "../utils/nutritionCache";
 import NaturalLanguageLogger from "../components/nutrition/NaturalLanguageLogger";
 import MealImageLogger from "../components/nutrition/MealImageLogger";
 import NutritionTrendsChart from "../components/nutrition/NutritionTrendsChart";
@@ -83,11 +84,9 @@ export default function NutritionPage() {
 
   const addMutation = useMutation({
     mutationFn: createNutritionEntry,
-    onSuccess: () => {
+    onSuccess: (created) => {
       toast.success("Entry logged!");
-      queryClient.invalidateQueries({ queryKey: ["nutrition"] });
-      queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
-      queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
+      syncNutritionCachesAfterEntryMutation(queryClient, [created?.date || date]);
       resetForm();
     },
     onError: (err) => {
@@ -97,11 +96,10 @@ export default function NutritionPage() {
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateNutritionEntryRequest }) => updateNutritionEntry(id, data),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       toast.success("Entry updated!");
-      queryClient.invalidateQueries({ queryKey: ["nutrition"] });
-      queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
-      queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
+      const dates = updated?.date ? [date, updated.date] : [date];
+      syncNutritionCachesAfterEntryMutation(queryClient, dates);
       resetForm();
     },
     onError: (err) => {
@@ -113,9 +111,7 @@ export default function NutritionPage() {
     mutationFn: deleteNutritionEntry,
     onSuccess: () => {
       toast.success("Entry deleted");
-      queryClient.invalidateQueries({ queryKey: ["nutrition"] });
-      queryClient.invalidateQueries({ queryKey: ["dailySummary"] });
-      queryClient.invalidateQueries({ queryKey: ["nutrition-analysis"] });
+      syncNutritionCachesAfterEntryMutation(queryClient, [date]);
     },
     onError: (err) => {
       toast.error(getErrorMessage(err));

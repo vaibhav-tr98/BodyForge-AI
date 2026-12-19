@@ -31,7 +31,7 @@ class NutritionService {
 
     const calculatedMacros = await foodService.calculateMacros(data.foodName, data.quantity, data.unit);
 
-    return await nutritionRepository.create({
+    const createdEntry = await nutritionRepository.create({
       ...data,
       user: userId as any,
       calories: calculatedMacros.calories,
@@ -39,6 +39,13 @@ class NutritionService {
       carbs: calculatedMacros.carbs,
       fat: calculatedMacros.fat
     });
+
+    const entryDate = createdEntry.date || data.date;
+    if (entryDate) {
+      await nutritionDayStatusRepository.downgradeCompleteToPartial(userId, entryDate);
+    }
+
+    return createdEntry;
   }
 
   async getEntriesByDate(userId: string, date: string): Promise<INutritionEntry[]> {
@@ -81,6 +88,20 @@ class NutritionService {
     if (!updatedEntry) {
         throw new AppError("Nutrition entry not found during update", 404);
     }
+
+    const touchedDates = new Set<string>();
+    if (entry.date) {
+      touchedDates.add(entry.date);
+    }
+    if (updatedEntry.date) {
+      touchedDates.add(updatedEntry.date);
+    }
+    await Promise.all(
+      Array.from(touchedDates).map((touchedDate) =>
+        nutritionDayStatusRepository.downgradeCompleteToPartial(userId, touchedDate)
+      )
+    );
+
     return updatedEntry;
   }
 
@@ -93,7 +114,15 @@ class NutritionService {
       throw new AppError("Not authorized to delete this entry", 403);
     }
 
-    await nutritionRepository.deleteOne({ _id: entryId });
+    const deleted = await nutritionRepository.deleteOne({ _id: entryId });
+    if (deleted && entry.date) {
+      await nutritionDayStatusRepository.downgradeCompleteToPartial(userId, entry.date);
+    }
+  }
+
+  async getDayTrackingStatus(userId: string, date: string): Promise<NutritionTrackingStatus> {
+    const statusDoc = await nutritionDayStatusRepository.findByUserAndDate(userId, date);
+    return statusDoc?.trackingStatus ?? "unknown";
   }
 
   async setDayTrackingStatus(

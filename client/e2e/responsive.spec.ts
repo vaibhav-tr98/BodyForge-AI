@@ -1036,4 +1036,132 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     await page.getByTestId("mobile-reset-filters").click();
     await expect(page.locator("#history-filter-type")).toHaveValue("");
   });
+
+  test("mobile nutrition completeness flips from complete to partial after logging or deleting an entry", async ({ page }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    let trackingStatus: "unknown" | "partial" | "complete" = "unknown";
+    let entries = [
+      {
+        _id: "nut-1",
+        date: "2026-12-19",
+        foodName: "Grilled Chicken Bowl",
+        quantity: 350,
+        unit: "g",
+        calories: 560,
+        protein: 52,
+        carbs: 48,
+        fat: 14,
+      },
+    ];
+
+    await page.route("**/api/nutrition/today-overview**", async (route) => {
+      const totalCalories = entries.reduce((sum, item) => sum + item.calories, 0);
+      const totalProtein = entries.reduce((sum, item) => sum + item.protein, 0);
+      const totalCarbs = entries.reduce((sum, item) => sum + item.carbs, 0);
+      const totalFat = entries.reduce((sum, item) => sum + item.fat, 0);
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            date: "2026-12-19",
+            nutrition: {
+              calories: totalCalories,
+              protein: totalProtein,
+              carbs: totalCarbs,
+              fat: totalFat,
+            },
+            entryCount: entries.length,
+            trackingStatus,
+            isDayComplete: trackingStatus === "complete",
+            valuesAreEstimates: true,
+            targetsAreEstimates: true,
+            targets: { calories: 2400, protein: 160 },
+            progress: { caloriesPercent: Math.round((totalCalories / 2400) * 100), proteinPercent: Math.round((totalProtein / 160) * 100) },
+            workout: { hasWorkout: true, workoutName: "Upper Body Strength A" },
+            status: { calories: "below_target", protein: "below_target" },
+          },
+        }),
+      });
+    });
+
+    await page.route("**/api/nutrition/day-status", async (route) => {
+      const body = route.request().postDataJSON() as { date: string; trackingStatus: "unknown" | "partial" | "complete" };
+      trackingStatus = body.trackingStatus;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            date: body.date,
+            trackingStatus,
+            isDayComplete: trackingStatus === "complete",
+          },
+        }),
+      });
+    });
+
+    await page.route("**/api/nutrition?*", async (route) => {
+      if (route.request().method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: entries }),
+        });
+      }
+      return route.fallback();
+    });
+
+    await page.route(/\/api\/nutrition\/[^/?]+$/, async (route) => {
+      if (route.request().method() === "DELETE") {
+        const id = route.request().url().split("/").pop();
+        entries = entries.filter((e) => e._id !== id);
+        if (trackingStatus === "complete") {
+          trackingStatus = "partial";
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, message: "Deleted" }),
+        });
+      }
+      return route.fallback();
+    });
+
+    await page.route("**/api/ai/nutrition-analysis**", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            summary:
+              trackingStatus === "complete"
+                ? "Your confirmed full-day intake totals an estimated 560 kcal."
+                : "Your logged food intake is currently incomplete or unconfirmed. I cannot accurately assess your full-day calorie intake yet.",
+            positives: [],
+            attention: [],
+            nextAction: "Mark day complete once all meals are logged.",
+          },
+        }),
+      })
+    );
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/nutrition", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    const badge = page.getByTestId("nutrition-tracking-badge");
+    await expect(badge).toContainText("Completeness Unconfirmed");
+
+    await page.getByRole("button", { name: "Mark Day Complete" }).click();
+    await expect(badge).toContainText("Day Confirmed Complete");
+
+    await page.getByRole("button", { name: "Delete entry" }).click();
+    await expect(badge).toContainText("Partial Log (Still Logging)");
+  });
 });

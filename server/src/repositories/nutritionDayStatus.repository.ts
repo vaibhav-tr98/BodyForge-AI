@@ -24,15 +24,50 @@ class NutritionDayStatusRepository {
     date: string,
     trackingStatus: NutritionTrackingStatus
   ): Promise<INutritionDayStatus> {
+    const update = {
+      $set: {
+        trackingStatus,
+        confirmedAt: trackingStatus === "complete" ? new Date() : null,
+      },
+    };
+
+    try {
+      return await NutritionDayStatus.findOneAndUpdate(
+        { user: userId, date },
+        update,
+        { new: true, upsert: true, runValidators: true }
+      );
+    } catch (error: unknown) {
+      // Retry once if two concurrent upserts race on creating the same (user, date) document.
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { code?: unknown }).code === 11000
+      ) {
+        return await NutritionDayStatus.findOneAndUpdate(
+          { user: userId, date },
+          update,
+          { new: true, upsert: true, runValidators: true }
+        );
+      }
+      throw error;
+    }
+  }
+
+  async downgradeCompleteToPartial(
+    userId: string,
+    date: string
+  ): Promise<INutritionDayStatus | null> {
     return await NutritionDayStatus.findOneAndUpdate(
-      { user: userId, date },
+      { user: userId, date, trackingStatus: "complete" },
       {
         $set: {
-          trackingStatus,
-          confirmedAt: trackingStatus === "complete" ? new Date() : null,
+          trackingStatus: "partial",
+          confirmedAt: null,
         },
       },
-      { new: true, upsert: true, runValidators: true }
+      { new: true, runValidators: true }
     );
   }
 }

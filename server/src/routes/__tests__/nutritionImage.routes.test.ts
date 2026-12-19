@@ -35,6 +35,7 @@ jest.mock("../../services/vision/geminiVision.provider", () => {
 
 jest.mock("../../repositories/aiAnalysisCache.repository");
 jest.mock("../../repositories/nutrition.repository");
+jest.mock("../../repositories/nutritionDayStatus.repository");
 jest.mock("../../repositories/food.repository");
 jest.mock("../../services/cloudinary.service", () => ({
   cloudinaryService: {

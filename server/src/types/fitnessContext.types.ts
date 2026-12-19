@@ -86,6 +86,8 @@ export interface FitnessContext {
     readiness: ReadinessContext | null;
   };
   nutrition: {
+    todayDate?: string;
+    todayTrackingStatus?: NutritionTrackingStatus;
     targets: NutritionTargetsContext | null;
     recentSummaries: NutritionDaySummary[];
   };
