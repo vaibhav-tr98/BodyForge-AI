@@ -11,6 +11,7 @@ export interface SafePreviousWorkoutSet {
   setNumber: number;
   weight: number;
   reps: number;
+  rir?: number;
 }
 
 export interface SafeWorkoutSessionSet {
@@ -18,6 +19,7 @@ export interface SafeWorkoutSessionSet {
   weight: number;
   reps: number;
   completed: boolean;
+  rir?: number;
 }
 
 export interface SafeWorkoutSessionExercise {
@@ -78,6 +80,9 @@ const toWorkoutSessionResponse = (session: any): SafeWorkoutSession => {
                 setNumber: s.setNumber,
                 weight: s.weight,
                 reps: s.reps,
+                ...(typeof s.rir === "number" && Number.isInteger(s.rir) && s.rir >= 0 && s.rir <= 10
+                  ? { rir: s.rir }
+                  : {}),
               })),
             }
           : {}),
@@ -87,6 +92,9 @@ const toWorkoutSessionResponse = (session: any): SafeWorkoutSession => {
         weight: set.weight,
         reps: set.reps,
         completed: set.completed,
+        ...(typeof set.rir === "number" && Number.isInteger(set.rir) && set.rir >= 0 && set.rir <= 10
+          ? { rir: set.rir }
+          : {}),
       })),
     })),
     updatedAt: session.updatedAt,
@@ -175,6 +183,9 @@ class WorkoutSessionService {
                 setNumber: s.setNumber,
                 weight: s.weight,
                 reps: s.reps,
+                ...(typeof s.rir === "number" && Number.isInteger(s.rir) && s.rir >= 0 && s.rir <= 10
+                  ? { rir: s.rir }
+                  : {}),
               }))
             : undefined;
           progressionInsight = {
@@ -242,7 +253,43 @@ class WorkoutSessionService {
       throw new AppError("Cannot update a completed workout session", 400);
     }
 
-    const updatedSession = await workoutSessionRepository.updateSession(sessionId, userId, data);
+    const sanitizeRirContainer = <T extends { rir?: number | null }>(item: T): Omit<T, "rir"> & { rir?: number } => {
+      const { rir, ...rest } = item;
+      if (typeof rir === "number" && Number.isInteger(rir) && rir >= 0 && rir <= 10) {
+        return { ...rest, rir };
+      }
+      return rest;
+    };
+
+    const sanitizedExercises = Array.isArray(data.exercises)
+      ? data.exercises.map((ex) => ({
+          ...ex,
+          ...(ex.progressionInsight
+            ? {
+                progressionInsight: {
+                  ...ex.progressionInsight,
+                  ...(Array.isArray(ex.progressionInsight.previousSets)
+                    ? {
+                        previousSets: ex.progressionInsight.previousSets.map((prevSet) =>
+                          sanitizeRirContainer(prevSet as { setNumber: number; weight: number; reps: number; rir?: number | null })
+                        ),
+                      }
+                    : {}),
+                },
+              }
+            : {}),
+          sets: Array.isArray(ex.sets)
+            ? ex.sets.map((set) =>
+                sanitizeRirContainer(set as { setNumber: number; weight: number; reps: number; completed: boolean; rir?: number | null })
+              )
+            : ex.sets,
+        }))
+      : data.exercises;
+
+    const updatedSession = await workoutSessionRepository.updateSession(sessionId, userId, {
+      ...data,
+      exercises: sanitizedExercises,
+    });
     if (!updatedSession) {
       if (data.expectedUpdatedAt) {
         throw new AppError("Concurrency conflict: session has been modified since last read", 409, true, "ERR_CONCURRENCY_CONFLICT");

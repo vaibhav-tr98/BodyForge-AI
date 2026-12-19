@@ -56,3 +56,10 @@ export const analyzeLogSchema = {
     text: z.string().trim().min(2, "Text must be at least 2 characters").max(500, "Text must be at most 500 characters"),
   }),
 };
+
+export const updateDayTrackingStatusSchema = {
+  body: z.object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format. Expected YYYY-MM-DD"),
+    trackingStatus: z.enum(["complete", "partial", "unknown"]),
+  }),
+};

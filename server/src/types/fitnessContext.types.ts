@@ -56,6 +56,8 @@ export interface ReadinessContext {
   fatiguedMuscles: string[];
 }
 
+import type { NutritionTrackingStatus } from "../models/NutritionDayStatus";
+
 export interface NutritionDaySummary {
   date: string;
   calories: number;
@@ -64,6 +66,8 @@ export interface NutritionDaySummary {
   fat: number;
   entryCount: number;
   status?: string;
+  trackingStatus: NutritionTrackingStatus;
+  isDayComplete: boolean;
 }
 
 export interface NutritionTargetsContext {

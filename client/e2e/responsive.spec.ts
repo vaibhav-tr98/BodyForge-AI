@@ -903,13 +903,23 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     await page.getByRole("button", { name: "Mark set 2 as complete" }).click();
     expect(savedPayloads.length).toBe(patchCountBeforeBlockedComplete);
 
-    // Enter multi-digit value 108 and complete Set 2
+    // Optional RIR entry on Set 1
+    await page.getByTestId("toggle-rir-1").click();
+    const set1Rir = page.locator('input[aria-label="Set 1 RIR"]');
+    await expect(set1Rir).toBeVisible();
+    await set1Rir.fill("2");
+    await expect(set1Rir).toHaveValue("2");
+
+    // Enter multi-digit value 108 (vs previous 12) -> triggers anomaly confirmation dialog -> confirm once
     await set2Reps.click();
     await page.keyboard.type("108");
     await expect(set2Reps).toHaveValue("108");
     await page.getByRole("button", { name: "Mark set 2 as complete" }).click();
-    expect(savedPayloads.length).toBe(1);
-    expect(savedPayloads[0].exercises[0].sets[0].reps).toBe(8);
+    await expect(page.getByRole("dialog")).toContainText("Unusual performance detected");
+    await page.getByRole("button", { name: "Yes, I completed this set" }).click();
+
+    await expect.poll(() => savedPayloads.length).toBe(1);
+    expect(savedPayloads[0].exercises[0].sets[0]).toMatchObject({ reps: 8, rir: 2 });
     expect(savedPayloads[0].exercises[0].sets[1]).toMatchObject({ reps: 108, completed: true });
 
     // Adding Set 4 shows em dash for missing historical set
@@ -923,5 +933,107 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
 
     await page.getByRole("button", { name: "Previous exercise" }).click();
     await expect(page.locator('input[aria-label="Set 1 reps"]')).toHaveValue("8");
+  });
+
+  test("Mobile beta milestone: Coach non-overlapping Latest messages, Progress CTA, and Activity filters", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    // 1. AI Coach: Latest messages control never covers assistant response content
+    const longMessages = Array.from({ length: 14 }, (_, idx) => ({
+      id: `coach-m-${idx}`,
+      role: idx % 2 === 0 ? "user" : "assistant",
+      content:
+        idx % 2 === 0
+          ? `Question ${idx}: How do I adjust training volume this week?`
+          : `Answer ${idx}: Focus on quality working sets at 1-2 RIR, stop shy of form breakdown, and track progressive overload week over week.`,
+      createdAt: new Date(Date.now() - (14 - idx) * 60_000).toISOString(),
+    }));
+
+    await page.route("**/api/conversations/conv-1/messages**", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: { messages: longMessages } }),
+      })
+    );
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/coach", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    const scrollContainer = page.getByLabel("Conversation messages");
+    await expect(scrollContainer).toBeVisible();
+    await scrollContainer.evaluate((el) => {
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event("scroll"));
+    });
+
+    const latestBar = page.getByTestId("latest-messages-bar");
+    await expect(latestBar).toBeVisible();
+
+    const scrollBox = await scrollContainer.boundingBox();
+    const barBox = await latestBar.boundingBox();
+    expect(scrollBox).not.toBeNull();
+    expect(barBox).not.toBeNull();
+    // Docked bar sits below the scrollable message viewport (no vertical overlap!)
+    expect(barBox!.y).toBeGreaterThanOrEqual(scrollBox!.y + scrollBox!.height - 1);
+
+    await page.getByRole("button", { name: "Scroll to newest messages" }).click();
+    await expect(latestBar).toBeHidden();
+
+    // 2. Progress empty state CTA focuses the measurement form
+    await page.route("**/api/progress/summary", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            summary: {
+              currentWeight: null,
+              startingWeight: null,
+              weightChange: null,
+              weightChangePercentage: null,
+              trend: "no_history",
+              totalEntries: 0,
+            },
+          },
+        }),
+      })
+    );
+    await page.route("**/api/progress", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: { history: [] } }),
+      })
+    );
+
+    await page.goto("/progress", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    await expect(page.getByTestId("progress-empty-onboarding")).toBeVisible();
+    await expect(page.getByText("Start tracking your progress")).toBeVisible();
+    await page.getByRole("button", { name: "+ Add First Measurement" }).click();
+    await expect(page.locator("#progress-weight-input")).toBeFocused();
+
+    // 3. Activity History mobile filters start collapsed, toggle cleanly, and reset
+    await page.goto("/activities", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    const toggleFiltersBtn = page.getByTestId("toggle-activity-filters");
+    await expect(toggleFiltersBtn).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#activity-history-filters")).toBeHidden();
+
+    await toggleFiltersBtn.click();
+    await expect(toggleFiltersBtn).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#activity-history-filters")).toBeVisible();
+
+    await page.locator("#history-filter-type").selectOption("cardio");
+    await expect(page.getByTestId("active-filter-count")).toHaveText("1");
+    await page.getByTestId("mobile-reset-filters").click();
+    await expect(page.locator("#history-filter-type")).toHaveValue("");
   });
 });

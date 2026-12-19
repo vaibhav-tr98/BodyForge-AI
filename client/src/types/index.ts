@@ -77,6 +77,7 @@ export interface PreviousSetSnapshot {
   setNumber: number;
   weight: number;
   reps: number;
+  rir?: number;
 }
 
 export interface SessionSet {
@@ -84,6 +85,7 @@ export interface SessionSet {
   weight: number;
   reps: number;
   completed: boolean;
+  rir?: number;
 }
 
 export interface SessionExercise {
@@ -425,6 +427,8 @@ export interface NutritionEntry {
 
 
 
+export type NutritionTrackingStatus = "complete" | "partial" | "unknown";
+
 export interface NutritionSummary {
   date: string;
   totalCalories: number;
@@ -432,6 +436,9 @@ export interface NutritionSummary {
   totalCarbs: number;
   totalFat: number;
   entryCount: number;
+  trackingStatus?: NutritionTrackingStatus;
+  isDayComplete?: boolean;
+  valuesAreEstimates?: boolean;
 }
 
 export interface NutritionHistoryDay {
@@ -441,6 +448,8 @@ export interface NutritionHistoryDay {
   carbs: number;
   fat: number;
   entryCount: number;
+  trackingStatus?: NutritionTrackingStatus;
+  isDayComplete?: boolean;
 }
 
 export interface NutritionHistoryResponse {
@@ -459,6 +468,11 @@ export interface NutritionOverview {
     carbs: number;
     fat: number;
   };
+  entryCount?: number;
+  trackingStatus?: NutritionTrackingStatus;
+  isDayComplete?: boolean;
+  valuesAreEstimates?: boolean;
+  targetsAreEstimates?: boolean;
   targets: {
     calories: number;
     protein: number;

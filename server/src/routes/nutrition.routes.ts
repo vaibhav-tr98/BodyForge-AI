@@ -8,7 +8,8 @@ import {
   getNutritionByDateSchema,
   getNutritionHistorySchema,
   searchFoodsSchema,
-  analyzeLogSchema
+  analyzeLogSchema,
+  updateDayTrackingStatusSchema
 } from "../validation/nutrition.validation";
 import {
   nutritionNlpLimiter,
@@ -38,6 +39,7 @@ router.post(
 );
 router.post("/", validateRequest(createNutritionEntrySchema), nutritionController.addEntry);
 router.get("/today-overview", validateRequest(getNutritionByDateSchema), nutritionController.getTodayOverview);
+router.put("/day-status", validateRequest(updateDayTrackingStatusSchema), nutritionController.setDayTrackingStatus);
 router.get("/history", validateRequest(getNutritionHistorySchema), nutritionController.getHistory);
 router.get("/", validateRequest(getNutritionByDateSchema), nutritionController.getEntries);
 router.get("/summary", validateRequest(getNutritionByDateSchema), nutritionController.getSummary);

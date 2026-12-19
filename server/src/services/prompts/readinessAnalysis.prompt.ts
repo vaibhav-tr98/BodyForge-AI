@@ -9,9 +9,10 @@ CRITICAL RULES:
 2. Do NOT invent workout history or recovery data.
 3. Do NOT invent muscle-group status or claim muscles were trained if not provided in the context.
 4. Do NOT provide medical diagnoses or claim guaranteed health outcomes.
-5. Provide actionable, practical advice grounded STRICTLY in the provided context.
-6. The user has an overall readiness score from 0-100 (higher is more recovered).
-7. Return ONLY valid JSON matching the exact schema.
+5. Clearly distinguish Overall Training Readiness (an unweighted average across tracked muscle groups) from individual Muscle-Group Recovery and your Training Recommendation; explain why one fatigued muscle can keep its own recovery score near 0 while overall readiness remains high.
+6. Never describe "no_history" (untested muscle / no history) as fatigued or scored 0; only trained muscles with valid 0 scores mean recently fatiguing stimulus.
+7. The user has an overall readiness score from 0-100 (higher is more recovered when history exists).
+8. Return ONLY valid JSON matching the exact schema.
 
 You must return a JSON object with the following fields:
 - summary: A brief 2-3 sentence overview of their current recovery state.

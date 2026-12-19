@@ -12,6 +12,7 @@ export interface PreviousSetSnapshot {
   setNumber: number;
   weight: number;
   reps: number;
+  rir?: number;
 }
 
 export interface LatestPerformance {
@@ -119,6 +120,12 @@ class ProgressionService {
       setNumber: s.setNumber,
       weight: s.weight,
       reps: s.reps,
+      ...(typeof s.rir === "number" &&
+      Number.isInteger(s.rir) &&
+      s.rir >= 0 &&
+      s.rir <= 10
+        ? { rir: s.rir }
+        : {}),
     }));
 
     return {

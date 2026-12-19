@@ -92,4 +92,52 @@ describe("WorkoutSession Model — Per-Set Previous Performance Snapshot", () =>
     const err = session.validateSync();
     expect(err).toBeDefined();
   });
+
+  it("supports optional integer rir values (0, 1, 2, 10) and preserves omitted rir on legacy sets", () => {
+    const session = new WorkoutSession({
+      user: userId,
+      workout: workoutId,
+      status: "completed",
+      exercises: [
+        {
+          exerciseName: "Bench Press",
+          plannedSets: 5,
+          plannedReps: 8,
+          sets: [
+            { setNumber: 1, weight: 80, reps: 8, completed: true },
+            { setNumber: 2, weight: 80, reps: 8, completed: true, rir: 0 },
+            { setNumber: 3, weight: 80, reps: 8, completed: true, rir: 1 },
+            { setNumber: 4, weight: 80, reps: 8, completed: true, rir: 2 },
+            { setNumber: 5, weight: 70, reps: 10, completed: true, rir: 10 },
+          ],
+        },
+      ],
+    });
+
+    expect(session.validateSync()).toBeUndefined();
+    const obj = session.toObject();
+    expect(obj.exercises[0].sets[0].rir).toBeUndefined();
+    expect(obj.exercises[0].sets[1].rir).toBe(0);
+    expect(obj.exercises[0].sets[2].rir).toBe(1);
+    expect(obj.exercises[0].sets[3].rir).toBe(2);
+    expect(obj.exercises[0].sets[4].rir).toBe(10);
+  });
+
+  it.each([-1, 11, 2.5])("rejects out-of-range or non-integer rir (%s)", (invalidRir) => {
+    const session = new WorkoutSession({
+      user: userId,
+      workout: workoutId,
+      status: "active",
+      exercises: [
+        {
+          exerciseName: "Bench Press",
+          plannedSets: 1,
+          plannedReps: 8,
+          sets: [{ setNumber: 1, weight: 80, reps: 8, completed: true, rir: invalidRir }],
+        },
+      ],
+    });
+
+    expect(session.validateSync()).toBeDefined();
+  });
 });

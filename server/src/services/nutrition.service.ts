@@ -1,4 +1,6 @@
 import { nutritionRepository } from "../repositories/nutrition.repository";
+import { nutritionDayStatusRepository } from "../repositories/nutritionDayStatus.repository";
+import { NutritionTrackingStatus } from "../models/NutritionDayStatus";
 import { INutritionEntry } from "../models/NutritionEntry";
 import { AppError } from "../errors/AppError";
 import { workoutRecommendationService } from "./workoutRecommendation.service";
@@ -94,8 +96,24 @@ class NutritionService {
     await nutritionRepository.deleteOne({ _id: entryId });
   }
 
+  async setDayTrackingStatus(
+    userId: string,
+    date: string,
+    trackingStatus: NutritionTrackingStatus
+  ): Promise<{ date: string; trackingStatus: NutritionTrackingStatus; isDayComplete: boolean }> {
+    const updated = await nutritionDayStatusRepository.upsertByUserAndDate(userId, date, trackingStatus);
+    return {
+      date: updated.date,
+      trackingStatus: updated.trackingStatus,
+      isDayComplete: updated.trackingStatus === "complete",
+    };
+  }
+
   async getSummary(userId: string, date: string) {
-    const entries = await nutritionRepository.find({ user: userId, date });
+    const [entries, dayStatusDoc] = await Promise.all([
+      nutritionRepository.find({ user: userId, date }),
+      nutritionDayStatusRepository.findByUserAndDate(userId, date),
+    ]);
 
     let totalCalories = 0;
     let totalProtein = 0;
@@ -109,6 +127,8 @@ class NutritionService {
       totalFat += entry.fat;
     }
 
+    const trackingStatus: NutritionTrackingStatus = dayStatusDoc?.trackingStatus ?? "unknown";
+
     return {
       date,
       totalCalories,
@@ -116,6 +136,9 @@ class NutritionService {
       totalCarbs,
       totalFat,
       entryCount: entries.length,
+      trackingStatus,
+      isDayComplete: trackingStatus === "complete",
+      valuesAreEstimates: true,
     };
   }
 
@@ -152,10 +175,18 @@ class NutritionService {
       endStr = temp;
     }
 
-    const entries = await nutritionRepository.find({
-      user: userId as any,
-      date: { $gte: startStr, $lte: endStr },
-    });
+    const [entries, dayStatusDocs] = await Promise.all([
+      nutritionRepository.find({
+        user: userId as any,
+        date: { $gte: startStr, $lte: endStr },
+      }),
+      nutritionDayStatusRepository.findByUserAndDateRange(userId, startStr, endStr),
+    ]);
+
+    const statusMap = new Map<string, NutritionTrackingStatus>();
+    for (const doc of dayStatusDocs) {
+      statusMap.set(doc.date, doc.trackingStatus);
+    }
 
     const dailyMap = new Map<string, { calories: number; protein: number; carbs: number; fat: number; entryCount: number }>();
     for (const entry of entries) {
@@ -175,11 +206,14 @@ class NutritionService {
       carbs: number;
       fat: number;
       entryCount: number;
+      trackingStatus: NutritionTrackingStatus;
+      isDayComplete: boolean;
     }> = [];
 
     let cursor = startStr;
     while (cursor <= endStr) {
       const stats = dailyMap.get(cursor) || { calories: 0, protein: 0, carbs: 0, fat: 0, entryCount: 0 };
+      const trackingStatus: NutritionTrackingStatus = statusMap.get(cursor) ?? "unknown";
       resultDays.push({
         date: cursor,
         calories: Math.round(stats.calories),
@@ -187,6 +221,8 @@ class NutritionService {
         carbs: Math.round(stats.carbs * 10) / 10,
         fat: Math.round(stats.fat * 10) / 10,
         entryCount: stats.entryCount,
+        trackingStatus,
+        isDayComplete: trackingStatus === "complete",
       });
 
       const [y, m, d] = cursor.split("-").map(Number);
@@ -261,6 +297,11 @@ class NutritionService {
         carbs: summary.totalCarbs,
         fat: summary.totalFat,
       },
+      entryCount: summary.entryCount,
+      trackingStatus: summary.trackingStatus,
+      isDayComplete: summary.isDayComplete,
+      valuesAreEstimates: true,
+      targetsAreEstimates: targets !== null,
       targets,
       progress,
       workout: {

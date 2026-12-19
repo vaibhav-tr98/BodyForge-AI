@@ -5,12 +5,14 @@ export interface IWorkoutSessionSet {
   weight: number;
   reps: number;
   completed: boolean;
+  rir?: number;
 }
 
 export interface IPreviousWorkoutSet {
   setNumber: number;
   weight: number;
   reps: number;
+  rir?: number;
 }
 
 export interface IWorkoutSessionExercise {
@@ -48,6 +50,17 @@ const workoutSessionSetSchema = new Schema<IWorkoutSessionSet>(
     weight: { type: Number, required: true, min: 0 },
     reps: { type: Number, required: true, min: 0 },
     completed: { type: Boolean, default: false },
+    rir: {
+      type: Number,
+      required: false,
+      min: [0, "RIR must be between 0 and 10"],
+      max: [10, "RIR must be between 0 and 10"],
+      validate: {
+        validator: (value: unknown) =>
+          value === undefined || value === null || Number.isInteger(value),
+        message: "RIR must be an integer between 0 and 10",
+      },
+    },
   },
   { _id: false }
 );
@@ -57,6 +70,17 @@ const previousWorkoutSetSchema = new Schema<IPreviousWorkoutSet>(
     setNumber: { type: Number, required: true, min: 1 },
     weight: { type: Number, required: true, min: 0 },
     reps: { type: Number, required: true, min: 1 },
+    rir: {
+      type: Number,
+      required: false,
+      min: [0, "RIR must be between 0 and 10"],
+      max: [10, "RIR must be between 0 and 10"],
+      validate: {
+        validator: (value: unknown) =>
+          value === undefined || value === null || Number.isInteger(value),
+        message: "RIR must be an integer between 0 and 10",
+      },
+    },
   },
   { _id: false }
 );

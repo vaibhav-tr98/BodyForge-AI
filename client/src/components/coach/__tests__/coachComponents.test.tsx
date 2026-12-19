@@ -481,8 +481,77 @@ describe("AI Coach UI Components (M3.4.4)", () => {
 
         expect(html).toContain('aria-label="Scroll to newest messages"');
         expect(html).toContain("Latest messages");
+        // Ensure button lives in its own docked non-overlapping footer rather than an absolute overlay over messages
+        expect(html).toContain('data-testid="latest-messages-bar"');
+        expect(html).not.toContain("absolute bottom-4 right-6");
       } finally {
         jest.restoreAllMocks();
+      }
+    });
+
+    it("respects prefers-reduced-motion when scrolling to latest messages", () => {
+      const scrollIntoViewMock = jest.fn();
+      const origWindow = (globalThis as { window?: unknown }).window;
+      (globalThis as { window?: unknown }).window = {
+        matchMedia: jest.fn().mockReturnValue({ matches: true }),
+      };
+
+      let callOrder = 0;
+      const setStateCalls = [jest.fn(), jest.fn()];
+      const origUseState = React.useState;
+      const origUseEffect = React.useEffect;
+      const origUseCallback = React.useCallback;
+      const origUseMemo = React.useMemo;
+      const origUseRef = React.useRef;
+
+      React.useState = ((init?: unknown) => {
+        const idx = callOrder++;
+        if (idx === 0) return [false, setStateCalls[0]];
+        if (idx === 1) return [true, setStateCalls[1]];
+        return [init, jest.fn()];
+      }) as unknown as typeof React.useState;
+      React.useEffect = jest.fn() as unknown as typeof React.useEffect;
+      React.useCallback = ((cb: unknown) => cb) as unknown as typeof React.useCallback;
+      React.useMemo = ((cb: () => unknown) => cb()) as unknown as typeof React.useMemo;
+      React.useRef = (() => ({ current: { scrollIntoView: scrollIntoViewMock } })) as unknown as typeof React.useRef;
+
+      try {
+        const tree = ChatMessageList({ messages: [mockUserMsg, mockAssistantMsg] }) as React.ReactElement<Record<string, unknown>>;
+        const findBtn = (node: unknown): React.ReactElement<{ "aria-label"?: string; onClick: () => void }> | undefined => {
+          if (!node || typeof node !== "object") return undefined;
+          const el = node as { type?: unknown; props?: Record<string, unknown> };
+          if (el.type === "button" && el.props?.["aria-label"] === "Scroll to newest messages") {
+            return el as unknown as React.ReactElement<{ "aria-label"?: string; onClick: () => void }>;
+          }
+          const rawChildren = el.props?.children;
+          const kids = Array.isArray(rawChildren) ? rawChildren : [rawChildren];
+          for (const k of kids) {
+            const found = findBtn(k);
+            if (found) return found;
+          }
+          return undefined;
+        };
+        const latestBtn = findBtn(tree);
+        expect(latestBtn).toBeDefined();
+        latestBtn?.props.onClick();
+
+        expect(scrollIntoViewMock).toHaveBeenCalledWith({
+          behavior: "auto",
+          block: "end",
+        });
+        expect(setStateCalls[0]).toHaveBeenCalledWith(true);
+        expect(setStateCalls[1]).toHaveBeenCalledWith(false);
+      } finally {
+        React.useState = origUseState;
+        React.useEffect = origUseEffect;
+        React.useCallback = origUseCallback;
+        React.useMemo = origUseMemo;
+        React.useRef = origUseRef;
+        if (origWindow !== undefined) {
+          (globalThis as { window?: unknown }).window = origWindow;
+        } else {
+          delete (globalThis as { window?: unknown }).window;
+        }
       }
     });
   });

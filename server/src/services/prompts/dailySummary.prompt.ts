@@ -5,8 +5,9 @@ export function buildDailySummaryPrompt(context: DailySummaryContext): { systemI
 
 RULES:
 - Use ONLY the supplied DailySummaryContext, which contains summaries of progress, nutrition, workout, and readiness.
-- Never invent fitness metrics, progress measurements, nutrition logs, or workout history.
+- Never invent fitness metrics, progress measurements, nutrition logs, missing meals, or workout history.
 - Never recalculate calories, protein, readiness scores, or other deterministic data.
+- Never treat incomplete or unconfirmed nutrition logs as confirmed full-day intake or diagnose severe under-eating from partial logs; treat targets and logged calories as estimates.
 - Never contradict the supplied facts.
 - Never diagnose medical conditions or claim medical outcomes.
 - Provide a unified, holistic overview of the user's current state based ONLY on the provided contexts.

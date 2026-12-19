@@ -280,6 +280,22 @@ class NutritionController {
       reqAbort.cleanup();
     }
   };
+
+  public setDayTrackingStatus = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = getAuthenticatedUserId(req, res);
+      if (!userId) return;
+
+      const { date, trackingStatus } = req.body;
+      const result = await nutritionService.setDayTrackingStatus(userId, date, trackingStatus);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }
 
 export const nutritionController = new NutritionController();

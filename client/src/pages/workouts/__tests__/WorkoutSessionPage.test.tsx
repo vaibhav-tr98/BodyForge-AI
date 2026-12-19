@@ -211,12 +211,37 @@ function createSessionPageHarness() {
   return {
     render,
     getTree: () => lastTree,
+    getWeightInput: (setNumber: number) => {
+      const tree = lastTree ?? render();
+      return findElements(
+        tree,
+        (el) => el.type === "input" && el.props["aria-label"] === `Set ${setNumber} weight`
+      )[0];
+    },
     getRepsInput: (setNumber: number) => {
       const tree = lastTree ?? render();
       return findElements(
         tree,
         (el) => el.type === "input" && el.props["aria-label"] === `Set ${setNumber} reps`
       )[0];
+    },
+    getRirToggle: (setNumber: number) => {
+      const tree = lastTree ?? render();
+      return findElements(
+        tree,
+        (el) => el.type === "button" && el.props["data-testid"] === `toggle-rir-${setNumber}`
+      )[0];
+    },
+    getRirInput: (setNumber: number) => {
+      const tree = lastTree ?? render();
+      return findElements(
+        tree,
+        (el) => el.type === "input" && el.props["aria-label"] === `Set ${setNumber} RIR`
+      )[0];
+    },
+    getDialog: () => {
+      const tree = lastTree ?? render();
+      return findElements(tree, (el) => el.props.role === "dialog")[0];
     },
     getPreviousCell: (setNumber: number) => {
       const tree = lastTree ?? render();
@@ -622,6 +647,288 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       expect(getElementText(legacySummary.props.children)).toBe(
         "Last session total: 20.5 kg × 45 total reps"
       );
+    });
+  });
+
+  describe("Workout Intelligence — Anomaly Detection, Rapid Logging & Optional RIR", () => {
+    it("allows completing sets normally without warnings across ordinary (>10s) intervals and small progression", () => {
+      let fakeNow = 1_000_000;
+      const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => fakeNow);
+      try {
+        const harness = createSessionPageHarness();
+        harness.render();
+
+        // Set 1: small weight progression (20.5 -> 22.5, +9.8%) completes immediately
+        harness.getWeightInput(1).props.onChange?.({ target: { value: "22.5" } });
+        harness.getCompleteButton(1).props.onClick?.();
+        harness.render();
+
+        expect(harness.getDialog()).toBeUndefined();
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
+
+        // Advance clock by 15s (ordinary rest / interval) -> Set 2 completes without warning
+        fakeNow += 15_000;
+        harness.getCompleteButton(2).props.onClick?.();
+        harness.render();
+
+        expect(harness.getDialog()).toBeUndefined();
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(2);
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+
+    it("detects unusually rapid consecutive completions once, confirms cleanly, and resets timing on exercise navigation", () => {
+      let fakeNow = 2_000_000;
+      const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => fakeNow);
+      try {
+        const harness = createSessionPageHarness();
+        harness.render();
+
+        harness.getCompleteButton(1).props.onClick?.();
+        harness.render();
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
+
+        // 2 seconds later -> triggers rapid warning dialog without calling update yet
+        fakeNow += 2_000;
+        harness.getCompleteButton(2).props.onClick?.();
+        harness.render();
+
+        const dialog = harness.getDialog();
+        expect(dialog).toBeDefined();
+        expect(getElementText(dialog.props.children)).toContain(
+          "You marked this set complete very quickly after the previous set. Did you finish it?"
+        );
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
+
+        // Pending dialog prevents duplicate completion clicks
+        harness.getCompleteButton(2).props.onClick?.();
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
+
+        // Return to editing cancels completion
+        harness.getButtonByText("Return to editing").props.onClick?.();
+        harness.render();
+        expect(harness.getDialog()).toBeUndefined();
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
+
+        // Re-click within 10s -> confirm once completes Set 2
+        fakeNow += 1_000;
+        harness.getCompleteButton(2).props.onClick?.();
+        harness.render();
+        harness.getButtonByText("Confirm completion").props.onClick?.();
+        harness.render();
+        expect(harness.getDialog()).toBeUndefined();
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(2);
+
+        // Navigate to next exercise (Pull Up) immediately (1s later) -> timing state resets cleanly
+        fakeNow += 1_000;
+        harness.getButtonByAriaLabel("Next exercise").props.onClick?.();
+        harness.render();
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(3);
+
+        fakeNow += 500;
+        harness.getCompleteButton(1).props.onClick?.();
+        harness.render();
+        expect(harness.getDialog()).toBeUndefined();
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(4);
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+
+    it("warns once for large weight/reps/set-count anomalies, respects Edit set, and remembers confirmation", () => {
+      let fakeNow = 3_000_000;
+      const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => fakeNow);
+      try {
+        const harness = createSessionPageHarness();
+        harness.render();
+
+        // Set 1: weight jumps from 20.5 to 50 kg (>20%) AND reps jump from 15 to 25 (>50% & +10 reps)
+        harness.getWeightInput(1).props.onChange?.({ target: { value: "50" } });
+        harness.getRepsInput(1).props.onChange?.({ target: { value: "25" } });
+        harness.getCompleteButton(1).props.onClick?.();
+        harness.render();
+
+        const dialog = harness.getDialog();
+        expect(dialog).toBeDefined();
+        const dialogText = getElementText(dialog.props.children);
+        expect(dialogText).toContain("Unusual performance detected");
+        expect(dialogText).toContain("Weight jumped from 20.5 kg to 50 kg");
+        expect(dialogText).toContain("Reps jumped from 15 to 25");
+        expect(capturedUpdateMutate).not.toHaveBeenCalled();
+
+        // Edit set dismisses without modifying entered values or committing
+        harness.getButtonByText("Edit set").props.onClick?.();
+        harness.render();
+        expect(harness.getDialog()).toBeUndefined();
+        expect(harness.getWeightInput(1).props.value).toBe(50);
+        expect(harness.getRepsInput(1).props.value).toBe("25");
+        expect(capturedUpdateMutate).not.toHaveBeenCalled();
+
+        // Confirm legitimate exceptional performance
+        harness.getCompleteButton(1).props.onClick?.();
+        harness.render();
+        harness.getButtonByText("Yes, I completed this set").props.onClick?.();
+        harness.render();
+
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
+        const saved = capturedUpdateMutate.mock.calls[0][0] as WorkoutSession;
+        expect(saved.exercises[0].sets[0]).toMatchObject({
+          setNumber: 1,
+          weight: 50,
+          reps: 25,
+          completed: true,
+        });
+
+        // Toggling Set 1 off and back on after >10s does not warn again for the same confirmed values
+        fakeNow += 20_000;
+        harness.getCompleteButton(1).props.onClick?.();
+        harness.render();
+        harness.getCompleteButton(1).props.onClick?.();
+        harness.render();
+        expect(harness.getDialog()).toBeUndefined();
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(3);
+
+        // Adding sets well beyond the 3-set baseline (Set 4 -> ok, Set 5 -> spike)
+        fakeNow += 20_000;
+        harness.getButtonByText("+ Add Set").props.onClick?.();
+        harness.getButtonByText("+ Add Set").props.onClick?.();
+        harness.render();
+        harness.getCompleteButton(5).props.onClick?.();
+        harness.render();
+
+        const spikeDialog = harness.getDialog();
+        expect(spikeDialog).toBeDefined();
+        expect(getElementText(spikeDialog.props.children)).toContain("exceeds your typical 3-set baseline");
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+
+    it("does not flag bodyweight exercises on weight or warn for warmups/missing history", () => {
+      mockSessionData = buildSessionFixture({
+        exercises: [
+          {
+            exerciseName: "Bodyweight Pull Up",
+            plannedSets: 3,
+            plannedReps: 10,
+            plannedWeight: 0,
+            progressionInsight: {
+              reason: "Maintain bodyweight reps",
+              previousSets: [
+                { setNumber: 1, weight: 0, reps: 10 },
+              ],
+            },
+            sets: [],
+          },
+          {
+            exerciseName: "Barbell Squat",
+            plannedSets: 3,
+            plannedReps: 5,
+            plannedWeight: 100,
+            progressionInsight: {
+              reason: "Maintain 100 kg",
+              previousSets: [
+                { setNumber: 1, weight: 40, reps: 8 }, // Warmup (<60% of 100)
+                { setNumber: 2, weight: 100, reps: 5 },
+              ],
+            },
+            sets: [],
+          },
+        ],
+      });
+
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      // Bodyweight exercise adding 10 kg belt should not raise a weight-ratio jump vs 0 kg
+      harness.getWeightInput(1).props.onChange?.({ target: { value: "10" } });
+      harness.getCompleteButton(1).props.onClick?.();
+      harness.render();
+      expect(harness.getDialog()).toBeUndefined();
+
+      // Switch to Squat: replacing warmup weight at 60 kg (when previous Set 1 was 40 kg warmup) does not warn
+      harness.getButtonByAriaLabel("Next exercise").props.onClick?.();
+      harness.render();
+      harness.getWeightInput(1).props.onChange?.({ target: { value: "60" } });
+      harness.getCompleteButton(1).props.onClick?.();
+      harness.render();
+      expect(harness.getDialog()).toBeUndefined();
+    });
+
+    it("supports optional per-set RIR (0, 1, 2, 10), displays historical RIR, and rejects out-of-range RIR", () => {
+      mockSessionData = buildSessionFixture({
+        exercises: [
+          {
+            exerciseName: "Incline Dumbbell Curl",
+            plannedSets: 4,
+            plannedReps: 12,
+            plannedWeight: 20.5,
+            progressionInsight: {
+              reason: "Maintain 20.5 kg",
+              previousSets: [
+                { setNumber: 1, weight: 20.5, reps: 15, rir: 2 },
+                { setNumber: 2, weight: 20.5, reps: 12 },
+              ],
+            },
+            sets: [],
+          },
+        ],
+      });
+
+      const harness = createSessionPageHarness();
+      const initialTree = harness.render();
+
+      // Historical RIR shows alongside Set 1 previous performance without cluttering previous cell text
+      const prevRir1 = findElements(
+        initialTree,
+        (el) => el.props["data-testid"] === "previous-rir-1"
+      )[0];
+      expect(prevRir1).toBeDefined();
+      expect(getElementText(prevRir1.props.children)).toBe("Prev RIR 2");
+      expect(getElementText(harness.getPreviousCell(1).props.children)).toBe("20.5 × 15");
+
+      // Expand Set 1..4 RIR controls and verify valid boundaries 0, 1, 2, 10
+      harness.getRirToggle(1).props.onClick?.();
+      harness.getRirToggle(2).props.onClick?.();
+      harness.getRirToggle(3).props.onClick?.();
+      harness.getRirToggle(4).props.onClick?.();
+      harness.render();
+
+      harness.getRirInput(1).props.onChange?.({ target: { value: "0" } });
+      harness.getRirInput(2).props.onChange?.({ target: { value: "1" } });
+      harness.getRirInput(3).props.onChange?.({ target: { value: "2" } });
+      harness.getRirInput(4).props.onChange?.({ target: { value: "10" } });
+      harness.render();
+
+      harness.getButtonByText("Save").props.onClick?.();
+      expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
+      const saved = capturedUpdateMutate.mock.calls[0][0] as WorkoutSession;
+      expect(saved.exercises[0].sets.map((s) => s.rir)).toEqual([0, 1, 2, 10]);
+
+      // Reject negative / non-numeric RIR at input and out-of-range (>10) at save/complete boundary
+      jest.clearAllMocks();
+      harness.getRirInput(1).props.onChange?.({ target: { value: "-1" } });
+      harness.getRirInput(1).props.onChange?.({ target: { value: "2.5" } });
+      harness.render();
+      expect(harness.getRirInput(1).props.value).toBe("0");
+
+      harness.getRirInput(1).props.onChange?.({ target: { value: "11" } });
+      harness.render();
+      expect(harness.getRirInput(1).props["aria-invalid"]).toBe(true);
+
+      harness.getCompleteButton(1).props.onClick?.();
+      harness.getButtonByText("Save").props.onClick?.();
+      expect(capturedUpdateMutate).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalled();
+
+      // Clearing RIR returns it cleanly to optional/omitted state
+      harness.getRirInput(1).props.onChange?.({ target: { value: "" } });
+      harness.render();
+      harness.getButtonByText("Save").props.onClick?.();
+      expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
+      const savedCleared = capturedUpdateMutate.mock.calls[0][0] as WorkoutSession;
+      expect("rir" in savedCleared.exercises[0].sets[0]).toBe(false);
     });
   });
 });

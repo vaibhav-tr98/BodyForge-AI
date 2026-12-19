@@ -9,7 +9,8 @@ import type {
   NutritionOverview,
   ApiResponse,
   NutritionFood,
-  MealImageAnalysisResponse
+  MealImageAnalysisResponse,
+  NutritionTrackingStatus
 } from "../types";
 
 export const searchFoods = async (query: string): Promise<NutritionFood[]> => {
@@ -67,6 +68,16 @@ export const deleteNutritionEntry = async (id: string): Promise<void> => {
 export const getTodayOverview = async (date?: string): Promise<NutritionOverview> => {
   const url = date ? `/api/nutrition/today-overview?date=${date}` : `/api/nutrition/today-overview`;
   const response = await api.get<ApiResponse<NutritionOverview>>(url);
+  return response.data.data!;
+};
+
+export const updateDayTrackingStatus = async (
+  date: string,
+  trackingStatus: NutritionTrackingStatus
+): Promise<{ date: string; trackingStatus: NutritionTrackingStatus; isDayComplete: boolean }> => {
+  const response = await api.put<
+    ApiResponse<{ date: string; trackingStatus: NutritionTrackingStatus; isDayComplete: boolean }>
+  >("/api/nutrition/day-status", { date, trackingStatus });
   return response.data.data!;
 };
 

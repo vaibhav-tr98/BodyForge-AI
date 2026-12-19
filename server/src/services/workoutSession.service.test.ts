@@ -353,6 +353,67 @@ describe("WorkoutSessionService - Adaptive Session Loading", () => {
       expect(session.exercises[1].progressionInsight).toEqual(legacyInsight);
       expect(session.exercises[1].progressionInsight?.previousSets).toBeUndefined();
     });
+
+    it("persists optional RIR without inventing RIR for legacy sets", async () => {
+      mockProgressionService.getRecommendation.mockResolvedValue({
+        exerciseName: "Squat",
+        recommendation: { weight: 80, sets: 3, minReps: 8, maxReps: 10 },
+        reason: "Maintain 80 kg",
+        confidence: "medium",
+        basedOnSessions: 2,
+        latestPerformance: {
+          weight: 80,
+          setsCompleted: 2,
+          totalReps: 18,
+          sets: [
+            { setNumber: 1, weight: 80, reps: 10, rir: 2 },
+            { setNumber: 2, weight: 80, reps: 8 },
+          ],
+        },
+      });
+
+      const started = await workoutSessionService.startSession(userId, workoutId);
+      expect(started.exercises[0].progressionInsight?.previousSets).toEqual([
+        { setNumber: 1, weight: 80, reps: 10, rir: 2 },
+        { setNumber: 2, weight: 80, reps: 8 },
+      ]);
+
+      mockSessionRepo.findByIdAndUser.mockResolvedValue({
+        _id: "session-rir",
+        status: "active",
+      } as any);
+      mockSessionRepo.updateSession.mockImplementation(async (_id, _uid, payload) => ({
+        _id: "session-rir",
+        workout: mockWorkout,
+        startedAt: new Date(),
+        updatedAt: new Date(),
+        status: "active",
+        exercises: payload.exercises,
+      } as any));
+
+      const updated = await workoutSessionService.updateSession("session-rir", userId, {
+        exercises: [
+          {
+            exerciseName: "Squat",
+            plannedSets: 3,
+            plannedReps: 10,
+            plannedWeight: 80,
+            sets: [
+              { setNumber: 1, weight: 80, reps: 10, completed: true, rir: 0 },
+              { setNumber: 2, weight: 80, reps: 9, completed: true, rir: null as unknown as number },
+              { setNumber: 3, weight: 80, reps: 8, completed: true },
+            ],
+          },
+        ],
+      });
+
+      expect(updated.exercises[0].sets).toEqual([
+        { setNumber: 1, weight: 80, reps: 10, completed: true, rir: 0 },
+        { setNumber: 2, weight: 80, reps: 9, completed: true },
+        { setNumber: 3, weight: 80, reps: 8, completed: true },
+      ]);
+      expect("rir" in updated.exercises[0].sets[1]).toBe(false);
+    });
   });
 
   describe("Phase 8.1: Scheduled Sessions", () => {

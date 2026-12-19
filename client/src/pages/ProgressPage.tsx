@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Activity, TrendingDown, TrendingUp, Minus, Calendar, Edit2, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -56,6 +56,23 @@ export default function ProgressPage() {
   const [arm, setArm] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"metrics" | "prs" | "ai">("metrics");
+  const weightInputRef = useRef<HTMLInputElement>(null);
+  const formContainerRef = useRef<HTMLDivElement>(null);
+
+  const handleStartFirstMeasurement = () => {
+    if (activeTab !== "metrics") {
+      setActiveTab("metrics");
+    }
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    formContainerRef.current?.scrollIntoView?.({
+      behavior: reducedMotion ? "auto" : "smooth",
+      block: "start",
+    });
+    weightInputRef.current?.focus?.();
+  };
 
   const { data: summary, isLoading: isLoadingSummary, isError: isErrorSummary, error: summaryError, refetch: refetchSummary } = useQuery({
     queryKey: ["progress", "summary"],
@@ -282,57 +299,83 @@ export default function ProgressPage() {
         </div>
       )}
 
-      {/* SUMMARY STATS */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
-          <div className="flex items-center gap-3 text-[#6B7280]">
-            <Activity className="h-5 w-5 text-cyan-600" />
-            <h3 className="text-xs font-bold uppercase tracking-wider">Current Weight</h3>
+      {/* SUMMARY STATS OR EMPTY STATE */}
+      {!isLoadingHistory && !isErrorHistory && (!history || history.length === 0) ? (
+        <div
+          data-testid="progress-empty-onboarding"
+          className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-6 sm:p-8 shadow-sm text-center space-y-3"
+        >
+          <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-cyan-50 text-cyan-600">
+            <Scale size={24} aria-hidden="true" />
           </div>
-          <p className="mt-2 text-3xl font-bold text-[#111827]">
-            {summary?.currentWeight ? `${summary.currentWeight} kg` : "-"}
+          <h2 className="text-lg sm:text-xl font-bold text-[#111827]">
+            Start tracking your progress
+          </h2>
+          <p className="text-sm text-[#6B7280] max-w-md mx-auto">
+            Record your first body weight or measurement to start seeing trends over time.
           </p>
-        </div>
-
-        <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
-          <div className="flex items-center gap-3 text-[#6B7280]">
-            <Calendar className="h-5 w-5 text-indigo-500" />
-            <h3 className="text-xs font-bold uppercase tracking-wider">Starting Weight</h3>
+          <div className="pt-1">
+            <Button
+              type="button"
+              onClick={handleStartFirstMeasurement}
+              className="bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl font-bold min-h-[44px] px-5 shadow-sm"
+            >
+              + Add First Measurement
+            </Button>
           </div>
-          <p className="mt-2 text-3xl font-bold text-[#111827]">
-            {summary?.startingWeight ? `${summary.startingWeight} kg` : "-"}
-          </p>
         </div>
-
-        <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
-          <div className="flex items-center gap-3 text-[#6B7280]">
-            <TrendingUp className="h-5 w-5 text-emerald-500" />
-            <h3 className="text-xs font-bold uppercase tracking-wider">Total Change</h3>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
+            <div className="flex items-center gap-3 text-[#6B7280]">
+              <Activity className="h-5 w-5 text-cyan-600" />
+              <h3 className="text-xs font-bold uppercase tracking-wider">Current Weight</h3>
+            </div>
+            <p className="mt-2 text-3xl font-bold text-[#111827]">
+              {summary?.currentWeight ? `${summary.currentWeight} kg` : "-"}
+            </p>
           </div>
-          <p className="mt-2 text-3xl font-bold text-[#111827]">
-            {summary?.weightChange != null ? `${summary.weightChange > 0 ? '+' : ''}${summary.weightChange} kg` : "-"}
-          </p>
-          {summary?.weightChangePercentage != null && (
-            <p className="mt-1 text-xs font-medium text-[#6B7280]">{summary.weightChangePercentage > 0 ? '+' : ''}{summary.weightChangePercentage}%</p>
-          )}
-        </div>
 
-        <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
-          <div className="flex items-center gap-3 text-[#6B7280]">
-            {summary?.trend === "losing" ? (
-              <TrendingDown className="h-5 w-5 text-emerald-500" />
-            ) : summary?.trend === "gaining" ? (
-              <TrendingUp className="h-5 w-5 text-rose-500" />
-            ) : (
-              <Minus className="h-5 w-5 text-[#6B7280]" />
+          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
+            <div className="flex items-center gap-3 text-[#6B7280]">
+              <Calendar className="h-5 w-5 text-indigo-500" />
+              <h3 className="text-xs font-bold uppercase tracking-wider">Starting Weight</h3>
+            </div>
+            <p className="mt-2 text-3xl font-bold text-[#111827]">
+              {summary?.startingWeight ? `${summary.startingWeight} kg` : "-"}
+            </p>
+          </div>
+
+          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
+            <div className="flex items-center gap-3 text-[#6B7280]">
+              <TrendingUp className="h-5 w-5 text-emerald-500" />
+              <h3 className="text-xs font-bold uppercase tracking-wider">Total Change</h3>
+            </div>
+            <p className="mt-2 text-3xl font-bold text-[#111827]">
+              {summary?.weightChange != null ? `${summary.weightChange > 0 ? '+' : ''}${summary.weightChange} kg` : "-"}
+            </p>
+            {summary?.weightChangePercentage != null && (
+              <p className="mt-1 text-xs font-medium text-[#6B7280]">{summary.weightChangePercentage > 0 ? '+' : ''}{summary.weightChangePercentage}%</p>
             )}
-            <h3 className="text-xs font-bold uppercase tracking-wider">Trend</h3>
           </div>
-          <p className="mt-2 text-3xl font-bold text-[#111827] capitalize">
-            {summary?.trend === "no_history" ? "No History" : summary?.trend}
-          </p>
+
+          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
+            <div className="flex items-center gap-3 text-[#6B7280]">
+              {summary?.trend === "losing" ? (
+                <TrendingDown className="h-5 w-5 text-emerald-500" />
+              ) : summary?.trend === "gaining" ? (
+                <TrendingUp className="h-5 w-5 text-rose-500" />
+              ) : (
+                <Minus className="h-5 w-5 text-[#6B7280]" />
+              )}
+              <h3 className="text-xs font-bold uppercase tracking-wider">Trend</h3>
+            </div>
+            <p className="mt-2 text-3xl font-bold text-[#111827] capitalize">
+              {summary?.trend === "no_history" ? "No History" : summary?.trend}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Tabs */}
       <div
@@ -394,7 +437,10 @@ export default function ProgressPage() {
 
       <div className="grid gap-8 lg:grid-cols-3 items-start">
         {/* ADD ENTRY FORM */}
-        <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0">
+        <div
+          ref={formContainerRef}
+          className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0"
+        >
           <h2 className="mb-6 text-xl font-bold text-[#111827]">
             {editingId ? "Edit Entry" : "Record Progress"}
           </h2>
@@ -407,6 +453,8 @@ export default function ProgressPage() {
               required
             />
             <Input
+              ref={weightInputRef}
+              id="progress-weight-input"
               type="number"
               step="0.1"
               label="Weight (kg)"

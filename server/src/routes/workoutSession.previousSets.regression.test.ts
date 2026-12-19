@@ -158,5 +158,55 @@ describe("WorkoutSession API — Per-Set Historical Performance Regression", () 
       previousReps: 45,
     });
     expect(legacyGetRes.body.data.session.exercises[0].progressionInsight.previousSets).toBeUndefined();
+
+    // 5. Optional RIR persists cleanly via PATCH/GET and rejects invalid out-of-range values
+    const rirPatchRes = await request(app)
+      .patch(`/api/workout-sessions/${createdSession.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "rir-patch-1")
+      .send({
+        exercises: [
+          {
+            ...createdSession.exercises[0],
+            sets: [
+              { setNumber: 1, weight: 20.5, reps: 15, completed: true, rir: 0 },
+              { setNumber: 2, weight: 20.5, reps: 12, completed: true, rir: 2 },
+              { setNumber: 3, weight: 20.5, reps: 9, completed: true, rir: null },
+            ],
+          },
+        ],
+        expectedUpdatedAt: updatedSession.updatedAt,
+      });
+
+    expect(rirPatchRes.status).toBe(200);
+    expect(rirPatchRes.body.data.session.exercises[0].sets).toEqual([
+      { setNumber: 1, weight: 20.5, reps: 15, completed: true, rir: 0 },
+      { setNumber: 2, weight: 20.5, reps: 12, completed: true, rir: 2 },
+      { setNumber: 3, weight: 20.5, reps: 9, completed: true },
+    ]);
+
+    const rirGetRes = await request(app)
+      .get(`/api/workout-sessions/${createdSession.id}`)
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(rirGetRes.status).toBe(200);
+    expect(rirGetRes.body.data.session.exercises[0].sets[0].rir).toBe(0);
+    expect(rirGetRes.body.data.session.exercises[0].sets[1].rir).toBe(2);
+    expect(rirGetRes.body.data.session.exercises[0].sets[2].rir).toBeUndefined();
+
+    const invalidRirRes = await request(app)
+      .patch(`/api/workout-sessions/${createdSession.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "rir-patch-invalid")
+      .send({
+        exercises: [
+          {
+            ...createdSession.exercises[0],
+            sets: [{ setNumber: 1, weight: 20.5, reps: 15, completed: true, rir: 11 }],
+          },
+        ],
+      });
+
+    expect(invalidRirRes.status).toBe(400);
   });
 });

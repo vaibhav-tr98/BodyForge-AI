@@ -409,5 +409,44 @@ describe("ProgressionService (Advanced Adaptive Engine)", () => {
         { setNumber: 3, weight: 0, reps: 8 },
       ]);
     });
+
+    it("preserves optional historical rir on completed sets without altering progression math", async () => {
+      const sessionWithRir = {
+        _id: new mongoose.Types.ObjectId(),
+        user: new mongoose.Types.ObjectId(userId),
+        workout: new mongoose.Types.ObjectId(),
+        startedAt: new Date(),
+        status: "completed",
+        exercises: [
+          {
+            exerciseName,
+            plannedSets,
+            plannedReps,
+            sets: [
+              { setNumber: 1, weight: 50, reps: 10, completed: true, rir: 2 },
+              { setNumber: 2, weight: 50, reps: 10, completed: true, rir: 0 },
+              { setNumber: 3, weight: 50, reps: 10, completed: true },
+            ],
+          },
+        ],
+      } as any;
+
+      const perf = progressionService.extractPerformance(sessionWithRir, "bench press");
+      expect(perf?.totalReps).toBe(30);
+      expect(perf?.sets).toEqual([
+        { setNumber: 1, weight: 50, reps: 10, rir: 2 },
+        { setNumber: 2, weight: 50, reps: 10, rir: 0 },
+        { setNumber: 3, weight: 50, reps: 10 },
+      ]);
+
+      mockWorkoutSessionRepository.findCompletedSessionsByExercise.mockResolvedValue([sessionWithRir]);
+      const rec = await progressionService.getRecommendation(userId, exerciseName, plannedSets, plannedReps);
+      expect(rec.recommendation?.weight).toBe(50);
+      expect(rec.latestPerformance?.sets).toEqual([
+        { setNumber: 1, weight: 50, reps: 10, rir: 2 },
+        { setNumber: 2, weight: 50, reps: 10, rir: 0 },
+        { setNumber: 3, weight: 50, reps: 10 },
+      ]);
+    });
   });
 });

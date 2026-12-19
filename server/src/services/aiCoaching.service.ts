@@ -1,4 +1,6 @@
 import { CoachingContext, CoachingResponseDTO } from "../types/aiCoaching.types";
+import { INCOMPLETE_NUTRITION_NOTICE } from "../types/nutritionAnalysis.types";
+import type { NutritionTrackingStatus } from "../models/NutritionDayStatus";
 import { AIProvider } from "./aiProvider.service";
 import { normalizeGeminiError } from "../utils/geminiError";
 import { AppError } from "../errors/AppError";
@@ -69,6 +71,12 @@ class AICoachingService {
       }
     }
 
+    const hasExplicitTrackingStatus =
+      nutritionSummary !== null && nutritionSummary.trackingStatus !== undefined;
+    const trackingStatus: NutritionTrackingStatus =
+      nutritionSummary?.trackingStatus ?? "unknown";
+    const isDayComplete = trackingStatus === "complete";
+
     // 2. Build Bounded Context
     const context: CoachingContext = {
       date,
@@ -94,7 +102,10 @@ class AICoachingService {
         calorieTarget: nutritionTargets?.calories || null,
         proteinConsumed: nutritionSummary.totalProtein,
         proteinTarget: nutritionTargets?.protein || null,
-        status: nutritionStatus
+        status: nutritionStatus,
+        trackingStatus,
+        isDayComplete,
+        targetsAreEstimates: Boolean(nutritionTargets),
       } : null,
       progress: progressData,
       activeWorkoutId: activeWorkout ? activeWorkout._id.toString() : null
@@ -116,9 +127,23 @@ class AICoachingService {
 
     // 4. Provider Call
     try {
-      const coachingResponse = abortSignal
+      const rawCoachingResponse = abortSignal
         ? await AIProvider.generateCoaching(userId, context, { abortSignal })
         : await AIProvider.generateCoaching(userId, context);
+
+      const coachingResponse: CoachingResponseDTO =
+        hasExplicitTrackingStatus &&
+        !isDayComplete &&
+        rawCoachingResponse.nutritionGuidance &&
+        !rawCoachingResponse.nutritionGuidance.recommendation.includes(INCOMPLETE_NUTRITION_NOTICE)
+          ? {
+              ...rawCoachingResponse,
+              nutritionGuidance: {
+                ...rawCoachingResponse.nutritionGuidance,
+                recommendation: `${INCOMPLETE_NUTRITION_NOTICE} ${rawCoachingResponse.nutritionGuidance.recommendation}`.trim(),
+              },
+            }
+          : rawCoachingResponse;
 
       // Cache only successful responses
       await aiAnalysisCacheRepository.save({

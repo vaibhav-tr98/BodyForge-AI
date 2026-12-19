@@ -1,6 +1,20 @@
-import type { SessionExercise, SessionSet, WorkoutSession } from "../types";
+import type { PreviousSetSnapshot, SessionExercise, SessionSet, WorkoutSession } from "../types";
 
 export const REPS_DRAFT_ERROR_MESSAGE = "Enter valid reps (at least 1) before saving or completing a set.";
+export const RIR_DRAFT_ERROR_MESSAGE = "Enter an optional RIR integer from 0 to 10 (or leave blank).";
+
+export const WORKOUT_ANOMALY_THRESHOLDS = {
+  WEIGHT_JUMP_RATIO: 0.2,
+  REPS_JUMP_RATIO: 0.5,
+  REPS_JUMP_MIN_DELTA: 5,
+  WARMUP_WEIGHT_RATIO: 0.6,
+  EXTRA_SET_MIN_DELTA: 2,
+  EXTRA_SET_RATIO: 0.5,
+} as const;
+
+export const RAPID_SET_COMPLETION_THRESHOLD_MS = 10_000;
+export const RIR_MIN = 0;
+export const RIR_MAX = 10;
 
 export interface HttpErrorLike {
   isAxiosError?: boolean;
@@ -217,16 +231,22 @@ export function getNormalizedValidDrafts(
   return next;
 }
 
+export function getPreviousSetSnapshot(
+  exercise: SessionExercise,
+  setNumber: number
+): PreviousSetSnapshot | undefined {
+  const previousSets = exercise.progressionInsight?.previousSets;
+  if (!Array.isArray(previousSets) || previousSets.length === 0) {
+    return undefined;
+  }
+  return previousSets.find((s) => s.setNumber === setNumber);
+}
+
 export function getPreviousSetDisplay(
   exercise: SessionExercise,
   setNumber: number
 ): string {
-  const previousSets = exercise.progressionInsight?.previousSets;
-  if (!Array.isArray(previousSets) || previousSets.length === 0) {
-    return "—";
-  }
-
-  const matched = previousSets.find((s) => s.setNumber === setNumber);
+  const matched = getPreviousSetSnapshot(exercise, setNumber);
   if (!matched) {
     return "—";
   }
@@ -253,4 +273,255 @@ export function getLegacyPreviousSummary(exercise: SessionExercise): string | nu
 
   const weightLabel = insight.previousWeight > 0 ? `${insight.previousWeight} kg` : "BW";
   return `${weightLabel} × ${aggregateReps} total reps`;
+}
+
+export function isAllowedRirInput(value: string): boolean {
+  return value === "" || /^\d+$/.test(value);
+}
+
+export type RirParseResult =
+  | { valid: true; rir: number | undefined }
+  | { valid: false; error: string };
+
+export function parseOptionalRirDraft(value: string): RirParseResult {
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    return { valid: true, rir: undefined };
+  }
+  if (!/^\d+$/.test(trimmed)) {
+    return { valid: false, error: RIR_DRAFT_ERROR_MESSAGE };
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < RIR_MIN || parsed > RIR_MAX) {
+    return { valid: false, error: RIR_DRAFT_ERROR_MESSAGE };
+  }
+  return { valid: true, rir: parsed };
+}
+
+export function getDisplayedRirValue(
+  sessionId: string,
+  exerciseIndex: number,
+  set: SessionSet,
+  rirDrafts: Record<string, string>
+): string {
+  const key = getRepsDraftKey(sessionId, exerciseIndex, set.setNumber);
+  if (Object.prototype.hasOwnProperty.call(rirDrafts, key)) {
+    return rirDrafts[key];
+  }
+  return typeof set.rir === "number" ? String(set.rir) : "";
+}
+
+export function isSetRirDraftInvalid(
+  sessionId: string,
+  exerciseIndex: number,
+  setNumber: number,
+  rirDrafts: Record<string, string>
+): boolean {
+  const key = getRepsDraftKey(sessionId, exerciseIndex, setNumber);
+  if (!Object.prototype.hasOwnProperty.call(rirDrafts, key)) {
+    return false;
+  }
+  return !parseOptionalRirDraft(rirDrafts[key]).valid;
+}
+
+export function validateSessionRirDrafts(
+  session: WorkoutSession,
+  rirDrafts: Record<string, string>,
+  target?: { exerciseIndex: number; setIdx: number }
+): RepsValidationResult {
+  if (target) {
+    const targetExercise = session.exercises[target.exerciseIndex];
+    if (targetExercise) {
+      const targetSet = getExerciseSets(targetExercise)[target.setIdx];
+      if (targetSet) {
+        const key = getRepsDraftKey(session.id, target.exerciseIndex, targetSet.setNumber);
+        if (Object.prototype.hasOwnProperty.call(rirDrafts, key)) {
+          if (!parseOptionalRirDraft(rirDrafts[key]).valid) {
+            return {
+              valid: false,
+              error: `Enter RIR between 0 and 10 (or leave blank) for ${targetExercise.exerciseName} Set ${targetSet.setNumber}.`,
+              exerciseIndex: target.exerciseIndex,
+              setNumber: targetSet.setNumber,
+            };
+          }
+        } else if (
+          targetSet.rir !== undefined &&
+          (!Number.isInteger(targetSet.rir) || targetSet.rir < RIR_MIN || targetSet.rir > RIR_MAX)
+        ) {
+          return {
+            valid: false,
+            error: `Enter RIR between 0 and 10 (or leave blank) for ${targetExercise.exerciseName} Set ${targetSet.setNumber}.`,
+            exerciseIndex: target.exerciseIndex,
+            setNumber: targetSet.setNumber,
+          };
+        }
+      }
+    }
+  }
+
+  for (let exIdx = 0; exIdx < session.exercises.length; exIdx++) {
+    const exercise = session.exercises[exIdx];
+    const sets = getExerciseSets(exercise);
+    for (const set of sets) {
+      const key = getRepsDraftKey(session.id, exIdx, set.setNumber);
+      if (Object.prototype.hasOwnProperty.call(rirDrafts, key)) {
+        if (!parseOptionalRirDraft(rirDrafts[key]).valid) {
+          return {
+            valid: false,
+            error: `Enter RIR between 0 and 10 (or leave blank) for ${exercise.exerciseName} Set ${set.setNumber}.`,
+            exerciseIndex: exIdx,
+            setNumber: set.setNumber,
+          };
+        }
+      } else if (
+        exercise.sets.length > 0 &&
+        set.rir !== undefined &&
+        (!Number.isInteger(set.rir) || set.rir < RIR_MIN || set.rir > RIR_MAX)
+      ) {
+        return {
+          valid: false,
+          error: `Enter RIR between 0 and 10 (or leave blank) for ${exercise.exerciseName} Set ${set.setNumber}.`,
+          exerciseIndex: exIdx,
+          setNumber: set.setNumber,
+        };
+      }
+    }
+  }
+
+  let changed = false;
+  const exercises = session.exercises.map((exercise, exIdx) => {
+    const baseSets = getExerciseSets(exercise);
+    let exChanged = false;
+    const updatedSets = baseSets.map((set) => {
+      const key = getRepsDraftKey(session.id, exIdx, set.setNumber);
+      if (!Object.prototype.hasOwnProperty.call(rirDrafts, key)) {
+        return set;
+      }
+      const parsed = parseOptionalRirDraft(rirDrafts[key]);
+      if (!parsed.valid) return set;
+      if (parsed.rir === set.rir) return set;
+      exChanged = true;
+      changed = true;
+      if (parsed.rir === undefined) {
+        const nextSet = { ...set };
+        delete nextSet.rir;
+        return nextSet;
+      }
+      return { ...set, rir: parsed.rir };
+    });
+    return exChanged ? { ...exercise, sets: updatedSets } : exercise;
+  });
+
+  return {
+    valid: true,
+    session: changed ? { ...session, exercises } : session,
+  };
+}
+
+export function getNormalizedValidRirDrafts(
+  session: WorkoutSession,
+  rirDrafts: Record<string, string>
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  const prefix = `${session.id}:`;
+  for (const [key, val] of Object.entries(rirDrafts)) {
+    if (!key.startsWith(prefix)) continue;
+    if (!parseOptionalRirDraft(val).valid) {
+      next[key] = val;
+    }
+  }
+  return next;
+}
+
+export interface SetAnomalyDetectionResult {
+  isAnomalous: boolean;
+  reasons: string[];
+  signature: string;
+}
+
+export function detectSetPerformanceAnomalies(
+  exercise: SessionExercise,
+  set: SessionSet,
+  currentSetCount: number,
+  thresholds = WORKOUT_ANOMALY_THRESHOLDS
+): SetAnomalyDetectionResult {
+  const reasons: string[] = [];
+  const previousSets = Array.isArray(exercise.progressionInsight?.previousSets)
+    ? exercise.progressionInsight.previousSets
+    : [];
+
+  const matchedPrevious = previousSets.find((s) => s.setNumber === set.setNumber);
+  const prevMaxWeight = previousSets.reduce((max, s) => Math.max(max, s.weight || 0), 0);
+
+  if (matchedPrevious) {
+    const isPrevWarmup =
+      prevMaxWeight > 0 &&
+      matchedPrevious.weight > 0 &&
+      matchedPrevious.weight < prevMaxWeight * thresholds.WARMUP_WEIGHT_RATIO;
+
+    const isCurrentWarmup =
+      matchedPrevious.weight > 0 &&
+      set.weight > 0 &&
+      set.weight < matchedPrevious.weight * thresholds.WARMUP_WEIGHT_RATIO;
+
+    if (!isPrevWarmup && !isCurrentWarmup) {
+      // Weight jump (>20% over previous corresponding working set); skip bodyweight comparisons (weight === 0)
+      if (matchedPrevious.weight > 0 && set.weight > 0) {
+        const weightRatioIncrease = (set.weight - matchedPrevious.weight) / matchedPrevious.weight;
+        if (weightRatioIncrease > thresholds.WEIGHT_JUMP_RATIO) {
+          reasons.push(
+            `Weight jumped from ${matchedPrevious.weight} kg to ${set.weight} kg (+${Math.round(weightRatioIncrease * 100)}% vs previous Set ${set.setNumber}).`
+          );
+        }
+      }
+
+      // Reps jump (>50% AND >= +5 reps vs previous corresponding set)
+      if (matchedPrevious.reps > 0) {
+        const repDelta = set.reps - matchedPrevious.reps;
+        const repRatioIncrease = repDelta / matchedPrevious.reps;
+        if (
+          repDelta >= thresholds.REPS_JUMP_MIN_DELTA &&
+          repRatioIncrease > thresholds.REPS_JUMP_RATIO
+        ) {
+          reasons.push(
+            `Reps jumped from ${matchedPrevious.reps} to ${set.reps} (+${repDelta} reps, +${Math.round(repRatioIncrease * 100)}% vs previous Set ${set.setNumber}).`
+          );
+        }
+      }
+    }
+  }
+
+  // Sudden increase in set count beyond established program / historical baseline
+  const baselineSets = Math.max(exercise.plannedSets || 1, previousSets.length);
+  const setSpikeDelta = Math.max(
+    thresholds.EXTRA_SET_MIN_DELTA,
+    Math.ceil(baselineSets * thresholds.EXTRA_SET_RATIO)
+  );
+  if (set.setNumber >= baselineSets + setSpikeDelta && set.setNumber > baselineSets) {
+    reasons.push(
+      `Set ${set.setNumber} exceeds your typical ${baselineSets}-set baseline (${previousSets.length > 0 ? `${previousSets.length} previous, ` : ""}${exercise.plannedSets} planned).`
+    );
+  }
+
+  return {
+    isAnomalous: reasons.length > 0,
+    reasons,
+    signature: `${set.setNumber}:${set.weight}:${set.reps}:${baselineSets}:${currentSetCount >= baselineSets + setSpikeDelta}`,
+  };
+}
+
+export function getCurrentTimestampMs(): number {
+  return Date.now();
+}
+
+export function isRapidSetCompletion(
+  lastCompletedAtMs: number | null,
+  currentTimestampMs: number = Date.now(),
+  thresholdMs: number = RAPID_SET_COMPLETION_THRESHOLD_MS
+): boolean {
+  if (lastCompletedAtMs === null || !Number.isFinite(lastCompletedAtMs)) {
+    return false;
+  }
+  const elapsed = currentTimestampMs - lastCompletedAtMs;
+  return elapsed >= 0 && elapsed < thresholdMs;
 }
