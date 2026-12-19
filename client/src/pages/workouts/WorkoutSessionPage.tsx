@@ -201,6 +201,7 @@ export default function WorkoutSessionPage() {
   const confirmedAnomalySignaturesRef = useRef<Record<string, string>>({});
   const lastSavedExercisesRef = useRef<{ sessionId: string; json: string } | null>(null);
   const suppressMouseUpSelectRef = useRef<HTMLInputElement | null>(null);
+  const repsInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const { isKeyboardOpen } = useVisualViewportKeyboard();
 
   const resolveOfflineUserId = (sessionData?: WorkoutSession | null): string => {
@@ -481,6 +482,26 @@ export default function WorkoutSessionPage() {
     delete nextDrafts[draftKey];
     repsDraftsRef.current = nextDrafts;
     setRepsDrafts(nextDrafts);
+  };
+
+  const handleClearRepsDraft = (
+    exerciseIndex: number,
+    setNumber: number,
+    setIdx: number
+  ) => {
+    const currentSession = getLatestSession();
+    const targetSet = currentSession.exercises[exerciseIndex]?.sets[setIdx];
+    if (targetSet?.completed) {
+      return;
+    }
+
+    handleRepsDraftChange(exerciseIndex, setNumber, setIdx, "");
+
+    const draftKey = getRepsDraftKey(currentSession.id, exerciseIndex, setNumber);
+    const inputEl = repsInputRefs.current[draftKey];
+    if (inputEl && typeof document !== "undefined" && document.activeElement !== inputEl) {
+      inputEl.focus({ preventScroll: true });
+    }
   };
 
   const handleRirDraftChange = (
@@ -996,6 +1017,9 @@ export default function WorkoutSessionPage() {
                           </div>
                           <div className="relative">
                             <input
+                              ref={(el) => {
+                                repsInputRefs.current[draftKey] = el;
+                              }}
                               type="text"
                               inputMode="numeric"
                               pattern="[0-9]*"
@@ -1061,6 +1085,24 @@ export default function WorkoutSessionPage() {
                             >
                               <span>{typeof set.rir === "number" ? `RIR ${set.rir}` : "+ RIR (optional)"}</span>
                               <span className="text-[10px] opacity-70">{isRirExpanded ? "Hide" : "Edit"}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid={`clear-reps-${set.setNumber}`}
+                              aria-label={`Clear reps for set ${idx + 1}`}
+                              disabled={isCompleted}
+                              onPointerDown={(e) => {
+                                e.preventDefault();
+                              }}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                              }}
+                              onClick={() => handleClearRepsDraft(safeExerciseIndex, set.setNumber, idx)}
+                              className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[11px] font-semibold text-[#374151] hover:bg-[#F1F3F5] hover:text-[#111827] active:bg-[#E5E7EB] transition disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <X size={13} aria-hidden="true" />
+                              <span>Clear set {idx + 1}</span>
                             </button>
                           </div>
 

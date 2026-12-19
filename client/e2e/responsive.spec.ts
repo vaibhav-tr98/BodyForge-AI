@@ -1164,4 +1164,205 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     await page.getByRole("button", { name: "Delete entry" }).click();
     await expect(badge).toContainText("Partial Log (Still Logging)");
   });
+
+  test("Android touch workout reps Clear control replaces 18 -> 8 and 15 -> 12 without blurring input across re-renders", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 360, height: 800 },
+      deviceScaleFactor: 3,
+    });
+    const page = await context.newPage();
+
+    try {
+      await installMockApi(page);
+      await seedAuthenticatedSession(page);
+
+      const savedPayloads: Array<{
+        exercises: Array<{
+          exerciseName: string;
+          sets: Array<{ setNumber: number; reps: number; completed: boolean }>;
+        }>;
+      }> = [];
+
+      const sessionFixture = {
+        id: "session-1",
+        _id: "session-1",
+        workout: { _id: "workout-1", id: "workout-1", name: "Upper Body Strength A" },
+        status: "in_progress",
+        startedAt: new Date(Date.now() - 12 * 60_000).toISOString(),
+        updatedAt: new Date().toISOString(),
+        exercises: [
+          {
+            exerciseName: "Incline Dumbbell Curl",
+            plannedSets: 3,
+            plannedReps: 18,
+            plannedWeight: 20.5,
+            sets: [
+              { setNumber: 1, weight: 20.5, reps: 18, completed: false },
+              { setNumber: 2, weight: 20.5, reps: 15, completed: false },
+              { setNumber: 3, weight: 20.5, reps: 18, completed: false },
+            ],
+            progressionInsight: {
+              reason: "Aim for clean controlled reps.",
+              previousWeight: 20.5,
+              previousReps: 45,
+              previousTotalReps: 45,
+              previousSets: [
+                { setNumber: 1, weight: 20.5, reps: 18 },
+                { setNumber: 2, weight: 20.5, reps: 15 },
+                { setNumber: 3, weight: 20.5, reps: 12 },
+              ],
+            },
+          },
+          {
+            exerciseName: "Pull Up",
+            plannedSets: 2,
+            plannedReps: 10,
+            plannedWeight: 0,
+            sets: [
+              { setNumber: 1, weight: 0, reps: 10, completed: false },
+              { setNumber: 2, weight: 0, reps: 10, completed: false },
+            ],
+          },
+        ],
+      };
+
+      await page.route("**/api/workout-sessions/session-1", async (route) => {
+        if (route.request().method() === "PATCH") {
+          const body = route.request().postDataJSON() as typeof sessionFixture;
+          savedPayloads.push({ exercises: body.exercises });
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              success: true,
+              data: {
+                session: {
+                  ...sessionFixture,
+                  exercises: body.exercises,
+                  updatedAt: new Date().toISOString(),
+                },
+              },
+            }),
+          });
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: { session: sessionFixture } }),
+        });
+      });
+
+      await page.goto("/workouts/session/session-1", { waitUntil: "domcontentloaded" });
+      await waitForPageSettled(page);
+
+      // Verify responsive layout & non-overlap on 320px and 360px touch viewports
+      for (const width of [320, 360]) {
+        await page.setViewportSize({ width, height: width === 320 ? 640 : 800 });
+        await assertNoHorizontalOverflow(page, `Reps clear control @ ${width}px`);
+
+        const repsBox = await page.locator('input[aria-label="Set 1 reps"]').boundingBox();
+        const clearBox = await page.getByRole("button", { name: "Clear reps for set 1" }).boundingBox();
+        expect(repsBox).not.toBeNull();
+        expect(clearBox).not.toBeNull();
+        expect(clearBox!.height).toBeGreaterThanOrEqual(44);
+        expect(clearBox!.x + clearBox!.width).toBeLessThanOrEqual(width + 1);
+        const disjoint =
+          clearBox!.y >= repsBox!.y + repsBox!.height - 1 ||
+          repsBox!.y >= clearBox!.y + clearBox!.height - 1 ||
+          clearBox!.x >= repsBox!.x + repsBox!.width - 1 ||
+          repsBox!.x >= clearBox!.x + clearBox!.width - 1;
+        expect(disjoint).toBe(true);
+      }
+
+      // Scenario A: Set 1 starts with "18" -> simulate Android collapsing cursor at end -> tap Clear -> stays focused -> type "8" -> "8"
+      const set1Reps = page.locator('input[aria-label="Set 1 reps"]');
+      const clearSet1 = page.getByRole("button", { name: "Clear reps for set 1" });
+      await expect(set1Reps).toHaveValue("18");
+      await set1Reps.tap();
+
+      await page.evaluate(() => {
+        const input = document.querySelector('input[aria-label="Set 1 reps"]') as HTMLInputElement | null;
+        if (!input) throw new Error("Set 1 reps input not found");
+        // Simulate Android WebView soft-keyboard dropping the initial selection to caret at end
+        input.setSelectionRange(input.value.length, input.value.length);
+        (window as unknown as { __set1BlurCount: number }).__set1BlurCount = 0;
+        input.addEventListener("blur", () => {
+          (window as unknown as { __set1BlurCount: number }).__set1BlurCount += 1;
+        });
+      });
+
+      await clearSet1.tap();
+      await expect(set1Reps).toHaveValue("");
+
+      const focusCheckA = await page.evaluate(() => ({
+        blurCount: (window as unknown as { __set1BlurCount: number }).__set1BlurCount,
+        isActive: document.activeElement?.getAttribute("aria-label") === "Set 1 reps",
+      }));
+      expect(focusCheckA.blurCount).toBe(0);
+      expect(focusCheckA.isActive).toBe(true);
+
+      // User types immediately without re-focusing input
+      await page.keyboard.type("8");
+      await expect(set1Reps).toHaveValue("8");
+
+      // Scenario B: Set 2 starts with "15" -> tap Clear -> survive React re-render -> type "12"
+      const set2Reps = page.locator('input[aria-label="Set 2 reps"]');
+      const clearSet2 = page.getByRole("button", { name: "Clear reps for set 2" });
+      await expect(set2Reps).toHaveValue("15");
+      await set2Reps.tap();
+      await clearSet2.tap();
+      await expect(set2Reps).toHaveValue("");
+
+      // Trigger React re-render via RIR toggle; Set 2 empty draft must survive without reverting to 15
+      await page.getByTestId("toggle-rir-1").tap();
+      await expect(page.getByTestId("rir-panel-1")).toBeVisible();
+      await expect(set2Reps).toHaveValue("");
+      await page.getByTestId("toggle-rir-1").tap();
+
+      await set2Reps.tap();
+      await clearSet2.tap();
+      await page.keyboard.type("12");
+      await expect(set2Reps).toHaveValue("12");
+
+      // Scenario C: Clear Set 3 ("18") -> Save & Complete blocked -> enter "9" -> Save persists [8, 12, 9]
+      const set3Reps = page.locator('input[aria-label="Set 3 reps"]');
+      const clearSet3 = page.getByRole("button", { name: "Clear reps for set 3" });
+      await set3Reps.tap();
+      await clearSet3.tap();
+      await expect(set3Reps).toHaveValue("");
+      await expect(set3Reps).toHaveAttribute("aria-invalid", "true");
+
+      const patchesBeforeBlocked = savedPayloads.length;
+      await page.getByRole("button", { name: "Save" }).tap();
+      await page.getByRole("button", { name: "Mark set 3 as complete" }).tap();
+      expect(savedPayloads.length).toBe(patchesBeforeBlocked);
+
+      await clearSet3.tap();
+      await page.keyboard.type("9");
+      await expect(set3Reps).toHaveValue("9");
+
+      // Survives switching exercises and returning
+      await page.getByRole("button", { name: "Next exercise" }).tap();
+      await page.getByRole("button", { name: "Previous exercise" }).tap();
+      await expect(set1Reps).toHaveValue("8");
+      await expect(set2Reps).toHaveValue("12");
+      await expect(set3Reps).toHaveValue("9");
+
+      // Save explicit edited values
+      await page.getByRole("button", { name: "Save" }).tap();
+      await expect.poll(() => savedPayloads.length).toBeGreaterThanOrEqual(1);
+      const latestPayload = savedPayloads[savedPayloads.length - 1];
+      expect(latestPayload.exercises[0].sets.map((s) => s.reps)).toEqual([8, 12, 9]);
+
+      // Completed set disables its Clear control
+      await page.getByRole("button", { name: "Mark set 1 as complete" }).tap();
+      await expect(clearSet1).toBeDisabled();
+    } finally {
+      await context.close();
+    }
+  });
 });
