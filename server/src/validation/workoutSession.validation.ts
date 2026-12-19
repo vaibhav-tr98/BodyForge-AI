@@ -48,6 +48,16 @@ export const sessionExerciseSchema = z
         reason: z.string(),
         previousWeight: z.number().optional(),
         previousReps: z.number().optional(),
+        previousTotalReps: z.number().optional(),
+        previousSets: z
+          .array(
+            z.object({
+              setNumber: z.number().int().min(1),
+              weight: z.number().min(0),
+              reps: z.number().min(1),
+            })
+          )
+          .optional(),
       })
       .optional(),
     sets: z.array(sessionSetSchema).max(50, "Maximum of 50 sets allowed per exercise"),

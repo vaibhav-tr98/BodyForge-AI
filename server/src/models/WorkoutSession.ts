@@ -7,6 +7,12 @@ export interface IWorkoutSessionSet {
   completed: boolean;
 }
 
+export interface IPreviousWorkoutSet {
+  setNumber: number;
+  weight: number;
+  reps: number;
+}
+
 export interface IWorkoutSessionExercise {
   exerciseName: string;
   plannedSets: number;
@@ -16,6 +22,8 @@ export interface IWorkoutSessionExercise {
     reason: string;
     previousWeight?: number;
     previousReps?: number;
+    previousTotalReps?: number;
+    previousSets?: IPreviousWorkoutSet[];
   };
   sets: IWorkoutSessionSet[];
 }
@@ -44,6 +52,15 @@ const workoutSessionSetSchema = new Schema<IWorkoutSessionSet>(
   { _id: false }
 );
 
+const previousWorkoutSetSchema = new Schema<IPreviousWorkoutSet>(
+  {
+    setNumber: { type: Number, required: true, min: 1 },
+    weight: { type: Number, required: true, min: 0 },
+    reps: { type: Number, required: true, min: 1 },
+  },
+  { _id: false }
+);
+
 const workoutSessionExerciseSchema = new Schema<IWorkoutSessionExercise>(
   {
     exerciseName: { type: String, required: true, trim: true },
@@ -54,7 +71,9 @@ const workoutSessionExerciseSchema = new Schema<IWorkoutSessionExercise>(
       type: new Schema({
         reason: { type: String, required: true },
         previousWeight: { type: Number },
-        previousReps: { type: Number }
+        previousReps: { type: Number },
+        previousTotalReps: { type: Number },
+        previousSets: { type: [previousWorkoutSetSchema], default: undefined },
       }, { _id: false }),
       required: false
     },

@@ -8,10 +8,17 @@ export interface ProgressionRecommendation {
   maxReps: number;
 }
 
+export interface PreviousSetSnapshot {
+  setNumber: number;
+  weight: number;
+  reps: number;
+}
+
 export interface LatestPerformance {
   weight: number;
   setsCompleted: number;
   totalReps: number;
+  sets: PreviousSetSnapshot[];
 }
 
 export interface ProgressionResponse {
@@ -31,6 +38,7 @@ export interface SessionPerformance {
   maxReps: number;
   setsCompleted: number;
   isBodyweight: boolean;
+  sets: PreviousSetSnapshot[];
 }
 
 class ProgressionService {
@@ -67,13 +75,29 @@ class ProgressionService {
     return e1rm / (1 + effectiveReps / 30);
   }
 
-  private extractPerformance(session: IWorkoutSession, normalizedName: string): SessionPerformance | null {
+  public extractPerformance(session: IWorkoutSession, normalizedName: string): SessionPerformance | null {
     const ex = session.exercises.find(
       (e) => e && e.exerciseName && e.exerciseName.trim().toLowerCase() === normalizedName
     );
-    if (!ex) return null;
+    if (!ex || !Array.isArray(ex.sets)) return null;
 
-    const validSets = ex.sets.filter(s => s.completed && s.reps > 0);
+    const validSets = ex.sets
+      .filter(
+        (s) =>
+          Boolean(s) &&
+          s.completed === true &&
+          typeof s.setNumber === "number" &&
+          Number.isFinite(s.setNumber) &&
+          s.setNumber >= 1 &&
+          typeof s.weight === "number" &&
+          Number.isFinite(s.weight) &&
+          s.weight >= 0 &&
+          typeof s.reps === "number" &&
+          Number.isFinite(s.reps) &&
+          s.reps > 0
+      )
+      .sort((a, b) => a.setNumber - b.setNumber);
+
     if (validSets.length === 0) return null;
 
     const isBodyweight = validSets.every(s => s.weight === 0);
@@ -91,6 +115,12 @@ class ProgressionService {
       }
     }
 
+    const sets: PreviousSetSnapshot[] = validSets.map((s) => ({
+      setNumber: s.setNumber,
+      weight: s.weight,
+      reps: s.reps,
+    }));
+
     return {
       date: session.startedAt,
       e1rm: maxE1rm,
@@ -99,6 +129,7 @@ class ProgressionService {
       maxReps,
       setsCompleted: validSets.length,
       isBodyweight,
+      sets,
     };
   }
 
@@ -181,6 +212,7 @@ class ProgressionService {
       weight: latest.maxWeight,
       setsCompleted: latest.setsCompleted,
       totalReps: latest.totalReps,
+      sets: latest.sets,
     };
     const targetRange = this.getTargetRepRange(plannedReps);
 

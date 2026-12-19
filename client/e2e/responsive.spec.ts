@@ -787,4 +787,141 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     expect(metrics.innerWidth).toBe(360);
     expect(metrics.innerHeight).toBe(800);
   });
+
+  test("Mobile workout logger numeric reps entry & per-set previous performance regression", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    const savedPayloads: Array<{ exercises: Array<{ exerciseName: string; sets: Array<{ setNumber: number; reps: number; completed: boolean }> }> }> = [];
+    const customSession = {
+      id: "session-1",
+      _id: "session-1",
+      workout: { _id: "workout-1", id: "workout-1", name: "Upper Pull" },
+      status: "active",
+      startedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      updatedAt: "2026-12-19T10:00:00.000Z",
+      exercises: [
+        {
+          exerciseName: "Incline Dumbbell Curl",
+          plannedSets: 3,
+          plannedReps: 15,
+          plannedWeight: 20.5,
+          sets: [],
+          progressionInsight: {
+            reason: "Maintain 20.5 kg and aim to increase total reps.",
+            previousWeight: 20.5,
+            previousReps: 36,
+            previousTotalReps: 36,
+            previousSets: [
+              { setNumber: 1, weight: 20.5, reps: 15 },
+              { setNumber: 2, weight: 20.5, reps: 12 },
+              { setNumber: 3, weight: 20.5, reps: 9 },
+            ],
+          },
+        },
+        {
+          exerciseName: "Pull Up",
+          plannedSets: 2,
+          plannedReps: 10,
+          plannedWeight: 0,
+          sets: [],
+          progressionInsight: {
+            reason: "Great progress on reps.",
+            previousWeight: 0,
+            previousReps: 22,
+            previousTotalReps: 22,
+            previousSets: [
+              { setNumber: 1, weight: 0, reps: 12 },
+              { setNumber: 2, weight: 0, reps: 10 },
+            ],
+          },
+        },
+      ],
+    };
+
+    await page.route("**/api/workout-sessions/session-1", async (route) => {
+      const req = route.request();
+      if (req.method() === "PATCH") {
+        const body = req.postDataJSON();
+        savedPayloads.push(body);
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: true,
+            data: {
+              session: {
+                ...customSession,
+                exercises: body.exercises,
+                updatedAt: "2026-12-19T10:05:00.000Z",
+              },
+            },
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: { session: customSession } }),
+      });
+    });
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/workouts/session/session-1", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    // Per-set previous performance rendering (not aggregate 36)
+    await expect(page.getByTestId("previous-set-1")).toHaveText("20.5 × 15");
+    await expect(page.getByTestId("previous-set-2")).toHaveText("20.5 × 12");
+    await expect(page.getByTestId("previous-set-3")).toHaveText("20.5 × 9");
+
+    // Numeric text input selects existing value on focus and replaces 15 -> 8 directly
+    const set1Reps = page.locator('input[aria-label="Set 1 reps"]');
+    await expect(set1Reps).toHaveAttribute("type", "text");
+    await expect(set1Reps).toHaveAttribute("inputmode", "numeric");
+    await set1Reps.click();
+    const selectionRange = await set1Reps.evaluate((el) => {
+      const input = el as HTMLInputElement;
+      return { start: input.selectionStart, end: input.selectionEnd, val: input.value };
+    });
+    expect(selectionRange).toEqual({ start: 0, end: 2, val: "15" });
+    await page.keyboard.type("8");
+    await expect(set1Reps).toHaveValue("8");
+
+    // Clearing Set 2 temporarily leaves "" (not 1), rejects invalid chars, and blocks completing while blank
+    const set2Reps = page.locator('input[aria-label="Set 2 reps"]');
+    await set2Reps.click();
+    await page.keyboard.press("Backspace");
+    await expect(set2Reps).toHaveValue("");
+    await page.keyboard.type("-.");
+    await page.keyboard.type("a");
+    await expect(set2Reps).toHaveValue("");
+
+    const patchCountBeforeBlockedComplete = savedPayloads.length;
+    await page.getByRole("button", { name: "Mark set 2 as complete" }).click();
+    expect(savedPayloads.length).toBe(patchCountBeforeBlockedComplete);
+
+    // Enter multi-digit value 108 and complete Set 2
+    await set2Reps.click();
+    await page.keyboard.type("108");
+    await expect(set2Reps).toHaveValue("108");
+    await page.getByRole("button", { name: "Mark set 2 as complete" }).click();
+    expect(savedPayloads.length).toBe(1);
+    expect(savedPayloads[0].exercises[0].sets[0].reps).toBe(8);
+    expect(savedPayloads[0].exercises[0].sets[1]).toMatchObject({ reps: 108, completed: true });
+
+    // Adding Set 4 shows em dash for missing historical set
+    await page.getByRole("button", { name: "+ Add Set" }).click();
+    await expect(page.getByTestId("previous-set-4")).toHaveText("—");
+
+    // Switching exercises preserves Set 1's edited 8 and renders bodyweight previous sets
+    await page.getByRole("button", { name: "Next exercise" }).click();
+    await expect(page.getByTestId("previous-set-1")).toHaveText("BW × 12");
+    await expect(page.getByTestId("previous-set-2")).toHaveText("BW × 10");
+
+    await page.getByRole("button", { name: "Previous exercise" }).click();
+    await expect(page.locator('input[aria-label="Set 1 reps"]')).toHaveValue("8");
+  });
 });

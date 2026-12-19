@@ -73,6 +73,12 @@ export type UpdateWorkoutRequest = Partial<CreateWorkoutRequest>;
 
 // ── Workout Sessions ────────────────────────────────────────────────────────────
 
+export interface PreviousSetSnapshot {
+  setNumber: number;
+  weight: number;
+  reps: number;
+}
+
 export interface SessionSet {
   setNumber: number;
   weight: number;
@@ -89,6 +95,8 @@ export interface SessionExercise {
     reason: string;
     previousWeight?: number;
     previousReps?: number;
+    previousTotalReps?: number;
+    previousSets?: PreviousSetSnapshot[];
   };
   sets: SessionSet[];
 }
@@ -122,6 +130,7 @@ export interface LatestPerformance {
   weight: number;
   setsCompleted: number;
   totalReps: number;
+  sets?: PreviousSetSnapshot[];
 }
 
 export type RecommendationConfidence = "low" | "medium" | "high";

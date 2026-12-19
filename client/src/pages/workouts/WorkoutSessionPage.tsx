@@ -10,6 +10,21 @@ import { getErrorMessage } from "../../services/api";
 import { useVisualViewportKeyboard } from "../../hooks/useVisualViewportKeyboard";
 import Loader from "../../components/ui/Loader";
 import type { SessionSet, WorkoutSession } from "../../types";
+import {
+  applyValidRepsDraftsToSession,
+  getDisplayedRepsValue,
+  getExerciseSets,
+  getHttpErrorStatus,
+  getLegacyPreviousSummary,
+  getNormalizedValidDrafts,
+  getPreviousSetDisplay,
+  getRepsDraftKey,
+  isAllowedRepsInput,
+  isOfflineOrTransientNetworkError,
+  isSetRepsDraftInvalid,
+  parseValidRepsDraft,
+  validateSessionRepsDrafts,
+} from "../../utils/workoutSession";
 
 function WorkoutTimer({ startedAt }: { startedAt: string }) {
   const [elapsed, setElapsed] = useState(() => {
@@ -46,18 +61,12 @@ function WorkoutTimer({ startedAt }: { startedAt: string }) {
   return <>{m.toString().padStart(2, '0')}:{s.toString().padStart(2, '0')}</>;
 }
 
-function RestTimer({ defaultSeconds = 90, autoStartTrigger = 0 }: { defaultSeconds?: number; autoStartTrigger?: number }) {
-  const [endTime, setEndTime] = useState<number | null>(null);
+function RestTimer({ defaultSeconds = 90, autoStart = false }: { defaultSeconds?: number; autoStart?: boolean }) {
+  const [endTime, setEndTime] = useState<number | null>(() =>
+    autoStart ? Date.now() + defaultSeconds * 1000 : null
+  );
   const [timeLeft, setTimeLeft] = useState(defaultSeconds);
-  const [isActive, setIsActive] = useState(false);
-
-  useEffect(() => {
-    if (autoStartTrigger > 0) {
-      setEndTime(Date.now() + defaultSeconds * 1000);
-      setTimeLeft(defaultSeconds);
-      setIsActive(true);
-    }
-  }, [autoStartTrigger, defaultSeconds]);
+  const [isActive, setIsActive] = useState(autoStart);
 
   useEffect(() => {
     let interval: ReturnType<typeof setInterval>;
@@ -158,10 +167,15 @@ export default function WorkoutSessionPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
-  const [localSession, setLocalSession] = useState<WorkoutSession | null>(null);
+  const [editedSession, setEditedSession] = useState<WorkoutSession | null>(null);
+  const [repsDrafts, setRepsDrafts] = useState<Record<string, string>>({});
   const [timerTrigger, setTimerTrigger] = useState(0);
   const [updatingSetIdx, setUpdatingSetIdx] = useState<number | null>(null);
   const isTogglingRef = useRef(false);
+  const localSessionRef = useRef<WorkoutSession | null>(null);
+  const repsDraftsRef = useRef<Record<string, string>>({});
+  const lastSavedExercisesRef = useRef<{ sessionId: string; json: string } | null>(null);
+  const suppressMouseUpSelectRef = useRef<HTMLInputElement | null>(null);
   const { isKeyboardOpen } = useVisualViewportKeyboard();
 
   const resolveOfflineUserId = (sessionData?: WorkoutSession | null): string => {
@@ -180,11 +194,14 @@ export default function WorkoutSessionPage() {
     enabled: !!id,
   });
 
+  const localSession =
+    editedSession && (!session || editedSession.id === session.id)
+      ? editedSession
+      : (session ?? null);
+
   useEffect(() => {
-    if (session && !localSession) {
-      setLocalSession(session);
-    }
-  }, [session, localSession]);
+    localSessionRef.current = localSession;
+  }, [localSession]);
 
   const updateMutation = useMutation({
     mutationFn: async (data: WorkoutSession) => {
@@ -193,13 +210,24 @@ export default function WorkoutSessionPage() {
       }
       return updateWorkoutSession(data.id, { exercises: data.exercises, expectedUpdatedAt: data.updatedAt });
     },
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       queryClient.setQueryData(["workoutSession", id], data);
-      setLocalSession(prev => prev ? { ...prev, updatedAt: data.updatedAt } : prev);
+      const savedExercises = data?.exercises ?? variables?.exercises;
+      if (savedExercises) {
+        lastSavedExercisesRef.current = {
+          sessionId: data?.id ?? variables.id,
+          json: JSON.stringify(savedExercises),
+        };
+      }
+      setEditedSession((prev) => {
+        const base = prev ?? localSessionRef.current;
+        const next = base && data?.updatedAt ? { ...base, updatedAt: data.updatedAt } : base;
+        localSessionRef.current = next;
+        return next;
+      });
     },
-    onError: async (err: any, data: WorkoutSession) => {
-      const isAxiosNetwork = err?.isAxiosError && (!err.response || err.response.status >= 500 || err.response.status === 429);
-      const isNetworkError = !navigator.onLine || err?.message === "offline" || isAxiosNetwork;
+    onError: async (err: unknown, data: WorkoutSession) => {
+      const isNetworkError = isOfflineOrTransientNetworkError(err);
       const offlineUserId = resolveOfflineUserId(data);
       if (isNetworkError && offlineUserId) {
         toast.success("Saved offline", { id: "offline-save", duration: 2000 });
@@ -214,7 +242,8 @@ export default function WorkoutSessionPage() {
   const completeMutation = useMutation({
     mutationFn: async () => {
       if (!navigator.onLine) throw new Error("offline");
-      return completeWorkoutSession(id!, undefined, localSession?.updatedAt);
+      const latest = localSessionRef.current ?? localSession;
+      return completeWorkoutSession(id!, undefined, latest?.updatedAt);
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["workoutSessions"] });
@@ -243,16 +272,16 @@ export default function WorkoutSessionPage() {
 
       navigate("/workouts/history");
     },
-    onError: async (err: any) => {
-      const status = err?.response?.status;
-      const isAxiosNetwork = err?.isAxiosError && (!err.response || status >= 500 || status === 429);
-      const isNetworkError = !navigator.onLine || err?.message === "offline" || isAxiosNetwork;
-      const offlineUserId = resolveOfflineUserId(localSession);
+    onError: async (err: unknown) => {
+      const status = getHttpErrorStatus(err);
+      const isNetworkError = isOfflineOrTransientNetworkError(err);
+      const latestSession = localSessionRef.current ?? localSession;
+      const offlineUserId = resolveOfflineUserId(latestSession);
 
-      if (isNetworkError && localSession && offlineUserId) {
+      if (isNetworkError && latestSession && offlineUserId) {
         toast.success("Unable to reach server. Your workout is saved locally and will sync.", { duration: 3000 });
         const { enqueueCompleteMutation } = await import("../../lib/syncQueue");
-        await enqueueCompleteMutation(offlineUserId, id!, localSession.updatedAt);
+        await enqueueCompleteMutation(offlineUserId, id!, latestSession.updatedAt);
         navigate("/workouts/history");
       } else if (status === 409) {
         toast.error("Workout changed elsewhere. Please review and try again.", { duration: 4000 });
@@ -304,30 +333,26 @@ export default function WorkoutSessionPage() {
   const currentExercise = localSession.exercises[safeExerciseIndex];
   const isFirstExercise = safeExerciseIndex === 0;
   const isLastExercise = safeExerciseIndex === localSession.exercises.length - 1;
+  const legacyPreviousSummary = getLegacyPreviousSummary(currentExercise);
 
-  const activeSets = currentExercise.sets.length > 0 ? currentExercise.sets :
-    Array.from({ length: currentExercise.plannedSets }).map((_, i) => ({
-      setNumber: i + 1,
-      weight: currentExercise.plannedWeight || 0,
-      reps: currentExercise.plannedReps,
-      completed: false
-    }));
+  const activeSets = getExerciseSets(currentExercise);
+
+  const getLatestSession = (): WorkoutSession => {
+    const refSession = localSessionRef.current;
+    if (refSession && refSession.id === localSession.id) {
+      return refSession;
+    }
+    return localSession;
+  };
 
   const cloneWithUpdatedExerciseSets = (
     base: WorkoutSession,
+    exerciseIndex: number,
     updater: (sets: SessionSet[], ex: WorkoutSession["exercises"][number]) => SessionSet[]
   ): WorkoutSession => {
     const exercises = base.exercises.map((ex, idx) => {
-      if (idx !== safeExerciseIndex) return ex;
-      const baseSets =
-        ex.sets.length > 0
-          ? ex.sets.map((s) => ({ ...s }))
-          : Array.from({ length: ex.plannedSets }).map((_, i) => ({
-              setNumber: i + 1,
-              weight: ex.plannedWeight || 0,
-              reps: ex.plannedReps,
-              completed: false,
-            }));
+      if (idx !== exerciseIndex) return ex;
+      const baseSets = getExerciseSets(ex);
       return {
         ...ex,
         sets: updater(baseSets, ex),
@@ -336,49 +361,110 @@ export default function WorkoutSessionPage() {
     return { ...base, exercises };
   };
 
+  const commitLocalSession = (updater: (prev: WorkoutSession) => WorkoutSession): WorkoutSession => {
+    const next = updater(getLatestSession());
+    localSessionRef.current = next;
+    setEditedSession(next);
+    return next;
+  };
+
+  const commitValidatedDrafts = (validatedSession: WorkoutSession): void => {
+    const remainingDrafts = getNormalizedValidDrafts(validatedSession, repsDraftsRef.current);
+    repsDraftsRef.current = remainingDrafts;
+    setRepsDrafts(remainingDrafts);
+    localSessionRef.current = validatedSession;
+    setEditedSession(validatedSession);
+  };
+
   const handleUpdateSet = (setIdx: number, field: keyof SessionSet, value: number | boolean) => {
     let finalValue = value;
     if (typeof value === "number") {
       if (field === "weight") {
         finalValue = Math.max(0, Number.isFinite(value) ? value : 0);
       } else if (field === "reps") {
-        finalValue = Math.max(1, Number.isFinite(value) ? value : 1);
+        finalValue = Math.max(1, Number.isFinite(value) ? Math.trunc(value) : 1);
       }
     }
 
-    setLocalSession((prev) =>
-      prev
-        ? cloneWithUpdatedExerciseSets(prev, (sets) =>
-            sets.map((s, idx) => (idx === setIdx ? { ...s, [field]: finalValue } : s))
-          )
-        : prev
+    commitLocalSession((prev) =>
+      cloneWithUpdatedExerciseSets(prev, safeExerciseIndex, (sets) =>
+        sets.map((s, idx) => (idx === setIdx ? { ...s, [field]: finalValue } : s))
+      )
     );
+  };
+
+  const handleRepsDraftChange = (
+    exerciseIndex: number,
+    setNumber: number,
+    setIdx: number,
+    rawValue: string
+  ) => {
+    if (!isAllowedRepsInput(rawValue)) return;
+
+    const currentSession = getLatestSession();
+    const draftKey = getRepsDraftKey(currentSession.id, exerciseIndex, setNumber);
+    const nextDrafts = { ...repsDraftsRef.current, [draftKey]: rawValue };
+    repsDraftsRef.current = nextDrafts;
+    setRepsDrafts(nextDrafts);
+
+    const parsed = parseValidRepsDraft(rawValue);
+    if (parsed !== null) {
+      commitLocalSession((prev) =>
+        cloneWithUpdatedExerciseSets(prev, exerciseIndex, (sets) =>
+          sets.map((s, idx) => (idx === setIdx ? { ...s, reps: parsed } : s))
+        )
+      );
+    }
+  };
+
+  const handleRepsDraftBlur = (exerciseIndex: number, setNumber: number) => {
+    const currentSession = getLatestSession();
+    const draftKey = getRepsDraftKey(currentSession.id, exerciseIndex, setNumber);
+    if (!Object.prototype.hasOwnProperty.call(repsDraftsRef.current, draftKey)) {
+      return;
+    }
+
+    const parsed = parseValidRepsDraft(repsDraftsRef.current[draftKey]);
+    if (parsed === null) {
+      // Preserve invalid/empty drafts so blur never silently reverts or allows invalid saves.
+      return;
+    }
+
+    const nextDrafts = { ...repsDraftsRef.current };
+    delete nextDrafts[draftKey];
+    repsDraftsRef.current = nextDrafts;
+    setRepsDrafts(nextDrafts);
   };
 
   const handleToggleComplete = (setIdx: number) => {
     if (updateMutation.isPending || isTogglingRef.current) return;
-    isTogglingRef.current = true;
+    const currentSession = getLatestSession();
+    const validation = validateSessionRepsDrafts(
+      currentSession,
+      repsDraftsRef.current,
+      { exerciseIndex: safeExerciseIndex, setIdx }
+    );
+    if (!validation.valid) {
+      toast.error(validation.error, { id: "invalid-reps-draft" });
+      return;
+    }
 
-    const currentSets =
-      currentExercise.sets.length > 0
-        ? currentExercise.sets
-        : Array.from({ length: currentExercise.plannedSets }).map((_, i) => ({
-            setNumber: i + 1,
-            weight: currentExercise.plannedWeight || 0,
-            reps: currentExercise.plannedReps,
-            completed: false,
-          }));
+    isTogglingRef.current = true;
+    commitValidatedDrafts(validation.session);
+
+    const currentSets = getExerciseSets(validation.session.exercises[safeExerciseIndex]);
     const isNowCompleted = !currentSets[setIdx]?.completed;
 
-    const newSession = cloneWithUpdatedExerciseSets(localSession, (sets) =>
+    const newSession = cloneWithUpdatedExerciseSets(validation.session, safeExerciseIndex, (sets) =>
       sets.map((s, idx) => (idx === setIdx ? { ...s, completed: isNowCompleted } : s))
     );
 
-    setLocalSession(newSession);
+    localSessionRef.current = newSession;
+    setEditedSession(newSession);
     setUpdatingSetIdx(setIdx);
 
     if (isNowCompleted) {
-      setTimerTrigger(Date.now());
+      setTimerTrigger(prev => prev + 1);
     }
 
     const updatedEx = newSession.exercises[safeExerciseIndex];
@@ -400,36 +486,100 @@ export default function WorkoutSessionPage() {
   };
 
   const handleAddSet = () => {
-    setLocalSession((prev) =>
-      prev
-        ? cloneWithUpdatedExerciseSets(prev, (sets, ex) => {
-            const lastSet = sets[sets.length - 1];
-            return [
-              ...sets,
-              {
-                setNumber: sets.length + 1,
-                weight: lastSet ? lastSet.weight : ex.plannedWeight || 0,
-                reps: lastSet ? lastSet.reps : ex.plannedReps,
-                completed: false,
-              },
-            ];
-          })
-        : prev
+    commitLocalSession((prev) =>
+      cloneWithUpdatedExerciseSets(prev, safeExerciseIndex, (sets, ex) => {
+        const lastSet = sets[sets.length - 1];
+        return [
+          ...sets,
+          {
+            setNumber: sets.length + 1,
+            weight: lastSet ? lastSet.weight : ex.plannedWeight || 0,
+            reps: lastSet ? lastSet.reps : ex.plannedReps,
+            completed: false,
+          },
+        ];
+      })
     );
   };
 
-  const saveAndGoNext = () => {
-    updateMutation.mutate(localSession);
-    if (!isLastExercise) {
-      setCurrentExerciseIndex(prev => prev + 1);
+  const handleSaveSession = () => {
+    const currentSession = getLatestSession();
+    const validation = validateSessionRepsDrafts(currentSession, repsDraftsRef.current);
+    if (!validation.valid) {
+      toast.error(validation.error, { id: "invalid-reps-draft" });
+      return;
     }
+
+    commitValidatedDrafts(validation.session);
+    updateMutation.mutate(validation.session);
+  };
+
+  const navigateToExercise = (targetIndex: number) => {
+    const currentSession = getLatestSession();
+    const validation = validateSessionRepsDrafts(currentSession, repsDraftsRef.current);
+    if (!validation.valid) {
+      const partialSession = applyValidRepsDraftsToSession(currentSession, repsDraftsRef.current);
+      localSessionRef.current = partialSession;
+      setEditedSession(partialSession);
+      toast.error(validation.error, { id: "invalid-reps-draft" });
+      setCurrentExerciseIndex(targetIndex);
+      return;
+    }
+
+    commitValidatedDrafts(validation.session);
+    updateMutation.mutate(validation.session);
+    setCurrentExerciseIndex(targetIndex);
+  };
+
+  const saveAndGoNext = () => {
+    navigateToExercise(isLastExercise ? safeExerciseIndex : safeExerciseIndex + 1);
   };
 
   const saveAndGoPrev = () => {
-    updateMutation.mutate(localSession);
-    if (!isFirstExercise) {
-      setCurrentExerciseIndex(prev => prev - 1);
+    navigateToExercise(isFirstExercise ? safeExerciseIndex : safeExerciseIndex - 1);
+  };
+
+  const handleFinishWorkout = async () => {
+    const currentSession = getLatestSession();
+    const validation = validateSessionRepsDrafts(currentSession, repsDraftsRef.current);
+    if (!validation.valid) {
+      toast.error(validation.error, { id: "invalid-reps-draft" });
+      return;
     }
+
+    if (!window.confirm("Are you sure you want to finish this workout?")) {
+      return;
+    }
+
+    commitValidatedDrafts(validation.session);
+
+    const baselineExercisesJson =
+      lastSavedExercisesRef.current?.sessionId === validation.session.id
+        ? lastSavedExercisesRef.current.json
+        : session?.id === validation.session.id
+          ? JSON.stringify(session.exercises)
+          : null;
+    const hasUnsavedChanges =
+      baselineExercisesJson !== null &&
+      JSON.stringify(validation.session.exercises) !== baselineExercisesJson;
+
+    if (hasUnsavedChanges) {
+      try {
+        const saved = await updateMutation.mutateAsync(validation.session);
+        if (saved?.updatedAt && localSessionRef.current) {
+          localSessionRef.current = {
+            ...localSessionRef.current,
+            updatedAt: saved.updatedAt,
+          };
+        }
+      } catch (err: unknown) {
+        if (!isOfflineOrTransientNetworkError(err)) {
+          return;
+        }
+      }
+    }
+
+    completeMutation.mutate();
   };
 
   const totalSets = localSession?.exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).length, 0) || 0;
@@ -461,7 +611,7 @@ export default function WorkoutSessionPage() {
           ) : (
             <button
               type="button"
-              onClick={() => updateMutation.mutate(localSession)}
+              onClick={handleSaveSession}
               className="text-cyan-600 text-sm font-bold min-h-[44px] min-w-[44px] px-2 flex items-center justify-center transition hover:opacity-80"
               disabled={updateMutation.isPending}
             >
@@ -557,9 +707,19 @@ export default function WorkoutSessionPage() {
               {currentExercise.progressionInsight && (
                 <div className="px-3 sm:px-4 py-3 bg-cyan-50 border-b border-cyan-100 flex items-start gap-3">
                   <Trophy size={16} className="text-cyan-600 shrink-0 mt-0.5" />
-                  <p className="text-xs font-semibold text-cyan-900 leading-tight">
-                    {currentExercise.progressionInsight.reason}
-                  </p>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-cyan-900 leading-tight">
+                      {currentExercise.progressionInsight.reason}
+                    </p>
+                    {legacyPreviousSummary && (
+                      <p
+                        data-testid="legacy-previous-summary"
+                        className="text-[11px] font-medium text-cyan-700 mt-1"
+                      >
+                        Last session total: {legacyPreviousSummary}
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -574,20 +734,33 @@ export default function WorkoutSessionPage() {
 
                 <div className="flex flex-col divide-y divide-[#E5E7EB]">
                   {activeSets.map((set, idx) => {
-                    const previousText = currentExercise.progressionInsight?.previousWeight !== undefined
-                      ? `${currentExercise.progressionInsight.previousWeight > 0 ? currentExercise.progressionInsight.previousWeight : 'BW'} × ${currentExercise.progressionInsight.previousReps}`
-                      : "—";
+                    const previousText = getPreviousSetDisplay(currentExercise, set.setNumber);
                     const isCompleted = set.completed;
+                    const repsValue = getDisplayedRepsValue(
+                      localSession.id,
+                      safeExerciseIndex,
+                      set,
+                      repsDrafts
+                    );
+                    const isRepsInvalid = isSetRepsDraftInvalid(
+                      localSession.id,
+                      safeExerciseIndex,
+                      set.setNumber,
+                      repsDrafts
+                    );
 
                     return (
                       <div
-                        key={idx}
+                        key={set.setNumber}
                         className={`grid grid-cols-[2rem_minmax(0,1fr)_3.75rem_3.75rem_2.75rem] sm:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] items-center gap-1 px-3 sm:px-4 py-2 transition-colors ${isCompleted ? "bg-emerald-50/50" : "bg-[#FFFFFF]"}`}
                       >
                         <div className="text-center font-bold text-[#6B7280] text-sm">
                           {set.setNumber}
                         </div>
-                        <div className="text-xs font-medium text-[#9CA3AF] truncate pr-1">
+                        <div
+                          data-testid={`previous-set-${set.setNumber}`}
+                          className="text-xs font-medium text-[#9CA3AF] truncate pr-1"
+                        >
                           {previousText}
                         </div>
                         <div className="relative">
@@ -608,17 +781,38 @@ export default function WorkoutSessionPage() {
                         </div>
                         <div className="relative">
                           <input
-                            type="number"
+                            type="text"
                             inputMode="numeric"
-                            min={1}
-                            step={1}
-                            value={set.reps || ""}
+                            pattern="[0-9]*"
+                            value={repsValue}
                             aria-label={`Set ${idx + 1} reps`}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              handleUpdateSet(idx, "reps", val === "" ? 0 : parseInt(val) || 0);
+                            aria-invalid={isRepsInvalid || undefined}
+                            onMouseDown={(e) => {
+                              if (typeof document !== "undefined" && document.activeElement !== e.currentTarget) {
+                                suppressMouseUpSelectRef.current = e.currentTarget;
+                              }
                             }}
-                            className={`w-full bg-[#F1F3F5] rounded-xl h-[44px] text-center text-base sm:text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
+                            onFocus={(e) => {
+                              e.currentTarget.select?.();
+                            }}
+                            onMouseUp={(e) => {
+                              if (suppressMouseUpSelectRef.current === e.currentTarget) {
+                                e.preventDefault();
+                                suppressMouseUpSelectRef.current = null;
+                              }
+                            }}
+                            onChange={(e) =>
+                              handleRepsDraftChange(safeExerciseIndex, set.setNumber, idx, e.target.value)
+                            }
+                            onBlur={() => {
+                              suppressMouseUpSelectRef.current = null;
+                              handleRepsDraftBlur(safeExerciseIndex, set.setNumber);
+                            }}
+                            className={`w-full rounded-xl h-[44px] text-center text-base sm:text-sm font-bold outline-none focus:ring-2 transition ${
+                              isRepsInvalid
+                                ? "bg-red-50 text-red-900 border border-red-400 focus:ring-red-500"
+                                : "bg-[#F1F3F5] text-[#111827] focus:ring-cyan-500 focus:bg-[#FFFFFF]"
+                            } ${isCompleted ? "opacity-50" : ""}`}
                             disabled={isCompleted}
                           />
                         </div>
@@ -656,7 +850,7 @@ export default function WorkoutSessionPage() {
               </div>
             </div>
 
-            <RestTimer autoStartTrigger={timerTrigger} />
+            <RestTimer key={timerTrigger} autoStart={timerTrigger > 0} />
           </div>
 
           {/* DESKTOP SIDEBAR OVERVIEW */}
@@ -683,15 +877,12 @@ export default function WorkoutSessionPage() {
               <div className="divide-y divide-[#E5E7EB]">
                 {localSession.exercises.map((ex, idx) => {
                   const exSetsCompleted = ex.sets.filter(s => s.completed).length;
-                  const isCurrent = idx === currentExerciseIndex;
+                  const isCurrent = idx === safeExerciseIndex;
                   return (
                     <button
                       key={idx}
                       type="button"
-                      onClick={() => {
-                        updateMutation.mutate(localSession);
-                        setCurrentExerciseIndex(idx);
-                      }}
+                      onClick={() => navigateToExercise(idx)}
                       className={`w-full min-h-[52px] flex items-center justify-between px-5 py-3.5 text-left transition ${isCurrent ? "bg-cyan-50" : "hover:bg-[#F7F8FA]"}`}
                     >
                       <div className="flex flex-col pr-4 min-w-0 flex-1">
@@ -736,9 +927,7 @@ export default function WorkoutSessionPage() {
             <button
               type="button"
               onClick={() => {
-                if (window.confirm("Are you sure you want to finish this workout?")) {
-                  completeMutation.mutate();
-                }
+                void handleFinishWorkout();
               }}
               disabled={completeMutation.isPending || updateMutation.isPending}
               className="w-full md:w-auto md:min-w-[280px] min-h-[48px] rounded-2xl bg-cyan-600 py-3 px-8 font-bold text-white shadow-sm transition hover:bg-cyan-700 active:scale-[0.98] disabled:opacity-50"

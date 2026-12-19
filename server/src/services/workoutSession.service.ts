@@ -7,6 +7,12 @@ import { AppError } from "../errors/AppError";
 import { analyticsService } from "./analytics.service";
 import { programService } from "./program.service";
 
+export interface SafePreviousWorkoutSet {
+  setNumber: number;
+  weight: number;
+  reps: number;
+}
+
 export interface SafeWorkoutSessionSet {
   setNumber: number;
   weight: number;
@@ -23,6 +29,8 @@ export interface SafeWorkoutSessionExercise {
     reason: string;
     previousWeight?: number;
     previousReps?: number;
+    previousTotalReps?: number;
+    previousSets?: SafePreviousWorkoutSet[];
   };
   sets: SafeWorkoutSessionSet[];
 }
@@ -60,7 +68,19 @@ const toWorkoutSessionResponse = (session: any): SafeWorkoutSession => {
       progressionInsight: ex.progressionInsight ? {
         reason: ex.progressionInsight.reason,
         previousWeight: ex.progressionInsight.previousWeight,
-        previousReps: ex.progressionInsight.previousReps
+        previousReps: ex.progressionInsight.previousReps,
+        ...(ex.progressionInsight.previousTotalReps !== undefined
+          ? { previousTotalReps: ex.progressionInsight.previousTotalReps }
+          : {}),
+        ...(Array.isArray(ex.progressionInsight.previousSets)
+          ? {
+              previousSets: ex.progressionInsight.previousSets.map((s: any) => ({
+                setNumber: s.setNumber,
+                weight: s.weight,
+                reps: s.reps,
+              })),
+            }
+          : {}),
       } : undefined,
       sets: ex.sets.map((set: any) => ({
         setNumber: set.setNumber,
@@ -136,7 +156,7 @@ class WorkoutSessionService {
       workout.exercises.map(async (ex) => {
         let plannedWeight = ex.weight;
         let plannedReps = ex.reps;
-        let progressionInsight: { reason: string; previousWeight?: number; previousReps?: number; } | undefined = undefined;
+        let progressionInsight: IWorkoutSessionExercise["progressionInsight"] = undefined;
 
         const progression = await progressionService.getRecommendation(
           userId,
@@ -149,10 +169,22 @@ class WorkoutSessionService {
           plannedWeight = progression.recommendation.weight;
           // we can map the min/max reps back to plannedReps since the schema expects a single number for plannedReps
           plannedReps = progression.recommendation.maxReps;
+          const latestPerf = progression.latestPerformance;
+          const previousSets = Array.isArray(latestPerf?.sets)
+            ? latestPerf.sets.map((s) => ({
+                setNumber: s.setNumber,
+                weight: s.weight,
+                reps: s.reps,
+              }))
+            : undefined;
           progressionInsight = {
             reason: progression.reason,
-            previousWeight: progression.latestPerformance?.weight,
-            previousReps: progression.latestPerformance?.totalReps
+            previousWeight: latestPerf?.weight,
+            previousReps: latestPerf?.totalReps,
+            ...(latestPerf?.totalReps !== undefined
+              ? { previousTotalReps: latestPerf.totalReps }
+              : {}),
+            ...(previousSets ? { previousSets } : {}),
           };
         } else if (progression && progression.recommendation === null) {
            progressionInsight = undefined;

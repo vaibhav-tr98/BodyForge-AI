@@ -275,4 +275,139 @@ describe("ProgressionService (Advanced Adaptive Engine)", () => {
       expect(result10.recommendation?.weight).not.toBe(result5.recommendation?.weight);
     });
   });
+
+  describe("Per-Set Historical Performance Extraction", () => {
+    it("extractPerformance returns individual completed sets ordered by setNumber while keeping totalReps", () => {
+      const date = new Date();
+      const session = {
+        _id: new mongoose.Types.ObjectId(),
+        user: new mongoose.Types.ObjectId(userId),
+        workout: new mongoose.Types.ObjectId(),
+        startedAt: date,
+        status: "completed",
+        exercises: [
+          {
+            exerciseName: "Incline Dumbbell Curl",
+            plannedSets: 4,
+            plannedReps: 12,
+            sets: [
+              { setNumber: 3, weight: 20.5, reps: 9, completed: true },
+              { setNumber: 1, weight: 20.5, reps: 15, completed: true },
+              { setNumber: 4, weight: 20.5, reps: 8, completed: false },
+              { setNumber: 2, weight: 20.5, reps: 12, completed: true },
+              { setNumber: 5, weight: 20.5, reps: 0, completed: true },
+            ],
+          },
+        ],
+      } as any;
+
+      const perf = progressionService.extractPerformance(session, "incline dumbbell curl");
+      expect(perf).not.toBeNull();
+      expect(perf?.totalReps).toBe(36);
+      expect(perf?.setsCompleted).toBe(3);
+      expect(perf?.maxWeight).toBe(20.5);
+      expect(perf?.sets).toEqual([
+        { setNumber: 1, weight: 20.5, reps: 15 },
+        { setNumber: 2, weight: 20.5, reps: 12 },
+        { setNumber: 3, weight: 20.5, reps: 9 },
+      ]);
+    });
+
+    it("preserves original setNumber when an intermediate set is incomplete and includes latestPerformance.sets", async () => {
+      const date = new Date();
+      const session = {
+        _id: new mongoose.Types.ObjectId(),
+        user: new mongoose.Types.ObjectId(userId),
+        workout: new mongoose.Types.ObjectId(),
+        startedAt: date,
+        status: "completed",
+        exercises: [
+          {
+            exerciseName,
+            plannedSets: 3,
+            plannedReps: 10,
+            sets: [
+              { setNumber: 1, weight: 60, reps: 15, completed: true },
+              { setNumber: 2, weight: 60, reps: 12, completed: false },
+              { setNumber: 3, weight: 62.5, reps: 10, completed: true },
+            ],
+          },
+        ],
+      } as any;
+
+      mockWorkoutSessionRepository.findCompletedSessionsByExercise.mockResolvedValue([session]);
+      const result = await progressionService.getRecommendation(userId, exerciseName, plannedSets, plannedReps);
+
+      expect(result.latestPerformance).toEqual({
+        weight: 62.5,
+        setsCompleted: 2,
+        totalReps: 25,
+        sets: [
+          { setNumber: 1, weight: 60, reps: 15 },
+          { setNumber: 3, weight: 62.5, reps: 10 },
+        ],
+      });
+    });
+
+    it("preserves bodyweight sets (weight=0) and keeps warmup filtering + e1RM calculation unchanged", () => {
+      const date = new Date();
+      const weightedWithWarmup = {
+        _id: new mongoose.Types.ObjectId(),
+        user: new mongoose.Types.ObjectId(userId),
+        workout: new mongoose.Types.ObjectId(),
+        startedAt: date,
+        status: "completed",
+        exercises: [
+          {
+            exerciseName: "Squat",
+            plannedSets: 3,
+            plannedReps: 5,
+            sets: [
+              { setNumber: 1, weight: 40, reps: 10, completed: true }, // warmup (< 60% of 100)
+              { setNumber: 2, weight: 100, reps: 5, completed: true },
+              { setNumber: 3, weight: 100, reps: 5, completed: true },
+            ],
+          },
+        ],
+      } as any;
+
+      const weightedPerf = progressionService.extractPerformance(weightedWithWarmup, "squat");
+      expect(weightedPerf?.sets).toEqual([
+        { setNumber: 1, weight: 40, reps: 10 },
+        { setNumber: 2, weight: 100, reps: 5 },
+        { setNumber: 3, weight: 100, reps: 5 },
+      ]);
+      expect(weightedPerf?.totalReps).toBe(20);
+      expect(weightedPerf?.e1rm).toBeCloseTo(100 * (1 + 5 / 30), 5);
+
+      const bodyweightSession = {
+        _id: new mongoose.Types.ObjectId(),
+        user: new mongoose.Types.ObjectId(userId),
+        workout: new mongoose.Types.ObjectId(),
+        startedAt: date,
+        status: "completed",
+        exercises: [
+          {
+            exerciseName: "Pull Up",
+            plannedSets: 3,
+            plannedReps: 10,
+            sets: [
+              { setNumber: 1, weight: 0, reps: 12, completed: true },
+              { setNumber: 2, weight: 0, reps: 10, completed: true },
+              { setNumber: 3, weight: 0, reps: 8, completed: true },
+            ],
+          },
+        ],
+      } as any;
+
+      const bwPerf = progressionService.extractPerformance(bodyweightSession, "pull up");
+      expect(bwPerf?.isBodyweight).toBe(true);
+      expect(bwPerf?.totalReps).toBe(30);
+      expect(bwPerf?.sets).toEqual([
+        { setNumber: 1, weight: 0, reps: 12 },
+        { setNumber: 2, weight: 0, reps: 10 },
+        { setNumber: 3, weight: 0, reps: 8 },
+      ]);
+    });
+  });
 });
