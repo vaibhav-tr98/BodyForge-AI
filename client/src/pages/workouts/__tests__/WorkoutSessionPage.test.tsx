@@ -225,6 +225,13 @@ function createSessionPageHarness() {
         (el) => el.type === "input" && el.props["aria-label"] === `Set ${setNumber} reps`
       )[0];
     },
+    getClearRepsButton: (setNumber: number) => {
+      const tree = lastTree ?? render();
+      return findElements(
+        tree,
+        (el) => el.type === "button" && el.props["aria-label"] === `Clear reps for set ${setNumber}`
+      )[0];
+    },
     getRirToggle: (setNumber: number) => {
       const tree = lastTree ?? render();
       return findElements(
@@ -486,6 +493,117 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       expect(harness.getRepsInput(1).props["aria-invalid"]).toBe(true);
       harness.getCompleteButton(1).props.onClick?.();
       expect(capturedUpdateMutate).not.toHaveBeenCalled();
+    });
+
+    it("provides per-set accessible Clear reps controls, prevents pointer blur, and disables completed sets", () => {
+      mockSessionData = buildSessionFixture({
+        exercises: [
+          {
+            exerciseName: "Incline Dumbbell Curl",
+            plannedSets: 2,
+            plannedReps: 18,
+            plannedWeight: 20.5,
+            sets: [
+              { setNumber: 1, weight: 20.5, reps: 18, completed: false },
+              { setNumber: 2, weight: 20.5, reps: 15, completed: true },
+            ],
+          },
+        ],
+      });
+
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      const clearBtn1 = harness.getClearRepsButton(1);
+      const clearBtn2 = harness.getClearRepsButton(2);
+
+      expect(clearBtn1).toBeDefined();
+      expect(clearBtn1.props.disabled).toBe(false);
+      expect(getElementText(clearBtn1.props.children)).toContain("Clear set 1");
+
+      expect(clearBtn2).toBeDefined();
+      expect(clearBtn2.props.disabled).toBe(true);
+      expect(getElementText(clearBtn2.props.children)).toContain("Clear set 2");
+
+      // Pointer and mouse interactions must preventDefault so focused reps input does not blur
+      const pointerPreventDefault = jest.fn();
+      const mousePreventDefault = jest.fn();
+      (clearBtn1.props.onPointerDown as ((e: { preventDefault: () => void }) => void) | undefined)?.({
+        preventDefault: pointerPreventDefault,
+      });
+      (clearBtn1.props.onMouseDown as ((e: { preventDefault: () => void }) => void) | undefined)?.({
+        preventDefault: mousePreventDefault,
+      });
+      expect(pointerPreventDefault).toHaveBeenCalledTimes(1);
+      expect(mousePreventDefault).toHaveBeenCalledTimes(1);
+    });
+
+    it("Scenario A & B: tapping Clear empties 18 and 15 so entering 8 and 12 produces exact values", () => {
+      mockSessionData = buildSessionFixture({
+        exercises: [
+          {
+            exerciseName: "Incline Dumbbell Curl",
+            plannedSets: 2,
+            plannedReps: 18,
+            plannedWeight: 20.5,
+            sets: [
+              { setNumber: 1, weight: 20.5, reps: 18, completed: false },
+              { setNumber: 2, weight: 20.5, reps: 15, completed: false },
+            ],
+          },
+        ],
+      });
+
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      // Scenario A: 18 -> Clear -> "" -> 8
+      harness.getClearRepsButton(1).props.onClick?.();
+      harness.render();
+      expect(harness.getRepsInput(1).props.value).toBe("");
+      harness.getRepsInput(1).props.onChange?.({ target: { value: "8" } });
+      harness.render();
+      expect(harness.getRepsInput(1).props.value).toBe("8");
+
+      // Scenario B: 15 -> Clear -> "" -> 12
+      harness.getClearRepsButton(2).props.onClick?.();
+      harness.render();
+      expect(harness.getRepsInput(2).props.value).toBe("");
+      harness.getRepsInput(2).props.onChange?.({ target: { value: "12" } });
+      harness.render();
+      expect(harness.getRepsInput(2).props.value).toBe("12");
+
+      harness.getButtonByText("Save").props.onClick?.();
+      expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
+      const saved = capturedUpdateMutate.mock.calls[0][0] as WorkoutSession;
+      expect(saved.exercises[0].sets[0].reps).toBe(8);
+      expect(saved.exercises[0].sets[1].reps).toBe(12);
+    });
+
+    it("Scenario C: Clear leaves reps invalid until a valid whole number is entered", () => {
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      harness.getClearRepsButton(1).props.onClick?.();
+      harness.render();
+      expect(harness.getRepsInput(1).props.value).toBe("");
+      expect(harness.getRepsInput(1).props["aria-invalid"]).toBe(true);
+
+      // Cannot save or complete while cleared
+      harness.getButtonByText("Save").props.onClick?.();
+      harness.getCompleteButton(1).props.onClick?.();
+      expect(capturedUpdateMutate).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalled();
+
+      // Entering valid value enables saving cleanly
+      harness.getRepsInput(1).props.onChange?.({ target: { value: "9" } });
+      harness.render();
+      expect(harness.getRepsInput(1).props["aria-invalid"]).toBeUndefined();
+
+      harness.getButtonByText("Save").props.onClick?.();
+      expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
+      const saved = capturedUpdateMutate.mock.calls[0][0] as WorkoutSession;
+      expect(saved.exercises[0].sets[0].reps).toBe(9);
     });
 
     it("uses the latest valid edited value on Save, Set Completion, and Finish Workout", async () => {
