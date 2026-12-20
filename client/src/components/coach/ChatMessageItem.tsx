@@ -57,10 +57,10 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
       )}
 
       {/* Message Container */}
-      <div className={`flex flex-col max-w-[85%] sm:max-w-[78%] ${isUser ? "items-end" : "items-start"}`}>
+      <div className={`flex flex-col min-w-0 max-w-[85%] sm:max-w-[78%] ${isUser ? "items-end" : "items-start"}`}>
         {/* Header metadata */}
-        <div className="flex items-center gap-2 mb-1 px-1 text-xs text-gray-500">
-          <span className="font-semibold text-gray-700">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-1 px-1 text-xs text-gray-500 min-w-0 max-w-full">
+          <span className="font-semibold text-gray-700 break-words">
             {isUser ? "You" : "BodyForge Coach"}
           </span>
           {!isUser && (
@@ -85,7 +85,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
 
         {/* Message Bubble */}
         <div
-          className={`rounded-2xl px-4 py-3 text-sm leading-relaxed transition-shadow ${
+          className={`max-w-full min-w-0 [overflow-wrap:anywhere] rounded-2xl px-4 py-3 text-sm leading-relaxed transition-shadow ${
             isUser
               ? "bg-cyan-600 text-white rounded-tr-xs shadow-xs"
               : "bg-white border border-gray-200 text-gray-800 rounded-tl-xs shadow-xs"

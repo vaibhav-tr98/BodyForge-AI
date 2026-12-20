@@ -184,16 +184,16 @@ export default function ProgramsPage() {
                       {program.weeks?.length || 0} Weeks
                     </p>
                   </div>
-                  <div className="mt-5 flex gap-2 border-t border-[#E5E7EB] pt-4">
+                  <div className="mt-5 flex flex-wrap gap-2 border-t border-[#E5E7EB] pt-4">
                     <Link
                       to={`/programs/${program.id}/analytics`}
-                      className="flex-1 rounded-lg bg-[#F1F3F5] py-2 text-center text-sm font-semibold text-[#111827] hover:bg-[#E5E7EB] transition min-h-[40px] flex items-center justify-center"
+                      className="flex-1 min-w-0 rounded-lg bg-[#F1F3F5] px-3 py-2 text-center text-sm font-semibold text-[#111827] hover:bg-[#E5E7EB] transition min-h-[44px] flex items-center justify-center"
                     >
                       View Stats
                     </Link>
                     <Link
                       to="/programs/builder"
-                      className="flex-1 rounded-lg border border-[#E5E7EB] bg-white py-2 text-center text-sm font-semibold text-[#111827] hover:bg-[#F1F3F5] transition min-h-[40px] flex items-center justify-center"
+                      className="flex-1 min-w-0 rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-center text-sm font-semibold text-[#111827] hover:bg-[#F1F3F5] transition min-h-[44px] flex items-center justify-center"
                     >
                       Manage
                     </Link>
@@ -266,7 +266,7 @@ export default function ProgramsPage() {
                   <h3 className="text-[10px] font-bold tracking-wider text-cyan-400 uppercase mb-1">
                     Workout in Progress
                   </h3>
-                  <p className="font-bold text-lg mb-1">
+                  <p className="font-bold text-lg mb-1 break-words [overflow-wrap:anywhere]">
                     {typeof activeWorkout.workout === 'object' && activeWorkout.workout ? activeWorkout.workout.name : "Active Session"}
                   </p>
                   <p className="text-xs text-slate-400 mb-4">
@@ -310,9 +310,9 @@ export default function ProgramsPage() {
                 </div>
               ) : (
                 <div className="bg-[#F7F8FA] p-5 rounded-xl border border-[#E5E7EB]">
-                  <p className="font-bold text-[#111827] text-lg mb-1">{schedule?.workout?.name}</p>
+                  <p className="font-bold text-[#111827] text-lg mb-1 break-words [overflow-wrap:anywhere]">{schedule?.workout?.name}</p>
                   {schedule?.workout?.description && (
-                    <p className="text-sm text-[#6B7280] mb-5 line-clamp-2">{schedule.workout.description}</p>
+                    <p className="text-sm text-[#6B7280] mb-5 break-words">{schedule.workout.description}</p>
                   )}
                   <button
                     onClick={() => startMutation.mutate()}
@@ -346,17 +346,17 @@ export default function ProgramsPage() {
                   return (
                     <div 
                       key={day.dayIndex} 
-                      className={`flex items-center gap-3 p-3 rounded-xl border ${
+                      className={`flex flex-wrap items-center gap-2 sm:gap-3 p-3 rounded-xl border min-w-0 ${
                         isToday ? 'border-cyan-500 bg-cyan-50' : 'border-[#E5E7EB] bg-[#F7F8FA]'
                       }`}
                     >
-                      <div className="w-12 text-center shrink-0">
+                      <div className="min-w-[3rem] text-left sm:text-center shrink-0">
                         <span className={`text-xs font-bold uppercase ${isToday ? 'text-cyan-700' : 'text-[#6B7280]'}`}>
                           Day {day.dayIndex + 1}
                         </span>
                       </div>
                       
-                      <div className="flex-1 font-medium text-[#111827]">
+                      <div className="flex-1 min-w-0 font-medium text-[#111827] break-words">
                         {workoutName}
                       </div>
 

@@ -84,7 +84,7 @@ export default function SyncIndicator() {
         <div
           role="dialog"
           aria-label="Sync status details"
-          className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-xl z-50"
+          className="absolute right-0 top-full mt-2 w-[min(16rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-xl z-50"
         >
           <h3 className="mb-2 text-sm font-semibold text-[#111827]">Sync Status</h3>
 

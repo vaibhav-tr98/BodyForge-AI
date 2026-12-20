@@ -94,4 +94,26 @@ describe("Adaptive Navigation Shell & Light Loading States", () => {
     expect(html).not.toContain('aria-label="Mobile bottom navigation"');
     expect(html).not.toContain('aria-label="Desktop navigation"');
   });
+
+  it("preserves text wrapping instead of ellipsis truncation on mobile header, nav labels, and More drawer", () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/workouts"]}>
+        <Routes>
+          <Route element={<ProtectedLayout />}>
+            <Route path="/workouts" element={<div>Workouts Page</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const headerMatch = html.match(/<header[^>]*>([\s\S]*?)<\/header>/);
+    expect(headerMatch).not.toBeNull();
+    expect(headerMatch![1]).toContain("break-words");
+    expect(headerMatch![1]).not.toContain("truncate");
+
+    const mobileNavMatch = html.match(/<nav aria-label="Mobile bottom navigation"[^>]*>([\s\S]*?)<\/nav>/);
+    expect(mobileNavMatch).not.toBeNull();
+    expect(mobileNavMatch![1]).toContain("[overflow-wrap:anywhere]");
+    expect(mobileNavMatch![1]).not.toContain("truncate");
+  });
 });

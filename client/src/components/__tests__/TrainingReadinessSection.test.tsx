@@ -121,6 +121,9 @@ describe("TrainingReadinessSection — Readiness Clarity & Missing-History vs Ze
     expect(html).toContain("0%");
     expect(html).toContain("No data");
     expect(html).toContain("averages all 7 muscle groups");
+    expect(html).toContain("@container");
+    expect(html).toContain("@[18rem]:grid-cols-2");
+    expect(html).not.toContain("truncate");
   });
 
   it("displays overall 0 validly when status is 'recent' rather than 'no_history'", () => {

@@ -195,8 +195,8 @@ export const AICoachPage: React.FC = () => {
         {/* Main Chat Workstation */}
         <div className="flex flex-col flex-1 min-w-0 bg-[#F9FAFB] relative">
           {/* Chat Header */}
-          <header className="min-h-14 border-b border-gray-200 bg-white px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 shadow-2xs">
-            <div className="flex items-center gap-2 min-w-0">
+          <header className="min-h-[56px] border-b border-gray-200 bg-white px-2.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 shadow-2xs">
+            <div className="flex items-center gap-2 min-w-0 flex-1 basis-[10rem]">
               {/* Mobile Sidebar Toggle Button */}
               <button
                 type="button"
@@ -207,15 +207,15 @@ export const AICoachPage: React.FC = () => {
                 <PanelLeft className="w-5 h-5" />
               </button>
 
-              <div className="w-7 h-7 rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-600 shrink-0">
+              <div className="w-[30px] h-[30px] rounded-lg bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-600 shrink-0">
                 <Sparkles className="w-4 h-4" aria-hidden="true" />
               </div>
 
-              <div className="min-w-0">
-                <h1 className="text-sm font-bold text-gray-900 truncate leading-tight">
+              <div className="min-w-0 flex-1">
+                <h1 className="text-sm font-bold text-gray-900 break-words [overflow-wrap:anywhere] leading-tight">
                   {headerTitle}
                 </h1>
-                <p className="text-[11px] text-[#6B7280] truncate">
+                <p className="text-[11px] text-[#6B7280] break-words leading-snug">
                   Personalized fitness coaching intelligence
                 </p>
               </div>
@@ -267,12 +267,12 @@ export const AICoachPage: React.FC = () => {
           {/* Generation Error Banner with Safe Retry */}
           {chatStream.isError && chatStream.error && (
             <div
-              className="mx-4 mb-2 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-center justify-between gap-2 shadow-2xs"
+              className="mx-3 sm:mx-4 mb-2 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex flex-wrap items-center justify-between gap-2 shadow-2xs"
               role="alert"
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <AlertCircle className="w-4 h-4 text-red-600 shrink-0" aria-hidden="true" />
-                <span className="truncate">{chatStream.error.message}</span>
+              <div className="flex items-start gap-2 min-w-0 flex-1 basis-[12rem]">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="break-words [overflow-wrap:anywhere]">{chatStream.error.message}</span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button

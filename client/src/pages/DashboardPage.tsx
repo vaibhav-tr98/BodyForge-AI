@@ -99,12 +99,12 @@ export default function DashboardPage() {
             ) : recentWorkouts.length > 0 ? (
               <div className="space-y-3">
                 {recentWorkouts.slice(0, 3).map((rw) => (
-                  <div key={rw.id} className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 flex items-center justify-between gap-3 shadow-sm min-w-0">
-                    <div className="min-w-0 flex-1">
+                  <div key={rw.id} className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 shadow-sm min-w-0">
+                    <div className="min-w-0 flex-1 basis-[11rem]">
                       <h4 className="font-semibold text-[#111827] break-words [overflow-wrap:anywhere]">{rw.workoutName || "Workout"}</h4>
                       <p className="text-xs text-[#6B7280] mt-1">{formatDateRelative(new Date(rw.completedAt))}</p>
                     </div>
-                    <div className="text-right shrink-0">
+                    <div className="text-left sm:text-right min-w-0">
                       <p className="text-sm font-medium text-[#111827]">{rw.exerciseCount} exercises</p>
                       <p className="text-xs text-[#6B7280] mt-1">{Math.round(rw.totalVolume).toLocaleString()} kg vol</p>
                     </div>
@@ -129,35 +129,35 @@ export default function DashboardPage() {
         <div className="space-y-6 md:col-span-5 lg:col-span-4 min-w-0">
 
           {/* Quick Stats */}
-          <section>
+          <section className="@container">
             <h2 className="text-sm font-bold tracking-wider text-[#6B7280] uppercase mb-3">
               Quick Stats
             </h2>
             {loadingAnalytics ? (
-              <div className="grid grid-cols-2 gap-3 animate-pulse">
+              <div className="grid grid-cols-1 @[17rem]:grid-cols-2 gap-3 animate-pulse">
                 {[1, 2, 3, 4].map(i => (
                   <div key={i} className="h-20 rounded-xl bg-[#FFFFFF] border border-[#E5E7EB]"></div>
                 ))}
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm">
-                  <p className="text-xs text-[#6B7280] font-medium mb-1">Workouts</p>
-                  <p className="text-2xl font-bold text-[#111827]">{summary?.totalWorkouts || 0}</p>
+              <div className="grid grid-cols-1 @[17rem]:grid-cols-2 gap-3">
+                <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm min-w-0">
+                  <p className="text-xs text-[#6B7280] font-medium mb-1 break-words">Workouts</p>
+                  <p className="text-2xl font-bold text-[#111827] break-words">{summary?.totalWorkouts || 0}</p>
                 </div>
-                <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm">
-                  <p className="text-xs text-[#6B7280] font-medium mb-1">Weekly Vol</p>
-                  <p className="text-2xl font-bold text-[#111827]">
+                <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm min-w-0">
+                  <p className="text-xs text-[#6B7280] font-medium mb-1 break-words">Weekly Vol</p>
+                  <p className="text-2xl font-bold text-[#111827] break-words">
                     {summary?.totalVolume ? `${(summary.totalVolume / 1000).toFixed(1)}k` : "0"} kg
                   </p>
                 </div>
-                <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm">
-                  <p className="text-xs text-[#6B7280] font-medium mb-1">Sets</p>
-                  <p className="text-2xl font-bold text-[#111827]">{summary?.totalExercises || 0}</p>
+                <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm min-w-0">
+                  <p className="text-xs text-[#6B7280] font-medium mb-1 break-words">Sets</p>
+                  <p className="text-2xl font-bold text-[#111827] break-words">{summary?.totalExercises || 0}</p>
                 </div>
-                <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm">
-                  <p className="text-xs text-[#6B7280] font-medium mb-1">Day Streak</p>
-                  <p className="text-2xl font-bold text-[#111827]">{summary?.currentStreak || 0}</p>
+                <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm min-w-0">
+                  <p className="text-xs text-[#6B7280] font-medium mb-1 break-words">Day Streak</p>
+                  <p className="text-2xl font-bold text-[#111827] break-words">{summary?.currentStreak || 0}</p>
                 </div>
               </div>
             )}
@@ -170,21 +170,21 @@ export default function DashboardPage() {
           <BodyForgeCoachSection />
 
           {/* Quick Links for Progress & Nutrition */}
-          <section>
-            <div className="grid grid-cols-2 gap-3">
+          <section className="@container">
+            <div className="grid grid-cols-1 @[17rem]:grid-cols-2 gap-3">
               <Link
                 to="/progress"
-                className="flex flex-col items-center justify-center p-3 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-sm hover:bg-[#F1F3F5] transition-colors"
+                className="flex flex-col items-center justify-center p-3 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-sm hover:bg-[#F1F3F5] transition-colors min-h-[44px] min-w-0 text-center"
               >
-                <span className="text-sm font-semibold text-[#111827]">View Progress</span>
-                <span className="text-xs text-[#6B7280] mt-1">PRs & Metrics</span>
+                <span className="text-sm font-semibold text-[#111827] break-words">View Progress</span>
+                <span className="text-xs text-[#6B7280] mt-1 break-words">PRs & Metrics</span>
               </Link>
               <Link
                 to="/nutrition"
-                className="flex flex-col items-center justify-center p-3 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-sm hover:bg-[#F1F3F5] transition-colors"
+                className="flex flex-col items-center justify-center p-3 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-sm hover:bg-[#F1F3F5] transition-colors min-h-[44px] min-w-0 text-center"
               >
-                <span className="text-sm font-semibold text-[#111827]">Nutrition</span>
-                <span className="text-xs text-[#6B7280] mt-1">Macros & Diet</span>
+                <span className="text-sm font-semibold text-[#111827] break-words">Nutrition</span>
+                <span className="text-xs text-[#6B7280] mt-1 break-words">Macros & Diet</span>
               </Link>
             </div>
           </section>

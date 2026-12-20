@@ -265,23 +265,23 @@ export default function NutritionPage() {
         </div>
 
         {/* Date Navigation */}
-        <div className="flex items-center gap-2 bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-1 shadow-sm w-fit">
+        <div className="flex items-center justify-between gap-1 bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-1 shadow-sm w-full sm:w-fit max-w-full">
           <button
             type="button"
             onClick={() => changeDate(-1)}
             aria-label="Previous day"
-            className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-lg"
+            className="p-2 min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-lg"
           >
             <ChevronLeft size={20} />
           </button>
-          <div className="px-3 sm:px-4 py-1 font-bold text-[#111827] min-w-[100px] text-center">
+          <div className="px-2 sm:px-4 py-1 font-bold text-[#111827] min-w-0 flex-1 text-center break-words leading-snug">
             {formatFriendlyDateLabel(date)}
           </div>
           <button
             type="button"
             onClick={() => changeDate(1)}
             aria-label="Next day"
-            className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-lg"
+            className="p-2 min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition hover:bg-[#F1F3F5] rounded-lg"
           >
             <ChevronRight size={20} />
           </button>
@@ -317,21 +317,21 @@ export default function NutritionPage() {
           ) : overview ? (
             <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row gap-6 sm:items-center">
               {/* Calorie Ring Area */}
-              <div className="flex-1 flex flex-col items-center sm:items-start">
-                <div className="flex items-center gap-2 mb-2">
-                  <Activity className="text-amber-500" size={20} />
-                  <h3 className="text-sm font-bold text-[#111827] uppercase tracking-wide">Calories (Est.)</h3>
+              <div className="flex-1 min-w-0 w-full flex flex-col items-center sm:items-start text-center sm:text-left">
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-2">
+                  <Activity className="text-amber-500 shrink-0" size={20} />
+                  <h3 className="text-sm font-bold text-[#111827] uppercase tracking-wide break-words">Calories (Est.)</h3>
                 </div>
-                <div className="flex items-baseline gap-2 mt-2">
-                  <span className="text-4xl font-bold text-[#111827]">{consumedCals.toLocaleString()}</span>
+                <div className="flex flex-wrap items-baseline justify-center sm:justify-start gap-x-2 gap-y-1 mt-2 max-w-full">
+                  <span className="text-3xl sm:text-4xl font-bold text-[#111827] break-words">{consumedCals.toLocaleString()}</span>
                   {targetCals > 0 && (
-                    <span className="text-lg font-medium text-[#6B7280]">/ {targetCals.toLocaleString()} kcal est.</span>
+                    <span className="text-base sm:text-lg font-medium text-[#6B7280] break-words">/ {targetCals.toLocaleString()} kcal est.</span>
                   )}
                 </div>
                 {targetCals > 0 && (
-                  <div className="mt-3 text-sm font-bold text-amber-600 bg-amber-50 px-3 py-1 rounded-full inline-flex items-center gap-1.5 border border-amber-100">
-                    <Target size={14} />
-                    {Math.max(0, targetCals - consumedCals).toLocaleString()} kcal remaining (est.)
+                  <div className="mt-3 text-xs sm:text-sm font-bold text-amber-600 bg-amber-50 px-3 py-1.5 rounded-2xl sm:rounded-full inline-flex flex-wrap items-center justify-center gap-1.5 border border-amber-100 max-w-full text-center leading-snug">
+                    <Target size={14} className="shrink-0" />
+                    <span>{Math.max(0, targetCals - consumedCals).toLocaleString()} kcal remaining (est.)</span>
                   </div>
                 )}
               </div>
@@ -350,8 +350,8 @@ export default function NutritionPage() {
               data-testid="nutrition-completeness-card"
               className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2">
+              <div className="space-y-1 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
                   {isDayComplete ? (
                     <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
                   ) : (
@@ -359,7 +359,7 @@ export default function NutritionPage() {
                   )}
                   <span
                     data-testid="nutrition-tracking-badge"
-                    className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                    className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full break-words max-w-full ${
                       isDayComplete
                         ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                         : "bg-amber-50 text-amber-800 border border-amber-200"
@@ -372,19 +372,19 @@ export default function NutritionPage() {
                         : "Completeness Unconfirmed"}
                   </span>
                 </div>
-                <p className="text-xs sm:text-sm text-[#4B5563]">
+                <p className="text-xs sm:text-sm text-[#4B5563] break-words">
                   {isDayComplete
                     ? "You marked all meals logged for this day. Logged foods and profile targets remain estimates."
                     : "AI treats logged calories as incomplete/unconfirmed until you confirm all meals for this day are logged."}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 shrink-0">
+              <div className="flex flex-wrap gap-2 min-w-0">
                 <button
                   type="button"
                   disabled={dayStatusMutation.isPending}
                   onClick={() => dayStatusMutation.mutate({ targetDate: date, trackingStatus: "complete" })}
                   aria-pressed={isDayComplete}
-                  className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition border ${
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition border text-center leading-snug ${
                     isDayComplete
                       ? "bg-emerald-600 text-white border-emerald-600"
                       : "bg-white text-[#111827] border-[#E5E7EB] hover:bg-[#F7F8FA]"
@@ -397,7 +397,7 @@ export default function NutritionPage() {
                   disabled={dayStatusMutation.isPending}
                   onClick={() => dayStatusMutation.mutate({ targetDate: date, trackingStatus: "partial" })}
                   aria-pressed={trackingStatus === "partial"}
-                  className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition border ${
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition border text-center leading-snug ${
                     trackingStatus === "partial"
                       ? "bg-amber-500 text-white border-amber-500"
                       : "bg-white text-[#374151] border-[#E5E7EB] hover:bg-[#F7F8FA]"
@@ -564,13 +564,13 @@ export default function NutritionPage() {
             ) : entries && entries.length > 0 ? (
               <div className="grid gap-4">
                 {entries.map(entry => (
-                  <div key={entry._id} className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 shadow-sm transition hover:border-cyan-500 hover:shadow-md">
-                    <div className="flex justify-between items-start mb-3">
-                      <div className="pr-2">
-                        <h4 className="text-[#111827] font-bold text-lg leading-tight capitalize">{entry.foodName}</h4>
-                        <p className="text-[#6B7280] text-sm mt-1 font-medium">{entry.quantity} {entry.unit}</p>
+                  <div key={entry._id} className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm transition hover:border-cyan-500 hover:shadow-md min-w-0">
+                    <div className="flex flex-wrap justify-between items-start gap-2 mb-3">
+                      <div className="min-w-0 flex-1 basis-[10rem] pr-2">
+                        <h4 className="text-[#111827] font-bold text-lg leading-tight capitalize break-words [overflow-wrap:anywhere]">{entry.foodName}</h4>
+                        <p className="text-[#6B7280] text-sm mt-1 font-medium break-words">{entry.quantity} {entry.unit}</p>
                       </div>
-                      <div className="flex gap-2 shrink-0">
+                      <div className="flex flex-wrap gap-2 shrink-0">
                         <button aria-label="Edit entry" onClick={() => handleEdit(entry)} className="p-2 text-[#6B7280] hover:text-cyan-600 transition bg-[#F1F3F5] hover:bg-[#E5E7EB] rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center">
                           <Edit2 size={18} />
                         </button>
@@ -583,7 +583,7 @@ export default function NutritionPage() {
                       <div className="text-[#111827] font-bold bg-[#F1F3F5] px-3 py-1 rounded-lg">
                         {entry.calories} kcal
                       </div>
-                      <div className="flex gap-3 text-sm font-bold">
+                      <div className="flex flex-wrap gap-3 text-sm font-bold">
                         <span className="text-cyan-600">P {entry.protein}g</span>
                         <span className="text-blue-600">C {entry.carbs}g</span>
                         <span className="text-orange-500">F {entry.fat}g</span>

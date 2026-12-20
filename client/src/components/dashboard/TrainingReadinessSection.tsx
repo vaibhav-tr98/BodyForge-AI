@@ -143,30 +143,34 @@ export default function TrainingReadinessSection() {
                 <strong>Overall Training Readiness</strong> averages all 7 muscle groups, so an untested or rested muscle group can raise the overall score even while a recently trained muscle is at 0% recovery.
               </p>
               {muscleGroups.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  {muscleGroups.map((group) => {
-                    const isUntested = group.status === "no_history";
-                    return (
-                      <div
-                        key={group.muscle}
-                        data-testid={`muscle-recovery-${group.muscle.toLowerCase()}`}
-                        className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="font-semibold text-[#374151] truncate">{group.muscle}</span>
-                        <span
-                          className={`font-bold shrink-0 ${
-                            isUntested
-                              ? "text-[#6B7280]"
-                              : group.readinessScore < 40
-                                ? "text-rose-700"
-                                : "text-emerald-700"
-                          }`}
+                <div className="@container">
+                  <div className="grid grid-cols-1 @[18rem]:grid-cols-2 @[32rem]:grid-cols-4 gap-1.5">
+                    {muscleGroups.map((group) => {
+                      const isUntested = group.status === "no_history";
+                      return (
+                        <div
+                          key={group.muscle}
+                          data-testid={`muscle-recovery-${group.muscle.toLowerCase()}`}
+                          className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0"
                         >
-                          {isUntested ? "No data" : `${group.readinessScore}%`}
-                        </span>
-                      </div>
-                    );
-                  })}
+                          <span className="font-semibold text-[#374151] break-words min-w-0">
+                            {group.muscle}
+                          </span>
+                          <span
+                            className={`font-bold shrink-0 ${
+                              isUntested
+                                ? "text-[#6B7280]"
+                                : group.readinessScore < 40
+                                  ? "text-rose-700"
+                                  : "text-emerald-700"
+                            }`}
+                          >
+                            {isUntested ? "No data" : `${group.readinessScore}%`}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               ) : (
                 <p className="text-xs text-[#6B7280]">No muscle-group history recorded yet.</p>

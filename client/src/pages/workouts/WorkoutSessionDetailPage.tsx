@@ -76,7 +76,7 @@ export default function WorkoutSessionDetailPage() {
                     <span>{dateFormatted}</span>
                   </p>
                 </div>
-                <div className="px-3 py-1 bg-emerald-50 border border-emerald-100 rounded-full text-emerald-700 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0">
+                <div className="px-3 py-1 bg-emerald-50 border border-emerald-100 rounded-full text-emerald-700 text-[11px] font-bold uppercase tracking-wider shrink-0 self-start">
                   {session.status}
                 </div>
               </div>
@@ -137,8 +137,8 @@ export default function WorkoutSessionDetailPage() {
                     </div>
                   )}
                   
-                  <div className="p-0">
-                    <div className="grid grid-cols-[2.25rem_minmax(0,1fr)_3.25rem_3.25rem_3rem] sm:grid-cols-[4rem_1fr_5rem_5rem_5rem] gap-1.5 sm:gap-2 px-3 sm:px-5 py-3 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider border-b border-[#E5E7EB] bg-[#F7F8FA]">
+                  <div className="p-0 @container">
+                    <div className="hidden @[30rem]:grid @[30rem]:grid-cols-[4rem_1fr_5rem_5rem_5rem] gap-2 px-5 py-3 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider border-b border-[#E5E7EB] bg-[#F7F8FA]">
                       <div className="text-center">Set</div>
                       <div></div>
                       <div className="text-center">kg</div>
@@ -150,29 +150,34 @@ export default function WorkoutSessionDetailPage() {
                       {exercise.sets.map((set, setIdx) => (
                         <div 
                           key={setIdx} 
-                          className={`grid grid-cols-[2.25rem_minmax(0,1fr)_3.25rem_3.25rem_3rem] sm:grid-cols-[4rem_1fr_5rem_5rem_5rem] items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-3 ${
+                          className={`grid grid-cols-[minmax(0,1fr)_auto] @[30rem]:grid-cols-[4rem_1fr_5rem_5rem_5rem] items-center gap-x-3 gap-y-2 @[30rem]:gap-2 px-4 @[30rem]:px-5 py-3 ${
                             set.completed ? "bg-[#FFFFFF]" : "bg-[#F7F8FA] opacity-60"
                           }`}
                         >
-                          <div className="text-center font-bold text-[#6B7280] text-sm">
-                            {set.setNumber}
+                          <div className="font-bold text-[#6B7280] text-sm @[30rem]:text-center flex items-center gap-1 @[30rem]:justify-center">
+                            <span className="text-xs uppercase tracking-wider @[30rem]:sr-only">Set</span>
+                            <span>{set.setNumber}</span>
                           </div>
-                          <div></div>
-                          <div className={`text-center text-sm font-semibold ${set.completed ? "text-[#111827]" : "text-[#9CA3AF] line-through"}`}>
-                            {set.weight}
+                          <div className="hidden @[30rem]:block"></div>
+                          <div className={`col-span-2 @[30rem]:col-span-1 flex items-center justify-between @[30rem]:justify-center text-sm font-semibold ${set.completed ? "text-[#111827]" : "text-[#9CA3AF] line-through"}`}>
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280] @[30rem]:sr-only">Weight</span>
+                            <span>{set.weight} kg</span>
                           </div>
-                          <div className={`text-center text-sm font-semibold ${set.completed ? "text-[#111827]" : "text-[#9CA3AF] line-through"}`}>
-                            <span>{set.reps}</span>
-                            {typeof set.rir === "number" && (
-                              <span
-                                data-testid={`history-set-rir-${set.setNumber}`}
-                                className="block text-[10px] font-semibold text-cyan-700 mt-0.5"
-                              >
-                                RIR {set.rir}
-                              </span>
-                            )}
+                          <div className={`col-span-2 @[30rem]:col-span-1 flex flex-wrap items-center justify-between @[30rem]:flex-col @[30rem]:justify-center text-sm font-semibold ${set.completed ? "text-[#111827]" : "text-[#9CA3AF] line-through"}`}>
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280] @[30rem]:sr-only">Reps</span>
+                            <div className="text-right @[30rem]:text-center">
+                              <span>{set.reps}</span>
+                              {typeof set.rir === "number" && (
+                                <span
+                                  data-testid={`history-set-rir-${set.setNumber}`}
+                                  className="block text-[10px] font-semibold text-cyan-700 mt-0.5"
+                                >
+                                  RIR {set.rir}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <div className="flex justify-center">
+                          <div className="col-start-2 row-start-1 @[30rem]:col-start-auto @[30rem]:row-start-auto flex justify-end @[30rem]:justify-center">
                             {set.completed ? (
                               <Check size={20} strokeWidth={3} className="text-emerald-500" />
                             ) : (

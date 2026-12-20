@@ -127,7 +127,7 @@ describe("AI Coach UI Components (M3.4.4)", () => {
 
   // ── 1. KnowledgeSourceCard ──────────────────────────────────────────────────
   describe("KnowledgeSourceCard", () => {
-    it("renders document title, category, and source name", () => {
+    it("renders document title, category, and source name with wrapping classes instead of max-width truncation", () => {
       const html = renderToStaticMarkup(
         <KnowledgeSourceCard source={mockSourceWithUrl} />
       );
@@ -135,6 +135,9 @@ describe("AI Coach UI Components (M3.4.4)", () => {
       expect(html).toContain("Hypertrophy Mechanisms and Volume Landmarks");
       expect(html).toContain("Hypertrophy");
       expect(html).toContain("Journal of Strength and Conditioning Research");
+      expect(html).toContain("break-words");
+      expect(html).not.toContain("max-w-[140px]");
+      expect(html).not.toContain("truncate");
     });
 
     it("displays similarity score as relevance percentage without scientific claims", () => {
@@ -206,7 +209,7 @@ describe("AI Coach UI Components (M3.4.4)", () => {
 
   // ── 3. ChatMessageItem ──────────────────────────────────────────────────────
   describe("ChatMessageItem", () => {
-    it("renders user message with distinct styling and identity label", () => {
+    it("renders user message with distinct styling, identity label, and overflow-safe wrapping", () => {
       const html = renderToStaticMarkup(
         <ChatMessageItem
           role={mockUserMsg.role}
@@ -218,6 +221,8 @@ describe("AI Coach UI Components (M3.4.4)", () => {
       expect(html).toContain("You");
       expect(html).toContain("How should I structure my chest workouts?");
       expect(html).toContain("bg-cyan-600"); // User bubble accent
+      expect(html).toContain("min-w-0");
+      expect(html).toContain("[overflow-wrap:anywhere]");
     });
 
     it("renders assistant message with branding and AI Coach badge", () => {

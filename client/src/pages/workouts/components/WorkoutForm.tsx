@@ -157,7 +157,7 @@ export default function WorkoutForm({
               return (
               <div
                 key={field.id}
-                className="relative rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 sm:p-5 shadow-sm transition-colors focus-within:border-cyan-500"
+                className="@container relative rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 sm:p-5 shadow-sm transition-colors focus-within:border-cyan-500"
               >
                 <button
                   type="button"
@@ -173,16 +173,16 @@ export default function WorkoutForm({
                   <label className="block text-sm font-bold text-[#111827]">
                     Exercise Name *
                   </label>
-                  <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="mt-1 flex flex-col gap-2 @[24rem]:flex-row @[24rem]:items-center">
                     {watchedName ? (
                       <>
-                        <div className="flex-1 min-w-0 font-semibold text-[#111827] bg-[#F7F8FA] px-3.5 py-2.5 rounded-xl border border-[#E5E7EB] truncate">
+                        <div className="flex-1 min-w-0 font-semibold text-[#111827] bg-[#F7F8FA] px-3.5 py-2.5 rounded-xl border border-[#E5E7EB] break-words">
                           {watchedName}
                         </div>
                         <button
                           type="button"
                           onClick={() => setSelectingExerciseIndex(index)}
-                          className="min-h-[44px] whitespace-nowrap rounded-xl bg-[#FFFFFF] border border-[#E5E7EB] px-4 py-2 text-sm font-semibold text-[#374151] hover:bg-[#F7F8FA] shadow-sm focus:outline-none transition-colors"
+                          className="min-h-[44px] rounded-xl bg-[#FFFFFF] border border-[#E5E7EB] px-4 py-2 text-sm font-semibold text-[#374151] hover:bg-[#F7F8FA] shadow-sm focus:outline-none transition-colors text-center leading-tight"
                         >
                           Change Exercise
                         </button>
@@ -193,7 +193,7 @@ export default function WorkoutForm({
                         onClick={() => setSelectingExerciseIndex(index)}
                         className="w-full sm:w-auto min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#D1D5DB] bg-[#F7F8FA] px-4 py-2.5 text-sm font-semibold text-cyan-600 hover:bg-[#FFFFFF] hover:border-cyan-500 transition-colors"
                       >
-                        <Plus className="w-4 h-4" />
+                        <Plus className="w-4 h-4 shrink-0" />
                         Select Exercise
                       </button>
                     )}
@@ -207,7 +207,7 @@ export default function WorkoutForm({
                   <input type="hidden" {...register(`exercises.${index}.name`)} />
                 </div>
 
-                <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-3 sm:gap-4">
+                <div className="grid grid-cols-1 @[22rem]:grid-cols-3 gap-3 sm:gap-4">
                   <div>
                     <label className="block text-xs font-bold text-[#6B7280] uppercase tracking-wider mb-1">
                       Sets *

@@ -412,11 +412,11 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
 
           {/* Selected File Details Footer */}
           {selectedFile && (
-            <div className="mt-2.5 flex items-center justify-between text-xs text-[#6B7280]">
-              <span className="truncate max-w-[200px] font-medium text-[#111827]">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B7280] min-w-0">
+              <span className="min-w-0 break-all font-medium text-[#111827]">
                 {selectedFile.name}
               </span>
-              <span>{(selectedFile.size / (1024 * 1024)).toFixed(2)} MB</span>
+              <span className="shrink-0">{(selectedFile.size / (1024 * 1024)).toFixed(2)} MB</span>
             </div>
           )}
         </div>

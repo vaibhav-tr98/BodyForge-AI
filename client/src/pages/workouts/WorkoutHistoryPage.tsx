@@ -84,12 +84,12 @@ export default function WorkoutHistoryPage() {
 
       {/* Summary Area */}
       {!isLoading && !isError && total > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm flex items-center justify-between">
-            <div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm flex items-center justify-between min-w-0">
+            <div className="min-w-0">
               <div className="flex items-center gap-2 mb-1">
-                <Activity className="h-4 w-4 text-cyan-600" />
-                <h3 className="text-xs font-bold text-[#6B7280] uppercase tracking-wider">Total Workouts</h3>
+                <Activity className="h-4 w-4 text-cyan-600 shrink-0" />
+                <h3 className="text-xs font-bold text-[#6B7280] uppercase tracking-wider break-words">Total Workouts</h3>
               </div>
               <p className="text-2xl font-bold text-[#111827]">{total}</p>
             </div>
@@ -162,7 +162,7 @@ export default function WorkoutHistoryPage() {
                   className={`group flex flex-col sm:flex-row justify-between gap-4 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm transition hover:border-cyan-500 hover:shadow-md ${isFetching ? 'opacity-70 pointer-events-none' : ''}`}
                 >
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-3 mb-2">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
                       <h3 className={`text-lg font-bold break-words [overflow-wrap:anywhere] ${isDeleted ? 'text-[#6B7280] italic' : 'text-[#111827] group-hover:text-cyan-600 transition-colors'}`}>
                         {workoutName}
                       </h3>
@@ -219,13 +219,13 @@ export default function WorkoutHistoryPage() {
 
           {/* Pagination Controls */}
           {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-6 mt-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] pt-6 mt-6">
               <button
                 onClick={() => setPage(p => Math.max(1, p - 1))}
                 disabled={page === 1 || isFetching}
                 className="flex items-center justify-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#111827] shadow-sm transition hover:bg-[#F1F3F5] disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
               >
-                <ChevronLeft className="h-4 w-4" />
+                <ChevronLeft className="h-4 w-4 shrink-0" />
                 Previous
               </button>
 
@@ -239,7 +239,7 @@ export default function WorkoutHistoryPage() {
                 className="flex items-center justify-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#111827] shadow-sm transition hover:bg-[#F1F3F5] disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
               >
                 Next
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-4 w-4 shrink-0" />
               </button>
             </div>
           )}

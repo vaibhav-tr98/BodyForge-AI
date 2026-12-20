@@ -83,29 +83,29 @@ export function ActiveSessionsBanner({
         </h2>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {sessions.map((session) => (
           <div
             key={session.id}
             data-active-session-id={session.id}
-            className="relative overflow-hidden rounded-xl border border-cyan-200 bg-[#FFFFFF] p-4 shadow-sm"
+            className="relative overflow-hidden rounded-xl border border-cyan-200 bg-[#FFFFFF] p-4 shadow-sm min-w-0"
           >
             <div className="absolute left-0 top-0 h-full w-1 bg-cyan-600" />
-            <div className="pl-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-base font-bold text-[#111827]">
+            <div className="pl-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between min-w-0">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <h3 className="text-base font-bold text-[#111827] min-w-0 break-words">
                     {session.activityName}
                   </h3>
-                  <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[11px] font-semibold text-cyan-800">
+                  <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[11px] font-semibold text-cyan-800 max-w-full break-words">
                     {ACTIVITY_TYPE_LABELS[session.activityType]} ·{" "}
                     {TRACKING_PROFILE_LABELS[session.trackingProfile]}
                   </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3 text-xs text-[#4B5563]">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#111827]">
-                    <Timer size={14} className="text-cyan-600" />
+                  <span className="inline-flex flex-wrap items-center gap-1.5 font-semibold text-[#111827]">
+                    <Timer size={14} className="text-cyan-600 shrink-0" />
                     Elapsed:{" "}
                     <ActivityElapsedTimer
                       startedAt={session.startedAt}
@@ -122,20 +122,20 @@ export function ActiveSessionsBanner({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => onOpenComplete(session)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-700"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-700"
                 >
-                  <CheckCircle2 size={14} /> Complete
+                  <CheckCircle2 size={14} className="shrink-0" /> Complete
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenAbandon(session)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
                 >
-                  <XCircle size={14} /> Abandon
+                  <XCircle size={14} className="shrink-0" /> Abandon
                 </button>
               </div>
             </div>

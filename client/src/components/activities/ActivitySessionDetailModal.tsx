@@ -84,7 +84,7 @@ export function ActivitySessionDetailModal({
                 </div>
                 <h2
                   id="session-detail-dialog-title"
-                  className="mt-1 text-lg font-bold text-[#111827] truncate"
+                  className="mt-1 text-lg font-bold text-[#111827] break-words leading-snug"
                 >
                   {session.activityName}
                 </h2>

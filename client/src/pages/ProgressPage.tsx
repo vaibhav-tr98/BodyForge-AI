@@ -325,54 +325,56 @@ export default function ProgressPage() {
           </div>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
-            <div className="flex items-center gap-3 text-[#6B7280]">
-              <Activity className="h-5 w-5 text-cyan-600" />
-              <h3 className="text-xs font-bold uppercase tracking-wider">Current Weight</h3>
+        <div className="@container">
+          <div className="grid gap-4 grid-cols-1 @[22rem]:grid-cols-2 lg:grid-cols-4">
+            <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0">
+              <div className="flex items-center gap-3 text-[#6B7280]">
+                <Activity className="h-5 w-5 text-cyan-600 shrink-0" />
+                <h3 className="text-xs font-bold uppercase tracking-wider break-words">Current Weight</h3>
+              </div>
+              <p className="mt-2 text-2xl sm:text-3xl font-bold text-[#111827] break-words">
+                {summary?.currentWeight ? `${summary.currentWeight} kg` : "-"}
+              </p>
             </div>
-            <p className="mt-2 text-3xl font-bold text-[#111827]">
-              {summary?.currentWeight ? `${summary.currentWeight} kg` : "-"}
-            </p>
-          </div>
 
-          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
-            <div className="flex items-center gap-3 text-[#6B7280]">
-              <Calendar className="h-5 w-5 text-indigo-500" />
-              <h3 className="text-xs font-bold uppercase tracking-wider">Starting Weight</h3>
+            <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0">
+              <div className="flex items-center gap-3 text-[#6B7280]">
+                <Calendar className="h-5 w-5 text-indigo-500 shrink-0" />
+                <h3 className="text-xs font-bold uppercase tracking-wider break-words">Starting Weight</h3>
+              </div>
+              <p className="mt-2 text-2xl sm:text-3xl font-bold text-[#111827] break-words">
+                {summary?.startingWeight ? `${summary.startingWeight} kg` : "-"}
+              </p>
             </div>
-            <p className="mt-2 text-3xl font-bold text-[#111827]">
-              {summary?.startingWeight ? `${summary.startingWeight} kg` : "-"}
-            </p>
-          </div>
 
-          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
-            <div className="flex items-center gap-3 text-[#6B7280]">
-              <TrendingUp className="h-5 w-5 text-emerald-500" />
-              <h3 className="text-xs font-bold uppercase tracking-wider">Total Change</h3>
-            </div>
-            <p className="mt-2 text-3xl font-bold text-[#111827]">
-              {summary?.weightChange != null ? `${summary.weightChange > 0 ? '+' : ''}${summary.weightChange} kg` : "-"}
-            </p>
-            {summary?.weightChangePercentage != null && (
-              <p className="mt-1 text-xs font-medium text-[#6B7280]">{summary.weightChangePercentage > 0 ? '+' : ''}{summary.weightChangePercentage}%</p>
-            )}
-          </div>
-
-          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm">
-            <div className="flex items-center gap-3 text-[#6B7280]">
-              {summary?.trend === "losing" ? (
-                <TrendingDown className="h-5 w-5 text-emerald-500" />
-              ) : summary?.trend === "gaining" ? (
-                <TrendingUp className="h-5 w-5 text-rose-500" />
-              ) : (
-                <Minus className="h-5 w-5 text-[#6B7280]" />
+            <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0">
+              <div className="flex items-center gap-3 text-[#6B7280]">
+                <TrendingUp className="h-5 w-5 text-emerald-500 shrink-0" />
+                <h3 className="text-xs font-bold uppercase tracking-wider break-words">Total Change</h3>
+              </div>
+              <p className="mt-2 text-2xl sm:text-3xl font-bold text-[#111827] break-words">
+                {summary?.weightChange != null ? `${summary.weightChange > 0 ? '+' : ''}${summary.weightChange} kg` : "-"}
+              </p>
+              {summary?.weightChangePercentage != null && (
+                <p className="mt-1 text-xs font-medium text-[#6B7280]">{summary.weightChangePercentage > 0 ? '+' : ''}{summary.weightChangePercentage}%</p>
               )}
-              <h3 className="text-xs font-bold uppercase tracking-wider">Trend</h3>
             </div>
-            <p className="mt-2 text-3xl font-bold text-[#111827] capitalize">
-              {summary?.trend === "no_history" ? "No History" : summary?.trend}
-            </p>
+
+            <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0">
+              <div className="flex items-center gap-3 text-[#6B7280]">
+                {summary?.trend === "losing" ? (
+                  <TrendingDown className="h-5 w-5 text-emerald-500 shrink-0" />
+                ) : summary?.trend === "gaining" ? (
+                  <TrendingUp className="h-5 w-5 text-rose-500 shrink-0" />
+                ) : (
+                  <Minus className="h-5 w-5 text-[#6B7280] shrink-0" />
+                )}
+                <h3 className="text-xs font-bold uppercase tracking-wider break-words">Trend</h3>
+              </div>
+              <p className="mt-2 text-2xl sm:text-3xl font-bold text-[#111827] capitalize break-words">
+                {summary?.trend === "no_history" ? "No History" : summary?.trend}
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -388,7 +390,7 @@ export default function ProgressPage() {
           role="tab"
           aria-selected={activeTab === "metrics"}
           onClick={() => setActiveTab("metrics")}
-          className={`flex-1 min-w-[calc(50%-0.375rem)] sm:flex-initial sm:min-w-0 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 pt-2 px-2.5 sm:px-3 min-h-[44px] text-xs sm:text-sm font-bold border-b-2 transition whitespace-normal text-center sm:text-left leading-snug rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
+          className={`flex-1 min-w-[min(10rem,100%)] sm:flex-initial sm:min-w-0 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 pt-2 px-2.5 sm:px-3 min-h-[44px] text-xs sm:text-sm font-bold border-b-2 transition whitespace-normal text-center sm:text-left leading-snug rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
             activeTab === "metrics"
               ? "border-cyan-600 text-cyan-600 bg-cyan-50/40 sm:bg-transparent"
               : "border-transparent text-[#6B7280] hover:text-[#111827]"
@@ -403,7 +405,7 @@ export default function ProgressPage() {
           role="tab"
           aria-selected={activeTab === "prs"}
           onClick={() => setActiveTab("prs")}
-          className={`flex-1 min-w-[calc(50%-0.375rem)] sm:flex-initial sm:min-w-0 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 pt-2 px-2.5 sm:px-3 min-h-[44px] text-xs sm:text-sm font-bold border-b-2 transition whitespace-normal text-center sm:text-left leading-snug rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
+          className={`flex-1 min-w-[min(10rem,100%)] sm:flex-initial sm:min-w-0 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 pt-2 px-2.5 sm:px-3 min-h-[44px] text-xs sm:text-sm font-bold border-b-2 transition whitespace-normal text-center sm:text-left leading-snug rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${
             activeTab === "prs"
               ? "border-cyan-600 text-cyan-600 bg-cyan-50/40 sm:bg-transparent"
               : "border-transparent text-[#6B7280] hover:text-[#111827]"
@@ -439,7 +441,7 @@ export default function ProgressPage() {
         {/* ADD ENTRY FORM */}
         <div
           ref={formContainerRef}
-          className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0"
+          className="@container bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 shadow-sm min-w-0"
         >
           <h2 className="mb-6 text-xl font-bold text-[#111827]">
             {editingId ? "Edit Entry" : "Record Progress"}
@@ -473,7 +475,7 @@ export default function ProgressPage() {
               min={1}
               max={70}
             />
-            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 @[19rem]:grid-cols-2 gap-4">
               <Input
                 type="number"
                 step="0.1"
@@ -548,13 +550,13 @@ export default function ProgressPage() {
                   {history.map((entry) => (
                     <div
                       key={entry._id}
-                      className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 flex items-center justify-between gap-3"
+                      className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 flex flex-wrap items-center justify-between gap-3 min-w-0"
                     >
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-[#6B7280]">
+                      <div className="min-w-0 flex-1 basis-[9rem]">
+                        <p className="text-xs font-medium text-[#6B7280] break-words">
                           {formatDate(entry.date, "long")}
                         </p>
-                        <p className="text-base font-bold text-[#111827] mt-0.5">
+                        <p className="text-base font-bold text-[#111827] mt-0.5 break-words">
                           {entry.weight} kg
                           {entry.bodyFatPercentage ? (
                             <span className="ml-2 text-xs font-medium text-[#6B7280]">

@@ -291,3 +291,18 @@ The same React + TypeScript + Vite SPA powers both the deployed browser PWA and 
    - **Android (`client/android/app/src/main/res/`):** `ic_launcher.png`, `ic_launcher_round.png`, `ic_launcher_foreground.png`, and `ic_launcher_background.png` across `mdpi`–`xxxhdpi`, adaptive XMLs in `mipmap-anydpi-v26/`, `#000000` `values/ic_launcher_background.xml`, and centered dark `splash.png` variants across `drawable*`.
    - **iOS (`client/ios/App/App/Assets.xcassets/`):** Opaque `1024×1024` RGB `AppIcon-512@2x.png` in `AppIcon.appiconset/` and dark `2732×2732` `Splash.imageset/` launch assets.
 4. **Regenerating After Future Brand Updates:** Replace [`client/assets/branding/bodyforge-app-icon-master.png`](../client/assets/branding/bodyforge-app-icon-master.png) with a square `>= 1024×1024` PNG, ensure Python 3 with Pillow (`pip install pillow`) is installed, then run `cd client && npm run icons:generate && npm run build && npm run build:native && npm run cap:sync`.
+
+---
+
+## 10. Adaptive Mobile Reflow & Accessibility Text-Scaling Architecture
+
+1. **Preservation of System Font Scaling:**
+   - BodyForge AI intentionally preserves user-configured OS font scaling and display size settings on Android/iOS/web. [`client/src/index.css`](../client/src/index.css) retains `-webkit-text-size-adjust: 100%; text-size-adjust: 100%;` without `text-size-adjust: none`, `@capacitor/text-zoom` overrides, or native WebView `setTextZoom(100)` locks.
+   - Global body text sizes are not uniformly shrunk to squeeze multi-column layouts onto narrow viewports.
+2. **Fluid + `@container` (`rem`-Proportional) Reflow Strategy:**
+   - Tailwind CSS v4 CSS Container Queries (`@container`, e.g., `@[34rem]:...`, `@[30rem]:...`, `@[24rem]:...`, `@[17rem]:...`) evaluate `containerWidthPx / currentRootFontSizePx`. Because `rem` breakpoints scale proportionally when a user enlarges the system/root font size (`125%`–`200%`), dense grids (such as the Workout Session 5-column set logger and History detail table) automatically drop from tabular rows into stacked, touch-friendly cards—even on wider phones or tablets.
+   - Flex/grid containers enforce `min-w-0` on shrinking text containers (`bf-page-container`, `.bf-wrap`, card metadata rows, AI Coach message columns `[overflow-wrap:anywhere]`), replace clipping utilities (`truncate`, `whitespace-nowrap`, `line-clamp-2`, fixed `h-*`) with `min-h-*` and natural wrapping across workouts, readiness muscle chips, nutrition cards, progress metrics, and navigation headers.
+3. **Supported Responsive & Font-Scaling Verification Matrix (`client/e2e/responsive.spec.ts`):**
+   - Verified automatically across **4 mobile viewport widths** (`320px`, `360px`, `393px`, `412px`) × **5 root typography scales** (`100%` / `16px`, `125%` / `20px`, `150%` / `24px`, `175%` / `28px`, `200%` / `32px`) covering the 10 primary application routes (`/dashboard`, `/workouts`, `/workouts/session/session-1`, `/workouts/history`, `/activities`, `/coach`, `/nutrition`, `/progress`, `/programs`, `/profile`).
+4. **Known Platform Limitations:**
+   - Synthetic Chromium root `html { font-size }` scaling in Playwright verifies proportional CSS `rem` and container-query reflow cleanly, but it is an approximation and not a replacement for Android native WebView verification (where OEM font-size settings combined with Android Display Size may interact with `px`-denominated utility sizes or platform keyboard insets). True on-device Android emulator verification requires an environment with Android SDK / `adb` installed.

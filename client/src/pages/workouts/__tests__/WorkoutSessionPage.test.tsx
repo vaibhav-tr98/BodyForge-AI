@@ -1048,5 +1048,45 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const savedCleared = capturedUpdateMutate.mock.calls[0][0] as WorkoutSession;
       expect("rir" in savedCleared.exercises[0].sets[0]).toBe(false);
     });
+
+    it("renders container-responsive set cards without truncating long exercise names or previous performance", () => {
+      mockSessionData = buildSessionFixture({
+        exercises: [
+          {
+            exerciseName: "Incline Dumbbell Curl & Supinated Forearm Specialization",
+            plannedSets: 1,
+            plannedReps: 12,
+            plannedWeight: 22.5,
+            progressionInsight: {
+              reason: "Maintain weight until all sets hit 12 reps",
+              previousSets: [{ setNumber: 1, weight: 22.5, reps: 11, rir: 1 }],
+            },
+            sets: [{ setNumber: 1, weight: 22.5, reps: 18, completed: false }],
+          },
+        ],
+      });
+
+      const harness = createSessionPageHarness();
+      const tree = harness.render();
+
+      const containerEl = findElements(
+        tree,
+        (el) => typeof el.props.className === "string" && el.props.className.includes("@container")
+      )[0];
+      expect(containerEl).toBeDefined();
+
+      const titleEl = findElements(tree, (el) => el.type === "h2")[0];
+      expect(titleEl).toBeDefined();
+      expect(String(titleEl.props.className)).toContain("break-words");
+      expect(String(titleEl.props.className)).not.toContain("truncate");
+
+      const prevCell = harness.getPreviousCell(1);
+      expect(String(prevCell.props.className)).toContain("break-words");
+      expect(String(prevCell.props.className)).not.toContain("truncate");
+
+      // Preserve Clear set control inside the adaptive card
+      const clearBtn = harness.getClearRepsButton(1);
+      expect(clearBtn.props["aria-label"]).toBe("Clear reps for set 1");
+    });
   });
 });

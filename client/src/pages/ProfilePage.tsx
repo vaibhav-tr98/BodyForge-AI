@@ -19,10 +19,10 @@ const ProfileRow = ({ label, value }: { label: string, value: string }) => (
 );
 
 const LinkRow = ({ to, icon: Icon, label }: { to: string, icon: LucideIcon, label: string }) => (
-  <Link to={to} className="min-h-[48px] flex justify-between items-center py-3.5 px-5 bg-[#FFFFFF] hover:bg-[#F7F8FA] transition group">
-    <div className="flex items-center gap-3 min-w-0">
+  <Link to={to} className="min-h-[48px] flex justify-between items-center gap-2 py-3.5 px-5 bg-[#FFFFFF] hover:bg-[#F7F8FA] transition group">
+    <div className="flex items-center gap-3 min-w-0 flex-1">
       <Icon className="text-[#6B7280] group-hover:text-cyan-600 transition shrink-0" size={18} />
-      <span className="text-[#111827] font-bold text-sm truncate">{label}</span>
+      <span className="text-[#111827] font-bold text-sm break-words leading-snug min-w-0">{label}</span>
     </div>
     <ChevronRight className="text-[#9CA3AF] group-hover:text-[#6B7280] transition shrink-0" size={16} />
   </Link>

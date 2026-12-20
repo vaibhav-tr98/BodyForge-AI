@@ -129,11 +129,11 @@ export default function PersonalRecordsSection() {
           {filteredRecords.map((pr) => (
             <div
               key={pr.exerciseName}
-              className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm hover:border-cyan-300 transition-colors flex flex-col justify-between"
+              className="@container rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm hover:border-cyan-300 transition-colors flex flex-col justify-between min-w-0"
             >
-              <div>
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <h3 className="font-bold text-[#111827] text-base leading-snug">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                  <h3 className="font-bold text-[#111827] text-base leading-snug break-words min-w-0 flex-1">
                     {pr.exerciseName}
                   </h3>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-full shrink-0">
@@ -141,12 +141,12 @@ export default function PersonalRecordsSection() {
                   </span>
                 </div>
 
-                <div className="mt-3 grid grid-cols-2 gap-3 pb-3 border-b border-[#F1F3F5]">
-                  <div>
+                <div className="mt-3 grid grid-cols-1 @[16rem]:grid-cols-2 gap-3 pb-3 border-b border-[#F1F3F5]">
+                  <div className="min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280] block mb-0.5">
                       Heaviest Weight
                     </span>
-                    <span className="text-xl font-extrabold text-[#111827]">
+                    <span className="text-xl font-extrabold text-[#111827] break-words">
                       {pr.heaviestWeight > 0 ? `${pr.heaviestWeight} kg` : "Bodyweight"}
                     </span>
                     {pr.weightImprovementPercent !== null && pr.weightImprovementPercent > 0 && (
@@ -156,18 +156,18 @@ export default function PersonalRecordsSection() {
                     )}
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280] block mb-0.5">
                       Best Reps
                     </span>
-                    <span className="text-xl font-extrabold text-[#111827]">
+                    <span className="text-xl font-extrabold text-[#111827] break-words">
                       {pr.bestReps} <span className="text-xs font-normal text-[#6B7280]">reps</span>
                     </span>
                   </div>
                 </div>
               </div>
 
-              <div className="mt-3 pt-1 flex items-center justify-between text-xs text-[#6B7280]">
+              <div className="mt-3 pt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B7280]">
                 <span>
                   Max Vol: <strong className="text-[#111827]">{Math.round(pr.bestSessionVolume).toLocaleString()} kg</strong>
                 </span>

@@ -443,13 +443,32 @@ async function seedAuthenticatedSession(page: Page) {
 }
 
 async function assertNoHorizontalOverflow(page: Page, contextLabel: string) {
-  const overflow = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    innerWidth: window.innerWidth,
-  }));
+  const overflow = await page.evaluate(() => {
+    const innerWidth = window.innerWidth;
+    const offenders: string[] = [];
+    for (const el of document.querySelectorAll("body *")) {
+      const htmlEl = el as HTMLElement;
+      if (htmlEl.closest(".overflow-x-auto")) continue;
+      const style = window.getComputedStyle(htmlEl);
+      if (style.position === "fixed" || style.display === "none") continue;
+      const rect = htmlEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && rect.right > innerWidth + 1) {
+        const tag = htmlEl.tagName.toLowerCase();
+        const cls = typeof htmlEl.className === "string" ? htmlEl.className.slice(0, 60) : "";
+        const txt = (htmlEl.textContent || "").trim().slice(0, 30);
+        offenders.push(`${tag}[right=${Math.round(rect.right)}](${cls}):"${txt}"`);
+        if (offenders.length >= 5) break;
+      }
+    }
+    return {
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth,
+      offenders,
+    };
+  });
   expect(
     overflow.scrollWidth,
-    `Horizontal overflow on ${contextLabel}: scrollWidth=${overflow.scrollWidth}, innerWidth=${overflow.innerWidth}`
+    `Horizontal overflow on ${contextLabel}: scrollWidth=${overflow.scrollWidth}, innerWidth=${overflow.innerWidth}; offenders=${overflow.offenders.join(" | ")}`
   ).toBeLessThanOrEqual(overflow.innerWidth + 1);
 }
 
@@ -964,8 +983,9 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     await page.goto("/coach", { waitUntil: "domcontentloaded" });
     await waitForPageSettled(page);
 
-    const scrollContainer = page.getByLabel("Conversation messages");
+    const scrollContainer = page.getByLabel("Conversation messages", { exact: true });
     await expect(scrollContainer).toBeVisible();
+    await expect(page.getByText(/Focus on quality working sets/i).first()).toBeVisible();
     await scrollContainer.evaluate((el) => {
       el.scrollTop = 0;
       el.dispatchEvent(new Event("scroll"));
@@ -1361,6 +1381,268 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
       // Completed set disables its Clear control
       await page.getByRole("button", { name: "Mark set 1 as complete" }).tap();
       await expect(clearSet1).toBeDisabled();
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+const MOBILE_MATRIX_VIEWPORTS: readonly ViewportCase[] = [
+  { name: "small-android-320", width: 320, height: 640 },
+  { name: "standard-android-360", width: 360, height: 800 },
+  { name: "modern-phone-393", width: 393, height: 852 },
+  { name: "larger-phone-412", width: 412, height: 915 },
+];
+
+const FONT_SCALE_CASES: readonly { label: string; percent: number; rootPx: number }[] = [
+  { label: "100%", percent: 100, rootPx: 16 },
+  { label: "125%", percent: 125, rootPx: 20 },
+  { label: "150%", percent: 150, rootPx: 24 },
+  { label: "175%", percent: 175, rootPx: 28 },
+  { label: "200%", percent: 200, rootPx: 32 },
+];
+
+const MAJOR_MATRIX_ROUTES: readonly string[] = [
+  "/dashboard",
+  "/workouts",
+  "/workouts/session/session-1",
+  "/workouts/history",
+  "/activities",
+  "/coach",
+  "/nutrition",
+  "/progress",
+  "/programs",
+  "/profile",
+];
+
+test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px-412px)", () => {
+  for (const scaleCase of FONT_SCALE_CASES) {
+    test(`Scaled typography ${scaleCase.label} (${scaleCase.rootPx}px root) reflows all 10 routes cleanly across 320-412px`, async ({
+      page,
+    }) => {
+      test.setTimeout(120000);
+      await installMockApi(page);
+      await seedAuthenticatedSession(page);
+
+      // Synthetic browser font-scale harness: set html font-size before render and preserve native text-size-adjust
+      await page.addInitScript((rootPx: number) => {
+        const applyScale = () => {
+          document.documentElement.style.fontSize = `${rootPx}px`;
+        };
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", applyScale);
+        } else {
+          applyScale();
+        }
+      }, scaleCase.rootPx);
+
+      for (const routePath of MAJOR_MATRIX_ROUTES) {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await page.goto(routePath, { waitUntil: "domcontentloaded" });
+        await waitForPageSettled(page);
+        await page.evaluate((rootPx: number) => {
+          document.documentElement.style.fontSize = `${rootPx}px`;
+        }, scaleCase.rootPx);
+
+        for (const vp of MOBILE_MATRIX_VIEWPORTS) {
+          await page.setViewportSize({ width: vp.width, height: vp.height });
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+              )
+          );
+
+          const label = `${routePath} @ ${vp.name} (${scaleCase.label})`;
+          await assertNoHorizontalOverflow(page, label);
+
+          const layoutCheck = await page.evaluate(
+            ({ expectedRootPx, viewportWidth }) => {
+              const docStyle = window.getComputedStyle(document.documentElement);
+              const computedRoot = parseFloat(docStyle.fontSize);
+              const webkitAdjust = docStyle.getPropertyValue("-webkit-text-size-adjust");
+              const textAdjust = docStyle.getPropertyValue("text-size-adjust");
+
+              const clippedControls: string[] = [];
+              const candidates = document.querySelectorAll(
+                "main h1, main h2, main a, main button, main input, main textarea, main select, button, [role='tab']"
+              );
+
+              for (const el of candidates) {
+                const htmlEl = el as HTMLElement;
+                if (htmlEl.closest(".overflow-x-auto")) continue;
+                const rect = htmlEl.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) continue;
+                const style = window.getComputedStyle(htmlEl);
+                if (style.display === "none" || style.visibility === "hidden") continue;
+
+                if (rect.left < -1 || rect.right > viewportWidth + 1) {
+                  const desc =
+                    htmlEl.getAttribute("aria-label") ||
+                    htmlEl.textContent?.trim().slice(0, 30) ||
+                    htmlEl.tagName;
+                  clippedControls.push(`${desc} [left=${Math.round(rect.left)}, right=${Math.round(rect.right)}]`);
+                }
+              }
+
+              return {
+                computedRoot,
+                expectedRootPx,
+                webkitAdjust,
+                textAdjust,
+                clippedControls,
+              };
+            },
+            { expectedRootPx: scaleCase.rootPx, viewportWidth: vp.width }
+          );
+
+          expect(
+            Math.abs(layoutCheck.computedRoot - layoutCheck.expectedRootPx),
+            `Expected root font size ${layoutCheck.expectedRootPx}px on ${label}, got ${layoutCheck.computedRoot}px`
+          ).toBeLessThanOrEqual(0.5);
+          expect(layoutCheck.textAdjust).not.toBe("none");
+          expect(layoutCheck.webkitAdjust).not.toBe("none");
+          expect(
+            layoutCheck.clippedControls,
+            `Viewport-overflowing controls on ${label}: ${layoutCheck.clippedControls.join(", ")}`
+          ).toEqual([]);
+
+          if (routePath === "/workouts/session/session-1") {
+            const setOverlap = await page.evaluate(() => {
+              const overlapPairs: string[] = [];
+              const intersects = (a: DOMRect, b: DOMRect) =>
+                a.left < b.right - 1 &&
+                a.right > b.left + 1 &&
+                a.top < b.bottom - 1 &&
+                a.bottom > b.top + 1;
+
+              for (const setNum of [1, 2]) {
+                const selectors: Array<[string, string]> = [
+                  [`Set ${setNum} weight`, `input[aria-label="Set ${setNum} weight"]`],
+                  [`Set ${setNum} reps`, `input[aria-label="Set ${setNum} reps"]`],
+                  [`Clear set ${setNum}`, `button[aria-label="Clear reps for set ${setNum}"]`],
+                  [`Complete set ${setNum}`, `button[aria-label^="Mark set ${setNum} as "]`],
+                ];
+                const boxes = selectors
+                  .map(([name, sel]) => {
+                    const node = document.querySelector(sel);
+                    return node ? { name, rect: node.getBoundingClientRect() } : null;
+                  })
+                  .filter((item): item is { name: string; rect: DOMRect } => item !== null && item.rect.width > 0);
+
+                for (let i = 0; i < boxes.length; i++) {
+                  for (let j = i + 1; j < boxes.length; j++) {
+                    if (intersects(boxes[i].rect, boxes[j].rect)) {
+                      overlapPairs.push(`${boxes[i].name} overlaps ${boxes[j].name}`);
+                    }
+                  }
+                }
+              }
+              return overlapPairs;
+            });
+
+            expect(
+              setOverlap,
+              `Overlapping workout controls on ${label}: ${setOverlap.join(", ")}`
+            ).toEqual([]);
+          }
+        }
+      }
+    });
+  }
+
+  test("200% font scale at 320px keeps + Add Set unobstructed by Finish bar and preserves Clear reps flow", async ({
+    page,
+  }) => {
+    const browser = page.context().browser()!;
+    const context = await browser.newContext({
+      viewport: { width: 320, height: 640 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const touchPage = await context.newPage();
+
+    try {
+      await touchPage.addInitScript(() => {
+        const applyScale = () => {
+          document.documentElement.style.fontSize = "32px";
+        };
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", applyScale);
+        } else {
+          applyScale();
+        }
+      });
+
+      await installMockApi(touchPage);
+      await touchPage.route("**/api/workout-sessions/session-1", async (route) => {
+        if (route.request().method() === "GET") {
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              success: true,
+              data: {
+                session: {
+                  ...MOCK_ACTIVE_SESSION,
+                  exercises: [
+                    {
+                      ...MOCK_ACTIVE_SESSION.exercises[0],
+                      sets: [
+                        { setNumber: 1, weight: 80, reps: 18, completed: false },
+                        { setNumber: 2, weight: 80, reps: 15, completed: false },
+                      ],
+                    },
+                  ],
+                },
+              },
+            }),
+          });
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: { session: MOCK_ACTIVE_SESSION } }),
+        });
+      });
+
+      await touchPage.addInitScript(() => {
+        window.localStorage.setItem("token", "mock-playwright-jwt-token");
+      });
+
+      await touchPage.goto("/workouts/session/session-1", { waitUntil: "domcontentloaded" });
+      await waitForPageSettled(touchPage);
+      await touchPage.evaluate(() => {
+        document.documentElement.style.fontSize = "32px";
+      });
+
+      await assertNoHorizontalOverflow(touchPage, "Workout session 320px @ 200%");
+
+      // Scroll bottom-most "+ Add Set" button into view and verify Finish bar does not obscure it
+      const addSetBtn = touchPage.getByRole("button", { name: "+ Add Set" });
+      await addSetBtn.scrollIntoViewIfNeeded();
+      await touchPage.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await touchPage.waitForTimeout(100);
+      const addSetBox = await addSetBtn.boundingBox();
+      const finishBtnBox = await touchPage.getByRole("button", { name: "Finish Workout" }).boundingBox();
+      expect(addSetBox).not.toBeNull();
+      expect(finishBtnBox).not.toBeNull();
+      expect(addSetBox!.y + addSetBox!.height).toBeLessThanOrEqual(finishBtnBox!.y + 1);
+
+      // Verify Clear reps interaction still cleanly turns 18 -> empty -> 8 at 320px @ 200%
+      const set1Reps = touchPage.locator('input[aria-label="Set 1 reps"]');
+      const clearSet1 = touchPage.getByRole("button", { name: "Clear reps for set 1" });
+      await touchPage.evaluate(() => {
+        document.querySelector('input[aria-label="Set 1 reps"]')?.scrollIntoView({ block: "center" });
+      });
+      await expect(set1Reps).toHaveValue("18");
+      await set1Reps.tap();
+      await clearSet1.scrollIntoViewIfNeeded();
+      await clearSet1.tap();
+      await expect(set1Reps).toHaveValue("");
+      await touchPage.keyboard.type("8");
+      await expect(set1Reps).toHaveValue("8");
+      await assertNoHorizontalOverflow(touchPage, "Workout session after 18->Clear->8 @ 320px 200%");
     } finally {
       await context.close();
     }
