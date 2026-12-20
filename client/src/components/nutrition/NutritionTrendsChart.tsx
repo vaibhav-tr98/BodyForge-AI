@@ -172,13 +172,13 @@ export default function NutritionTrendsChart() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           {/* Mode Switcher */}
-          <div className="flex rounded-lg bg-[#F1F3F5] p-1 border border-[#E5E7EB]">
+          <div className="flex flex-wrap rounded-lg bg-[#F1F3F5] p-1 border border-[#E5E7EB] max-w-full">
             <button
               type="button"
               onClick={() => setMetricMode("calories")}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-md transition ${
+              className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-md transition ${
                 metricMode === "calories"
                   ? "bg-[#FFFFFF] text-cyan-700 shadow-xs"
                   : "text-[#6B7280] hover:text-[#111827]"
@@ -189,7 +189,7 @@ export default function NutritionTrendsChart() {
             <button
               type="button"
               onClick={() => setMetricMode("macros")}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-md transition ${
+              className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-md transition ${
                 metricMode === "macros"
                   ? "bg-[#FFFFFF] text-cyan-700 shadow-xs"
                   : "text-[#6B7280] hover:text-[#111827]"
@@ -200,13 +200,13 @@ export default function NutritionTrendsChart() {
           </div>
 
           {/* Time range selector */}
-          <div className="flex rounded-lg bg-[#F1F3F5] p-1 border border-[#E5E7EB]">
+          <div className="flex flex-wrap rounded-lg bg-[#F1F3F5] p-1 border border-[#E5E7EB] max-w-full">
             {([7, 14, 30] as const).map((d) => (
               <button
                 type="button"
                 key={d}
                 onClick={() => setDays(d)}
-                className={`min-h-[38px] px-2.5 py-1.5 text-xs font-semibold rounded-md transition ${
+                className={`min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 text-xs font-semibold rounded-md transition ${
                   days === d
                     ? "bg-[#FFFFFF] text-[#111827] shadow-xs"
                     : "text-[#6B7280] hover:text-[#111827]"
@@ -221,41 +221,43 @@ export default function NutritionTrendsChart() {
 
       {/* Summary Averages Pills */}
       {history && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-          <div className="rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-3 text-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280] block mb-1">
-              Avg Daily Calories
-            </span>
-            <span className="text-lg sm:text-xl font-bold text-[#111827]">
-              {toFiniteNonNegative(history.averageCalories).toLocaleString()} <span className="text-xs font-normal text-[#6B7280]">kcal</span>
-            </span>
-          </div>
+        <div className="@container mb-6">
+          <div className="grid grid-cols-1 @[18rem]:grid-cols-2 @[32rem]:grid-cols-4 gap-3">
+            <div className="rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-3 text-center min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280] block mb-1 break-words">
+                Avg Daily Calories
+              </span>
+              <span className="text-lg sm:text-xl font-bold text-[#111827] break-words">
+                {toFiniteNonNegative(history.averageCalories).toLocaleString()} <span className="text-xs font-normal text-[#6B7280]">kcal</span>
+              </span>
+            </div>
 
-          <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3 text-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block mb-1">
-              Avg Protein
-            </span>
-            <span className="text-lg sm:text-xl font-bold text-emerald-900">
-              {toFiniteNonNegative(history.averageProtein)} <span className="text-xs font-normal text-emerald-700">g</span>
-            </span>
-          </div>
+            <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3 text-center min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block mb-1 break-words">
+                Avg Protein
+              </span>
+              <span className="text-lg sm:text-xl font-bold text-emerald-900 break-words">
+                {toFiniteNonNegative(history.averageProtein)} <span className="text-xs font-normal text-emerald-700">g</span>
+              </span>
+            </div>
 
-          <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-3 text-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 block mb-1">
-              Avg Carbs
-            </span>
+            <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-3 text-center min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 block mb-1 break-words">
+                Avg Carbs
+              </span>
             <span className="text-lg sm:text-xl font-bold text-amber-900">
               {toFiniteNonNegative(history.averageCarbs)} <span className="text-xs font-normal text-amber-700">g</span>
             </span>
           </div>
 
-          <div className="rounded-xl border border-pink-100 bg-pink-50/50 p-3 text-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-pink-800 block mb-1">
-              Avg Fat
-            </span>
-            <span className="text-lg sm:text-xl font-bold text-pink-900">
-              {toFiniteNonNegative(history.averageFat)} <span className="text-xs font-normal text-pink-700">g</span>
-            </span>
+            <div className="rounded-xl border border-pink-100 bg-pink-50/50 p-3 text-center min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-pink-800 block mb-1 break-words">
+                Avg Fat
+              </span>
+              <span className="text-lg sm:text-xl font-bold text-pink-900 break-words">
+                {toFiniteNonNegative(history.averageFat)} <span className="text-xs font-normal text-pink-700">g</span>
+              </span>
+            </div>
           </div>
         </div>
       )}

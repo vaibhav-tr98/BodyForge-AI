@@ -55,5 +55,8 @@ describe("WorkoutSessionDetailPage — Optional RIR Display", () => {
     expect(html).toContain('data-testid="history-set-rir-2"');
     expect(html).toContain("RIR 0");
     expect(html).not.toContain('data-testid="history-set-rir-3"');
+    expect(html).toContain("@container");
+    expect(html).toContain("@[30rem]:grid-cols-");
+    expect(html).not.toContain("whitespace-nowrap");
   });
 });

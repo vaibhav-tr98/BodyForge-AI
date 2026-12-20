@@ -257,14 +257,14 @@ export default function WorkoutConsistencyHeatmap() {
         </div>
 
         {/* Stat badges */}
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
-          <div className="bg-[#F7F8FA] border border-[#E5E7EB] rounded-xl px-3.5 py-1.5 text-center min-w-[76px]">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto min-w-0 max-w-full">
+          <div className="bg-[#F7F8FA] border border-[#E5E7EB] rounded-xl px-3.5 py-1.5 text-center min-w-0">
             <span className="block text-base font-bold text-[#111827] leading-none">
               {totalWorkouts}
             </span>
             <span className="text-[10px] uppercase font-bold text-[#6B7280]">Workouts</span>
           </div>
-          <div className="bg-[#F7F8FA] border border-[#E5E7EB] rounded-xl px-3.5 py-1.5 text-center min-w-[76px]">
+          <div className="bg-[#F7F8FA] border border-[#E5E7EB] rounded-xl px-3.5 py-1.5 text-center min-w-0">
             <span className="block text-base font-bold text-[#111827] leading-none">
               {totalWorkoutDays}
             </span>

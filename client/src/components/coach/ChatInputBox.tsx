@@ -111,7 +111,7 @@ export const ChatInputBox: React.FC<ChatInputBoxProps> = ({
         />
 
         {/* Action Toolbar */}
-        <div className="flex items-center justify-between px-3 pb-2.5 pt-1 border-t border-gray-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-1 border-t border-gray-100">
           {/* Character counter */}
           <div className="text-[11px] font-medium text-gray-400">
             {charCount > 0 && (

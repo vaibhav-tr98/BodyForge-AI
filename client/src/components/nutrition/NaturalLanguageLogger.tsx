@@ -224,7 +224,7 @@ export default function NaturalLanguageLogger({ date }: { date: string }) {
         <button
           disabled={!text.trim() || analyzeMutation.isPending}
           type="submit"
-          className="w-full sm:w-auto shrink-0 bg-[#111827] hover:bg-[#374151] text-white px-5 py-2.5 rounded-xl font-bold transition disabled:opacity-50 whitespace-nowrap flex items-center justify-center min-h-[44px]"
+          className="w-full sm:w-auto shrink-0 bg-[#111827] hover:bg-[#374151] text-white px-5 py-2.5 rounded-xl font-bold transition disabled:opacity-50 flex items-center justify-center min-h-[44px] text-center leading-tight"
         >
           {analyzeMutation.isPending ? (
             <div className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin" />

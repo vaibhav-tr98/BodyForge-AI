@@ -110,7 +110,7 @@ export default function ProtectedLayout() {
           {isTabletRailExpanded ? (
             <Link
               to="/dashboard"
-              className="text-base font-extrabold tracking-tight text-cyan-700 truncate pl-1"
+              className="text-base font-extrabold tracking-tight text-cyan-700 break-words min-w-0 leading-tight pl-1"
             >
               BodyForge AI
             </Link>
@@ -239,7 +239,7 @@ export default function ProtectedLayout() {
                       strokeWidth={active ? 2.4 : 2}
                       aria-hidden="true"
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span className="min-w-0 break-words leading-snug">{item.label}</span>
                   </Link>
                 );
               })}
@@ -270,7 +270,7 @@ export default function ProtectedLayout() {
                       strokeWidth={active ? 2.4 : 2}
                       aria-hidden="true"
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span className="min-w-0 break-words leading-snug">{item.label}</span>
                   </Link>
                 );
               })}
@@ -288,11 +288,11 @@ export default function ProtectedLayout() {
                 {user.name?.charAt(0).toUpperCase() || <User size={16} />}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-[#111827] truncate">
+                <p className="text-sm font-bold text-[#111827] break-words leading-snug">
                   {user.name || "Member"}
                 </p>
                 {user.email && (
-                  <p className="text-xs text-[#6B7280] truncate">{user.email}</p>
+                  <p className="text-xs text-[#6B7280] break-all leading-snug">{user.email}</p>
                 )}
               </div>
             </Link>
@@ -312,10 +312,10 @@ export default function ProtectedLayout() {
       <div className="flex-1 min-w-0 flex flex-col">
         {/* MOBILE TOP BAR (<640px) */}
         <header className="sm:hidden sticky top-0 z-30 border-b border-[#E5E7EB] bg-[#FFFFFF]/95 backdrop-blur-md pt-[env(safe-area-inset-top,0px)] shadow-xs">
-          <div className="flex h-14 items-center justify-between gap-2 px-4">
+          <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-1.5">
             <Link
               to="/dashboard"
-              className="text-lg font-extrabold tracking-tight text-cyan-700 truncate"
+              className="text-lg font-extrabold tracking-tight text-cyan-700 min-w-0 break-words leading-tight"
             >
               BodyForge AI
             </Link>
@@ -373,7 +373,7 @@ export default function ProtectedLayout() {
                     strokeWidth={active ? 2.5 : 2}
                     aria-hidden="true"
                   />
-                  <span className="truncate max-w-full leading-tight">
+                  <span className="max-w-full min-w-0 text-center leading-tight [overflow-wrap:anywhere]">
                     {item.label}
                   </span>
                 </Link>
@@ -406,7 +406,7 @@ export default function ProtectedLayout() {
                   />
                 )}
               </span>
-              <span className="truncate max-w-full leading-tight">More</span>
+              <span className="max-w-full min-w-0 text-center leading-tight [overflow-wrap:anywhere]">More</span>
             </button>
           </div>
         </nav>
@@ -434,7 +434,7 @@ export default function ProtectedLayout() {
                   More in BodyForge
                 </h2>
                 {user?.name && (
-                  <p className="text-xs text-[#6B7280] truncate">
+                  <p className="text-xs text-[#6B7280] break-words leading-snug">
                     Signed in as {user.name}
                   </p>
                 )}
@@ -444,7 +444,7 @@ export default function ProtectedLayout() {
                 type="button"
                 onClick={() => setIsMoreOpen(false)}
                 aria-label="Close more menu"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#4B5563] hover:bg-[#F1F3F5] hover:text-[#111827] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                className="min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded-xl text-[#4B5563] hover:bg-[#F1F3F5] hover:text-[#111827] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -466,7 +466,7 @@ export default function ProtectedLayout() {
                         : "border-[#E5E7EB] bg-[#FFFFFF] text-[#111827] hover:bg-[#F7F8FA]"
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
                       <div
                         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                           active
@@ -476,9 +476,9 @@ export default function ProtectedLayout() {
                       >
                         <Icon className="h-5 w-5" aria-hidden="true" />
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold truncate">{item.label}</p>
-                        <p className="text-xs text-[#6B7280] truncate">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold break-words leading-snug">{item.label}</p>
+                        <p className="text-xs text-[#6B7280] break-words leading-snug">
                           {item.description}
                         </p>
                       </div>
@@ -500,13 +500,13 @@ export default function ProtectedLayout() {
                     setIsMoreOpen(false);
                     logout();
                   }}
-                  className="w-full min-h-[48px] flex items-center justify-between rounded-2xl border border-red-200 bg-red-50/70 px-4 py-3 text-sm font-bold text-red-700 hover:bg-red-100 transition"
+                  className="w-full min-h-[48px] flex items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50/70 px-4 py-3 text-sm font-bold text-red-700 hover:bg-red-100 transition"
                 >
-                  <span className="flex items-center gap-3">
-                    <LogOut className="h-5 w-5" aria-hidden="true" />
-                    Log out
+                  <span className="flex items-center gap-3 min-w-0">
+                    <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
+                    <span className="break-words text-left">Log out</span>
                   </span>
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </button>
               </div>
             </div>

@@ -15,6 +15,13 @@ The React Compiler is not enabled on this template because of its impact on dev 
 
 If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
 
+## Adaptive Mobile UX & Font-Scaling Policy
+
+- **Preserve system scaling:** Never add `text-size-adjust: none`, `@capacitor/text-zoom`, or native WebView `setTextZoom` overrides to suppress user accessibility preferences (`src/index.css` preserves `-webkit-text-size-adjust: 100%; text-size-adjust: 100%;`).
+- **Prefer `@container` (`rem`) queries & fluid reflow:** Dense multi-column UI (such as `WorkoutSessionPage` set logger and `WorkoutSessionDetailPage` history tables) wraps sets in `@container` and stacks into card layouts automatically when `containerWidth / rootFontSize` drops below its `rem` threshold (e.g., `@[34rem]:`, `@[30rem]:`).
+- **Allow natural wrapping:** Use `min-w-0`, `flex-wrap`, `break-words`, and `min-h-*` rather than `truncate`, `whitespace-nowrap`, `line-clamp-*`, or fixed heights on essential interactive controls and data summaries.
+- **Matrix verification:** Run `npx playwright test e2e/responsive.spec.ts` to test `320px`, `360px`, `393px`, and `412px` viewports across `100%`–`200%` font scales. Note that Chromium root-font scaling approximates `rem` scaling and does not substitute for live Android WebView / Display Size testing on a physical device or AVD.
+
 ```js
 export default defineConfig([
   globalIgnores(['dist']),

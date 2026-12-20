@@ -69,9 +69,9 @@ export const BodyForgeDailySummarySection: React.FC<BodyForgeDailySummarySection
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 min-w-0">
           <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 min-w-0">
-            <h4 className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-emerald-800 mb-1.5">
+            <h4 className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-800 mb-1.5 min-w-0">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Top Highlight</span>
+              <span className="min-w-0 break-words">Top Highlight</span>
             </h4>
             <p className="text-xs sm:text-sm text-emerald-950 font-medium leading-normal break-words [overflow-wrap:anywhere]">
               {data.topPositive}
@@ -79,9 +79,9 @@ export const BodyForgeDailySummarySection: React.FC<BodyForgeDailySummarySection
           </div>
 
           <div className="rounded-xl border border-amber-100 bg-amber-50/60 p-4 min-w-0">
-            <h4 className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-amber-800 mb-1.5">
+            <h4 className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-800 mb-1.5 min-w-0">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>Needs Focus</span>
+              <span className="min-w-0 break-words">Needs Focus</span>
             </h4>
             <p className="text-xs sm:text-sm text-amber-950 font-medium leading-normal break-words [overflow-wrap:anywhere]">
               {data.mainAttention}
@@ -90,9 +90,9 @@ export const BodyForgeDailySummarySection: React.FC<BodyForgeDailySummarySection
         </div>
 
         <div className="rounded-xl border border-cyan-100 bg-cyan-50/50 p-4 min-w-0">
-          <h4 className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-cyan-800 mb-1.5">
+          <h4 className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-cyan-800 mb-1.5 min-w-0">
             <ArrowRightCircle className="w-4 h-4 text-cyan-600 shrink-0" />
-            <span>Recommended Next Action</span>
+            <span className="min-w-0 break-words">Recommended Next Action</span>
           </h4>
           <p className="text-xs sm:text-sm text-cyan-950 font-semibold leading-normal break-words [overflow-wrap:anywhere]">
             {data.nextAction}

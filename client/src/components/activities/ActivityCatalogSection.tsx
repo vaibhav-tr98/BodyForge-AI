@@ -251,26 +251,26 @@ export function ActivityCatalogSection({
                 </span>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {group.items.map((activity) => {
                   const isStarting = startingActivitySlug === activity.slug;
                   return (
                     <article
                       key={activity.slug}
                       data-activity-slug={activity.slug}
-                      className="flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm transition hover:border-cyan-200"
+                      className="flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-4 shadow-sm transition hover:border-cyan-200 min-w-0"
                     >
-                      <div className="space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <h4 className="text-base font-bold text-[#111827]">
+                      <div className="space-y-2.5 min-w-0">
+                        <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                          <h4 className="text-base font-bold text-[#111827] min-w-0 break-words">
                             {activity.name}
                           </h4>
-                          <span className="shrink-0 rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-medium text-[#475569]">
+                          <span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-medium text-[#475569] max-w-full break-words">
                             {TRACKING_PROFILE_LABELS[activity.trackingProfile]}
                           </span>
                         </div>
 
-                        <p className="text-xs leading-relaxed text-[#4B5563]">
+                        <p className="text-xs leading-relaxed text-[#4B5563] break-words">
                           {activity.description}
                         </p>
 
@@ -286,16 +286,16 @@ export function ActivityCatalogSection({
                         </div>
                       </div>
 
-                      <div className="mt-4 flex items-center gap-2 border-t border-[#F3F4F6] pt-3">
+                      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#F3F4F6] pt-3">
                         <button
                           type="button"
                           disabled={startingActivitySlug !== null}
                           onClick={() => onStartActivity(activity)}
                           aria-label={`Start ${activity.name}`}
-                          className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-cyan-700 disabled:opacity-50"
+                          className="flex-1 min-w-0 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-cyan-700 disabled:opacity-50"
                         >
-                          <Play size={14} className="fill-current" />
-                          {isStarting ? "Starting..." : "Start"}
+                          <Play size={14} className="fill-current shrink-0" />
+                          <span>{isStarting ? "Starting..." : "Start"}</span>
                         </button>
                         <button
                           type="button"
@@ -304,8 +304,8 @@ export function ActivityCatalogSection({
                           aria-label={`Log ${activity.name} manually`}
                           className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold text-[#374151] transition hover:bg-[#F3F4F6] disabled:opacity-50"
                         >
-                          <CalendarPlus size={14} />
-                          Log
+                          <CalendarPlus size={14} className="shrink-0" />
+                          <span>Log</span>
                         </button>
                       </div>
                     </article>

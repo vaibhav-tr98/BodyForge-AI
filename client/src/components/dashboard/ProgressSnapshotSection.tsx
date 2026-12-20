@@ -58,9 +58,9 @@ export default function ProgressSnapshotSection() {
         )}
       </div>
 
-      <div className="mt-5">
+      <div className="mt-5 @container">
         {hasHistory ? (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 @[20rem]:grid-cols-3 gap-4">
             <div>
               <p className="text-xs font-bold text-[#6B7280] uppercase tracking-wider">
                 Current

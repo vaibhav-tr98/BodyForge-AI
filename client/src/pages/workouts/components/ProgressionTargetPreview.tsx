@@ -48,8 +48,8 @@ export default function ProgressionTargetPreview({ exerciseName, plannedSets, pl
         </div>
       </div>
       <div className="mt-3 text-sm text-[#4B5563] flex flex-wrap gap-1.5">
-        <span className="text-cyan-700 font-semibold whitespace-nowrap">Why:</span>
-        <span>{data.reason}</span>
+        <span className="text-cyan-700 font-semibold">Why:</span>
+        <span className="min-w-0 break-words">{data.reason}</span>
       </div>
     </div>
   );

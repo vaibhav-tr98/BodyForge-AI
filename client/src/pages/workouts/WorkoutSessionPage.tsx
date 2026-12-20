@@ -131,37 +131,37 @@ function RestTimer({ defaultSeconds = 90, autoStart = false }: { defaultSeconds?
   const secs = timeLeft % 60;
 
   return (
-    <div className="bg-[#FFFFFF] border-y border-[#E5E7EB] sm:border sm:rounded-2xl sm:mx-0 mt-6 p-5 shadow-sm flex items-center justify-between">
-      <div className="flex items-center gap-4">
-        <div className="flex items-center justify-center w-12 h-12 rounded-full bg-cyan-50 text-cyan-600">
+    <div className="bg-[#FFFFFF] border-y border-[#E5E7EB] sm:border sm:rounded-2xl sm:mx-0 mt-6 p-4 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-3 min-w-0">
+      <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+        <div className="flex items-center justify-center h-[44px] w-[44px] sm:h-[48px] sm:w-[48px] shrink-0 rounded-full bg-cyan-50 text-cyan-600">
           <Clock size={20} />
         </div>
-        <div className="flex flex-col">
-          <span className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider">Rest Timer</span>
+        <div className="flex flex-col min-w-0">
+          <span className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider break-words">Rest Timer</span>
           <span className={`text-2xl font-bold tabular-nums leading-none mt-1 ${timeLeft === 0 ? "text-emerald-500" : "text-[#111827]"}`}>
             {mins.toString().padStart(2, "0")}:{secs.toString().padStart(2, "0")}
           </span>
         </div>
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2 min-w-0 max-w-full">
         <button
           onClick={toggleTimer}
           aria-label={isActive ? "Pause timer" : "Play timer"}
-          className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#F7F8FA] border border-[#E5E7EB] text-[#111827] hover:bg-[#F1F3F5] transition shadow-sm"
+          className="flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-[#F7F8FA] border border-[#E5E7EB] text-[#111827] hover:bg-[#F1F3F5] transition shadow-sm"
         >
           {isActive ? <Pause size={20} className="fill-current" /> : <Play size={20} className="fill-current ml-1" />}
         </button>
         <button
           onClick={resetTimer}
           aria-label="Reset timer"
-          className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#F7F8FA] border border-[#E5E7EB] text-[#6B7280] hover:bg-[#F1F3F5] transition shadow-sm"
+          className="flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-[#F7F8FA] border border-[#E5E7EB] text-[#6B7280] hover:bg-[#F1F3F5] transition shadow-sm"
         >
           <RotateCcw size={18} />
         </button>
         <button
           onClick={() => { setIsActive(false); setEndTime(null); setTimeLeft(defaultSeconds); }}
           aria-label="Dismiss timer"
-          className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 border border-red-100 text-red-500 hover:bg-red-100 transition shadow-sm"
+          className="flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-red-50 border border-red-100 text-red-500 hover:bg-red-100 transition shadow-sm"
         >
           <X size={20} />
         </button>
@@ -228,6 +228,19 @@ export default function WorkoutSessionPage() {
   useEffect(() => {
     localSessionRef.current = localSession;
   }, [localSession]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    const prevTop = root.style.scrollPaddingTop;
+    const prevBottom = root.style.scrollPaddingBottom;
+    root.style.scrollPaddingTop = "6.5rem";
+    root.style.scrollPaddingBottom = isKeyboardOpen ? "2rem" : "7rem";
+    return () => {
+      root.style.scrollPaddingTop = prevTop;
+      root.style.scrollPaddingBottom = prevBottom;
+    };
+  }, [isKeyboardOpen]);
 
   useEffect(() => {
     if (prevSessionIdRef.current !== id) {
@@ -795,8 +808,8 @@ export default function WorkoutSessionPage() {
   const totalVolume = localSession?.exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).reduce((sum, s) => sum + (s.weight * s.reps), 0), 0) || 0;
 
   return (
-    <div className={`min-h-dvh-safe bg-[#F7F8FA] text-[#111827] ${isKeyboardOpen ? "pb-8" : "pb-[calc(7rem+env(safe-area-inset-bottom,0px))]"} font-sans`}>
-      <header className="bg-[#FFFFFF] border-b border-[#E5E7EB] px-3 sm:px-4 py-2.5 sm:py-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] sticky top-0 z-50 flex items-center justify-between gap-2 shadow-sm">
+    <div className={`min-h-dvh-safe bg-[#F7F8FA] text-[#111827] ${isKeyboardOpen ? "pb-8" : "pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))]"} font-sans`}>
+      <header className="bg-[#FFFFFF] border-b border-[#E5E7EB] px-3 sm:px-4 py-2.5 sm:py-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] sticky top-0 z-50 flex flex-wrap items-center justify-between gap-2 shadow-sm">
         <button
           type="button"
           onClick={() => navigate(-1)}
@@ -809,8 +822,8 @@ export default function WorkoutSessionPage() {
           <h1 className="text-sm sm:text-base font-bold text-[#111827] leading-tight break-words [overflow-wrap:anywhere]">
             {typeof localSession.workout === 'object' ? localSession.workout.name : "Workout Session"}
           </h1>
-          <p className="text-xs text-[#6B7280] font-medium mt-0.5 flex items-center justify-center gap-1.5">
-            <Clock size={12} className="text-cyan-600" />
+          <p className="text-xs text-[#6B7280] font-medium mt-0.5 flex flex-wrap items-center justify-center gap-1.5">
+            <Clock size={12} className="text-cyan-600 shrink-0" />
             <span className="font-bold tabular-nums"><WorkoutTimer startedAt={localSession.startedAt} /></span>
           </p>
         </div>
@@ -831,26 +844,25 @@ export default function WorkoutSessionPage() {
       </header>
 
       {/* Mobile Summary */}
-      <div className="md:hidden flex justify-between bg-[#FFFFFF] border-b border-[#E5E7EB] px-4 py-3 shadow-sm">
-        <div className="text-center flex-1">
-          <p className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider">Volume</p>
-          <p className="text-sm font-bold text-[#111827] mt-0.5">{totalVolume} kg</p>
+      <div className="md:hidden grid grid-cols-2 divide-x divide-[#E5E7EB] bg-[#FFFFFF] border-b border-[#E5E7EB] px-3 py-3 shadow-sm">
+        <div className="text-center min-w-0 px-2">
+          <p className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider break-words">Volume</p>
+          <p className="text-sm font-bold text-[#111827] mt-0.5 break-words">{totalVolume} kg</p>
         </div>
-        <div className="w-px bg-[#E5E7EB]" />
-        <div className="text-center flex-1">
-          <p className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider">Sets</p>
-          <p className="text-sm font-bold text-[#111827] mt-0.5">{totalSets}</p>
+        <div className="text-center min-w-0 px-2">
+          <p className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider break-words">Sets</p>
+          <p className="text-sm font-bold text-[#111827] mt-0.5 break-words">{totalSets}</p>
         </div>
       </div>
 
       <div className="mx-auto max-w-5xl md:px-6 pt-4 md:pt-6 space-y-6">
         {syncState.conflict && (
-          <div className="mx-4 md:mx-0 rounded-2xl border border-red-200 bg-red-50 p-5 shadow-sm">
-            <div className="flex items-start gap-4">
+          <div className="mx-3 sm:mx-4 md:mx-0 rounded-2xl border border-red-200 bg-red-50 p-4 sm:p-5 shadow-sm">
+            <div className="flex items-start gap-3 sm:gap-4 min-w-0">
               <AlertTriangle className="mt-0.5 text-red-500 shrink-0" size={20} />
-              <div>
-                <p className="text-sm font-bold text-red-800">Sync Conflict</p>
-                <p className="mt-1 text-xs text-red-600 font-medium leading-relaxed">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-red-800 break-words">Sync Conflict</p>
+                <p className="mt-1 text-xs text-red-600 font-medium leading-relaxed break-words">
                   This workout was modified on another device. Your local changes are preserved but cannot be synced safely.
                 </p>
                 <button
@@ -859,7 +871,7 @@ export default function WorkoutSessionPage() {
                       discardLocal(id!);
                     }
                   }}
-                  className="mt-3 rounded-lg bg-red-100 px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-200 transition"
+                  className="mt-3 min-h-[44px] rounded-lg bg-red-100 px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-200 transition text-left"
                 >
                   Discard Local Changes
                 </button>
@@ -869,11 +881,11 @@ export default function WorkoutSessionPage() {
         )}
 
         {syncState.failed && !syncState.conflict && (
-          <div className="mx-4 md:mx-0 rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm flex items-start gap-4">
+          <div className="mx-3 sm:mx-4 md:mx-0 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5 shadow-sm flex items-start gap-3 sm:gap-4">
             <AlertTriangle className="mt-0.5 text-amber-500 shrink-0" size={20} />
-            <div>
-              <p className="text-sm font-bold text-amber-800">Sync Pending</p>
-              <p className="mt-1 text-xs text-amber-600 font-medium">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-amber-800 break-words">Sync Pending</p>
+              <p className="mt-1 text-xs text-amber-600 font-medium break-words">
                 Some changes couldn't reach the server. They are saved locally and will retry.
               </p>
             </div>
@@ -895,10 +907,10 @@ export default function WorkoutSessionPage() {
                   <ChevronLeft size={24} />
                 </button>
                 <div className="text-center flex-1 min-w-0 px-1">
-                  <p className="text-[10px] font-bold text-cyan-400 uppercase tracking-wider mb-1">
+                  <p className="text-[10px] font-bold text-cyan-400 uppercase tracking-wider mb-1 break-words">
                     Exercise {safeExerciseIndex + 1} of {localSession.exercises.length}
                   </p>
-                  <h2 className="text-base sm:text-lg font-bold truncate">
+                  <h2 className="text-base sm:text-lg font-bold break-words [overflow-wrap:anywhere] leading-snug">
                     {currentExercise.exerciseName}
                   </h2>
                 </div>
@@ -932,8 +944,8 @@ export default function WorkoutSessionPage() {
                 </div>
               )}
 
-              <div className="p-0">
-                <div className="grid grid-cols-[2rem_minmax(0,1fr)_3.75rem_3.75rem_2.75rem] sm:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] gap-1 px-3 sm:px-4 py-3 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider border-b border-[#E5E7EB] bg-[#F7F8FA]">
+              <div className="p-0 @container">
+                <div className="hidden @[34rem]:grid @[34rem]:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] gap-1 px-4 py-3 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider border-b border-[#E5E7EB] bg-[#F7F8FA]">
                   <div className="text-center">Set</div>
                   <div>Previous</div>
                   <div className="text-center">kg</div>
@@ -977,29 +989,38 @@ export default function WorkoutSessionPage() {
                     return (
                       <div
                         key={set.setNumber}
-                        className={`transition-colors ${isCompleted ? "bg-emerald-50/50" : "bg-[#FFFFFF]"}`}
+                        className={`px-3 @[34rem]:px-4 py-3 @[34rem]:pt-2.5 @[34rem]:pb-2 transition-colors ${isCompleted ? "bg-emerald-50/50" : "bg-[#FFFFFF]"}`}
                       >
-                        <div className="grid grid-cols-[2rem_minmax(0,1fr)_3.75rem_3.75rem_2.75rem] sm:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] items-center gap-1 px-3 sm:px-4 pt-2 pb-1.5">
-                          <div className="text-center font-bold text-[#6B7280] text-sm">
-                            {set.setNumber}
+                        <div className="grid grid-cols-2 @[34rem]:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] items-start @[34rem]:items-center gap-x-2.5 gap-y-2.5 @[34rem]:gap-1">
+                          <div className="min-w-0 font-bold text-[#374151] @[34rem]:text-[#6B7280] text-sm flex items-center @[34rem]:justify-center gap-1 self-center">
+                            <span aria-hidden="true" className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280] @[34rem]:hidden">
+                              Set
+                            </span>
+                            <span>{set.setNumber}</span>
                           </div>
-                          <div className="min-w-0 pr-1">
+                          <div className="min-w-0 text-right @[34rem]:text-left @[34rem]:pr-1 self-center">
+                            <span aria-hidden="true" className="block text-[10px] font-bold uppercase tracking-wider text-[#6B7280] @[34rem]:hidden">
+                              Previous
+                            </span>
                             <div
                               data-testid={`previous-set-${set.setNumber}`}
-                              className="text-xs font-medium text-[#9CA3AF] truncate"
+                              className="text-xs font-medium text-[#6B7280] @[34rem]:text-[#9CA3AF] break-words [overflow-wrap:anywhere] leading-snug"
                             >
                               {previousText}
                             </div>
                             {typeof previousSnapshot?.rir === "number" && (
                               <div
                                 data-testid={`previous-rir-${set.setNumber}`}
-                                className="text-[10px] font-medium text-[#6B7280]"
+                                className="text-[10px] font-medium text-[#6B7280] break-words"
                               >
                                 Prev RIR {previousSnapshot.rir}
                               </div>
                             )}
                           </div>
-                          <div className="relative">
+                          <div className="relative min-w-0">
+                            <span aria-hidden="true" className="block text-[10px] font-bold uppercase tracking-wider text-[#6B7280] mb-1 text-center @[34rem]:hidden">
+                              kg
+                            </span>
                             <input
                               type="number"
                               inputMode="decimal"
@@ -1011,11 +1032,14 @@ export default function WorkoutSessionPage() {
                                 e.target.value = e.target.value.replace(/^0+(?=\d)/, '');
                                 handleUpdateSet(idx, "weight", parseFloat(e.target.value) || 0);
                               }}
-                              className={`w-full bg-[#F1F3F5] rounded-xl h-[44px] text-center text-base sm:text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
+                              className={`w-full min-w-0 bg-[#F1F3F5] rounded-xl min-h-[44px] px-2 text-center text-base sm:text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
                               disabled={isCompleted}
                             />
                           </div>
-                          <div className="relative">
+                          <div className="relative min-w-0">
+                            <span aria-hidden="true" className="block text-[10px] font-bold uppercase tracking-wider text-[#6B7280] mb-1 text-center @[34rem]:hidden">
+                              Reps
+                            </span>
                             <input
                               ref={(el) => {
                                 repsInputRefs.current[draftKey] = el;
@@ -1047,7 +1071,7 @@ export default function WorkoutSessionPage() {
                                 suppressMouseUpSelectRef.current = null;
                                 handleRepsDraftBlur(safeExerciseIndex, set.setNumber);
                               }}
-                              className={`w-full rounded-xl h-[44px] text-center text-base sm:text-sm font-bold outline-none focus:ring-2 transition ${
+                              className={`w-full min-w-0 rounded-xl min-h-[44px] px-2 text-center text-base sm:text-sm font-bold outline-none focus:ring-2 transition ${
                                 isRepsInvalid
                                   ? "bg-red-50 text-red-900 border border-red-400 focus:ring-red-500"
                                   : "bg-[#F1F3F5] text-[#111827] focus:ring-cyan-500 focus:bg-[#FFFFFF]"
@@ -1055,33 +1079,36 @@ export default function WorkoutSessionPage() {
                               disabled={isCompleted}
                             />
                           </div>
-                          <div className="flex justify-center">
+                          <div className="col-span-2 @[34rem]:col-span-1 flex justify-stretch @[34rem]:justify-center">
                             <button
                               type="button"
                               onClick={() => handleToggleComplete(idx)}
                               disabled={updateMutation.isPending || pendingConfirmation !== null}
                               aria-label={`Mark set ${idx + 1} as ${isCompleted ? 'incomplete' : 'complete'}`}
-                              className={`flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition shadow-sm border ${isCompleted ? "bg-emerald-500 border-emerald-600 text-white" : "bg-[#F7F8FA] border-[#E5E7EB] text-[#9CA3AF] hover:bg-[#F1F3F5]"} ${updateMutation.isPending && updatingSetIdx === idx ? "opacity-50 cursor-not-allowed" : ""}`}
+                              className={`flex w-full @[34rem]:w-[44px] min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl px-3 py-2 @[34rem]:p-0 transition shadow-sm border ${isCompleted ? "bg-emerald-500 border-emerald-600 text-white" : "bg-[#F7F8FA] border-[#E5E7EB] text-[#374151] @[34rem]:text-[#9CA3AF] hover:bg-[#F1F3F5]"} ${updateMutation.isPending && updatingSetIdx === idx ? "opacity-50 cursor-not-allowed" : ""}`}
                             >
                               {updateMutation.isPending && updatingSetIdx === idx ? (
-                                <Loader2 className="h-5 w-5 animate-spin" />
+                                <Loader2 className="h-5 w-5 animate-spin shrink-0" />
                               ) : isCompleted ? (
-                                <Check size={20} strokeWidth={3} />
+                                <Check size={20} strokeWidth={3} className="shrink-0" />
                               ) : (
-                                <div className="h-4 w-4 rounded-full border-2 border-[#9CA3AF]" />
+                                <div className="h-4 w-4 rounded-full border-2 border-[#9CA3AF] shrink-0" />
                               )}
+                              <span aria-hidden="true" className="text-xs font-bold leading-tight text-center @[34rem]:hidden">
+                                {isCompleted ? `Set ${set.setNumber} completed` : `Complete set ${set.setNumber}`}
+                              </span>
                             </button>
                           </div>
                         </div>
 
-                        <div className="px-3 sm:px-4 pb-2">
-                          <div className="flex items-center justify-between gap-2 pl-[2.25rem] sm:pl-[2.75rem]">
+                        <div className="pt-2.5 @[34rem]:pt-1.5 @[34rem]:pl-[2.75rem]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <button
                               type="button"
                               onClick={() => toggleRirControl(safeExerciseIndex, set.setNumber)}
                               aria-expanded={isRirExpanded}
                               data-testid={`toggle-rir-${set.setNumber}`}
-                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] transition"
+                              className="inline-flex min-h-[44px] @[34rem]:min-h-[36px] flex-wrap items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] transition text-left"
                             >
                               <span>{typeof set.rir === "number" ? `RIR ${set.rir}` : "+ RIR (optional)"}</span>
                               <span className="text-[10px] opacity-70">{isRirExpanded ? "Hide" : "Edit"}</span>
@@ -1099,9 +1126,9 @@ export default function WorkoutSessionPage() {
                                 e.preventDefault();
                               }}
                               onClick={() => handleClearRepsDraft(safeExerciseIndex, set.setNumber, idx)}
-                              className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[11px] font-semibold text-[#374151] hover:bg-[#F1F3F5] hover:text-[#111827] active:bg-[#E5E7EB] transition disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="inline-flex min-h-[44px] @[34rem]:min-h-[36px] flex-wrap items-center justify-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[11px] font-semibold text-[#374151] hover:bg-[#F1F3F5] hover:text-[#111827] active:bg-[#E5E7EB] transition disabled:opacity-40 disabled:cursor-not-allowed"
                             >
-                              <X size={13} aria-hidden="true" />
+                              <X size={13} className="shrink-0" aria-hidden="true" />
                               <span>Clear set {idx + 1}</span>
                             </button>
                           </div>
@@ -1109,13 +1136,13 @@ export default function WorkoutSessionPage() {
                           {isRirExpanded && (
                             <div
                               data-testid={`rir-panel-${set.setNumber}`}
-                              className="mt-1.5 ml-[2.25rem] sm:ml-[2.75rem] rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-2.5 space-y-1.5"
+                              className="mt-2 rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-2.5 space-y-2"
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <label className="text-xs font-semibold text-[#374151]">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label className="text-xs font-semibold text-[#374151] break-words">
                                   RIR (0–10, optional)
                                 </label>
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <input
                                     type="text"
                                     inputMode="numeric"
@@ -1130,7 +1157,7 @@ export default function WorkoutSessionPage() {
                                     }
                                     onBlur={() => handleRirDraftBlur(safeExerciseIndex, set.setNumber)}
                                     disabled={isCompleted}
-                                    className={`w-16 rounded-lg h-9 text-center text-sm font-bold outline-none focus:ring-2 transition ${
+                                    className={`w-16 min-h-[44px] @[34rem]:min-h-[36px] rounded-lg text-center text-sm font-bold outline-none focus:ring-2 transition ${
                                       isRirInvalid
                                         ? "bg-red-50 text-red-900 border border-red-400 focus:ring-red-500"
                                         : "bg-white text-[#111827] border border-[#E5E7EB] focus:ring-cyan-500"
@@ -1141,18 +1168,18 @@ export default function WorkoutSessionPage() {
                                       type="button"
                                       onClick={() => handleRirDraftChange(safeExerciseIndex, set.setNumber, idx, "")}
                                       aria-label={`Clear set ${idx + 1} RIR`}
-                                      className="rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] font-semibold text-[#6B7280] hover:bg-[#F1F3F5]"
+                                      className="min-h-[44px] @[34rem]:min-h-[36px] rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#6B7280] hover:bg-[#F1F3F5]"
                                     >
                                       Clear
                                     </button>
                                   )}
                                 </div>
                               </div>
-                              <p id={rirHelperId} className="text-[11px] text-[#6B7280] leading-snug">
+                              <p id={rirHelperId} className="text-[11px] text-[#6B7280] leading-snug break-words">
                                 Reps In Reserve (0 = no more reps possible, 1 = 1 left, 2 = 2 left, up to 10). Leave blank if not tracked.
                               </p>
                               {isRirInvalid && (
-                                <p className="text-[11px] font-semibold text-red-600">
+                                <p className="text-[11px] font-semibold text-red-600 break-words">
                                   Enter a whole number from 0 to 10, or clear to omit.
                                 </p>
                               )}
@@ -1209,17 +1236,17 @@ export default function WorkoutSessionPage() {
                       key={idx}
                       type="button"
                       onClick={() => navigateToExercise(idx)}
-                      className={`w-full min-h-[52px] flex items-center justify-between px-5 py-3.5 text-left transition ${isCurrent ? "bg-cyan-50" : "hover:bg-[#F7F8FA]"}`}
+                      className={`w-full min-h-[52px] flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-left transition ${isCurrent ? "bg-cyan-50" : "hover:bg-[#F7F8FA]"}`}
                     >
-                      <div className="flex flex-col pr-4 min-w-0 flex-1">
-                        <span className={`text-sm font-bold truncate ${isCurrent ? "text-cyan-700" : "text-[#111827]"}`}>
+                      <div className="flex flex-col pr-2 min-w-0 flex-1">
+                        <span className={`text-sm font-bold break-words leading-snug ${isCurrent ? "text-cyan-700" : "text-[#111827]"}`}>
                           {ex.exerciseName}
                         </span>
                         <span className="text-xs font-medium text-[#6B7280] mt-0.5">
                           {ex.plannedSets} Sets
                         </span>
                       </div>
-                      <div className={`flex items-center justify-center border rounded-full h-8 px-3 shrink-0 ${isCurrent ? "bg-[#FFFFFF] border-cyan-200" : "bg-[#FFFFFF] border-[#E5E7EB]"}`}>
+                      <div className={`flex items-center justify-center border rounded-full min-h-[32px] px-3 shrink-0 ${isCurrent ? "bg-[#FFFFFF] border-cyan-200" : "bg-[#FFFFFF] border-[#E5E7EB]"}`}>
                         <span className="text-xs font-bold text-[#111827]">
                           {exSetsCompleted} <span className="text-[#9CA3AF]">/ {ex.plannedSets}</span>
                         </span>
@@ -1240,7 +1267,7 @@ export default function WorkoutSessionPage() {
           aria-labelledby="set-confirmation-title"
           className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 p-4"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-xl space-y-4">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-xl space-y-4">
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
                 <AlertTriangle size={20} />
@@ -1316,7 +1343,7 @@ export default function WorkoutSessionPage() {
                 void handleFinishWorkout();
               }}
               disabled={completeMutation.isPending || updateMutation.isPending}
-              className="w-full md:w-auto md:min-w-[280px] min-h-[48px] rounded-2xl bg-cyan-600 py-3 px-8 font-bold text-white shadow-sm transition hover:bg-cyan-700 active:scale-[0.98] disabled:opacity-50"
+              className="w-full md:w-auto md:min-w-[min(280px,100%)] min-h-[48px] rounded-2xl bg-cyan-600 py-3 px-4 sm:px-8 font-bold text-white shadow-sm transition hover:bg-cyan-700 active:scale-[0.98] disabled:opacity-50 leading-tight text-center"
             >
               {completeMutation.isPending ? "Finishing..." : "Finish Workout"}
             </button>

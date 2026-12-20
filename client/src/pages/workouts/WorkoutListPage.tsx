@@ -123,7 +123,7 @@ export default function WorkoutListPage() {
               <h2 className="text-xs font-bold tracking-wider text-cyan-600 uppercase mb-1">
                 Workout in Progress
               </h2>
-              <h3 className="text-lg font-bold text-[#111827] mb-1">
+              <h3 className="text-lg font-bold text-[#111827] mb-1 break-words [overflow-wrap:anywhere]">
                 {typeof activeWorkout.workout === 'object' && activeWorkout.workout ? activeWorkout.workout.name : "Active Session"}
               </h3>
               <p className="text-sm text-[#6B7280] mb-5">
@@ -211,17 +211,17 @@ export default function WorkoutListPage() {
                 </div>
               ) : (
                 <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm">
-                  <div className="flex justify-between items-start mb-1">
-                    <h3 className="text-xl font-bold text-[#111827]">
+                  <div className="flex flex-wrap justify-between items-start gap-2 mb-1">
+                    <h3 className="text-xl font-bold text-[#111827] min-w-0 break-words">
                       {schedule.workout?.name || "Scheduled Workout"}
                     </h3>
-                    <span className="text-[10px] font-bold px-2 py-1 bg-[#F1F3F5] text-[#6B7280] rounded">
+                    <span className="text-[10px] font-bold px-2 py-1 bg-[#F1F3F5] text-[#6B7280] rounded shrink-0">
                       W{schedule.currentWeek + 1} D{schedule.currentDay + 1}
                     </span>
                   </div>
 
                   {schedule.workout?.description && (
-                    <p className="text-sm text-[#6B7280] mb-5 line-clamp-2 mt-1">
+                    <p className="text-sm text-[#6B7280] mb-5 break-words mt-1">
                       {schedule.workout.description}
                     </p>
                   )}
@@ -292,11 +292,11 @@ export default function WorkoutListPage() {
                           {workout.name}
                         </h3>
                         {workout.description && (
-                          <p className="mt-1 text-xs text-[#6B7280] line-clamp-2">
+                          <p className="mt-1 text-xs text-[#6B7280] break-words leading-relaxed">
                             {workout.description}
                           </p>
                         )}
-                        <div className="mt-3 flex items-center gap-1.5 text-xs font-medium text-[#6B7280]">
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#6B7280]">
                           <span className="flex items-center justify-center bg-[#F1F3F5] px-2 py-0.5 rounded text-[#111827]">
                             {workout.exercises?.length || 0} exercises
                           </span>
@@ -308,10 +308,10 @@ export default function WorkoutListPage() {
                           <button
                             type="button"
                             onClick={() => navigate(`/workouts/session/${activeWorkout.id}`)}
-                            className="flex flex-1 min-w-[110px] items-center justify-center gap-2 rounded-xl bg-cyan-600 py-2 px-3 text-sm font-semibold text-white transition active:bg-cyan-700 hover:bg-cyan-500 min-h-[44px]"
+                            className="flex flex-1 min-w-0 items-center justify-center gap-2 rounded-xl bg-cyan-600 py-2 px-3 text-sm font-semibold text-white transition active:bg-cyan-700 hover:bg-cyan-500 min-h-[44px]"
                           >
-                            <Play size={16} className="fill-current" />
-                            Resume
+                            <Play size={16} className="fill-current shrink-0" />
+                            <span>Resume</span>
                           </button>
                         ) : (
                           <button
@@ -319,12 +319,12 @@ export default function WorkoutListPage() {
                             onClick={() => handleStartRoutine(workout.id || workout._id)}
                             disabled={startRoutineMutation.isPending || !!activeWorkout}
                             title={activeWorkout ? "A workout session is already in progress. Please resume or finish it first." : undefined}
-                            className="flex flex-1 min-w-[110px] items-center justify-center gap-2 rounded-xl bg-[#F1F3F5] py-2 px-3 text-sm font-semibold text-[#111827] transition active:bg-[#E5E7EB] hover:bg-[#E5E7EB] disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
+                            className="flex flex-1 min-w-0 items-center justify-center gap-2 rounded-xl bg-[#F1F3F5] py-2 px-3 text-sm font-semibold text-[#111827] transition active:bg-[#E5E7EB] hover:bg-[#E5E7EB] disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
                           >
-                            Start
+                            <span>Start</span>
                           </button>
                         )}
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         <Link
                           to={`/workouts/${workout.id}/edit`}
                           aria-label={`Edit ${workout.name}`}

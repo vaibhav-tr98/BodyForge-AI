@@ -77,47 +77,48 @@ export default function ProgramAnalyticsPage() {
       </div>
 
       {/* Adherence & Session Execution Grid */}
-      <div className="grid gap-3 sm:gap-4 grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4">
-        {/* Adherence % */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center gap-2 mb-2 text-[#6B7280]">
-            <Target size={18} className="text-cyan-600" />
-            <h3 className="font-bold text-xs uppercase tracking-wider">Adherence</h3>
+      <div className="@container">
+        <div className="grid gap-3 sm:gap-4 grid-cols-1 @[20rem]:grid-cols-2 lg:grid-cols-4">
+          {/* Adherence % */}
+          <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm flex flex-col justify-between min-w-0">
+            <div className="flex items-center gap-2 mb-2 text-[#6B7280]">
+              <Target size={18} className="text-cyan-600 shrink-0" />
+              <h3 className="font-bold text-xs uppercase tracking-wider break-words">Adherence</h3>
+            </div>
+            <div>
+              <p className={`text-3xl font-extrabold ${getAdherenceColor(percentage, scheduled)}`}>
+                {scheduled > 0 ? `${percentage}%` : "—"}
+              </p>
+              <p className="text-xs text-[#6B7280] mt-1.5 font-medium break-words">
+                {scheduled > 0
+                  ? `${completed} of ${scheduled} scheduled days completed`
+                  : "No elapsed scheduled days yet"}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className={`text-3xl font-extrabold ${getAdherenceColor(percentage, scheduled)}`}>
-              {scheduled > 0 ? `${percentage}%` : "—"}
-            </p>
-            <p className="text-xs text-[#6B7280] mt-1.5 font-medium">
-              {scheduled > 0
-                ? `${completed} of ${scheduled} scheduled days completed`
-                : "No elapsed scheduled days yet"}
-            </p>
-          </div>
-        </div>
 
-        {/* Scheduled Days */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center gap-2 mb-2 text-[#6B7280]">
-            <Clock size={18} className="text-indigo-500" />
-            <h3 className="font-bold text-xs uppercase tracking-wider">Scheduled</h3>
+          {/* Scheduled Days */}
+          <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm flex flex-col justify-between min-w-0">
+            <div className="flex items-center gap-2 mb-2 text-[#6B7280]">
+              <Clock size={18} className="text-indigo-500 shrink-0" />
+              <h3 className="font-bold text-xs uppercase tracking-wider break-words">Scheduled</h3>
+            </div>
+            <div>
+              <p className="text-3xl font-extrabold text-[#111827]">{scheduled}</p>
+              <p className="text-xs text-[#6B7280] mt-1.5 font-medium break-words">
+                Elapsed planned workout days
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-3xl font-extrabold text-[#111827]">{scheduled}</p>
-            <p className="text-xs text-[#6B7280] mt-1.5 font-medium">
-              Elapsed planned workout days
-            </p>
-          </div>
-        </div>
 
-        {/* Completed Sessions */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center gap-2 mb-2 text-[#6B7280]">
-            <CalendarCheck size={18} className="text-emerald-500" />
-            <h3 className="font-bold text-xs uppercase tracking-wider">Completed</h3>
-          </div>
-          <div>
-            <p className="text-3xl font-extrabold text-emerald-600">{completed}</p>
+          {/* Completed Sessions */}
+          <div className="rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 shadow-sm flex flex-col justify-between min-w-0">
+            <div className="flex items-center gap-2 mb-2 text-[#6B7280]">
+              <CalendarCheck size={18} className="text-emerald-500 shrink-0" />
+              <h3 className="font-bold text-xs uppercase tracking-wider break-words">Completed</h3>
+            </div>
+            <div>
+              <p className="text-3xl font-extrabold text-emerald-600">{completed}</p>
             <p className="text-xs text-[#6B7280] mt-1.5 font-medium">
               Sessions logged and verified
             </p>
@@ -138,6 +139,7 @@ export default function ProgramAnalyticsPage() {
               {missed === 0 && scheduled > 0 ? "Flawless streak! Zero missed days" : "Elapsed days without completed log"}
             </p>
           </div>
+        </div>
         </div>
       </div>
 
