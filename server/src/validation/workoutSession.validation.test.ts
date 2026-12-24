@@ -160,4 +160,85 @@ describe("Workout Session Validation", () => {
       expect(badResult.success).toBe(false);
     }
   });
+
+  it("accepts valid optional executionOrder values, omits null/undefined, and rejects invalid or duplicate orders", () => {
+    const validPayload = {
+      exercises: [
+        {
+          exerciseName: "Bench Press",
+          plannedSets: 3,
+          plannedReps: 8,
+          executionOrder: 1,
+          sets: [],
+        },
+        {
+          exerciseName: "Cable Fly",
+          plannedSets: 3,
+          plannedReps: 12,
+          executionOrder: null,
+          sets: [],
+        },
+        {
+          exerciseName: "Shoulder Press",
+          plannedSets: 3,
+          plannedReps: 10,
+          executionOrder: 2,
+          sets: [],
+        },
+        {
+          exerciseName: "Lateral Raise",
+          plannedSets: 3,
+          plannedReps: 15,
+          sets: [],
+        },
+      ],
+    };
+
+    const validResult = updateSessionSchema.safeParse(validPayload);
+    expect(validResult.success).toBe(true);
+    if (validResult.success) {
+      expect(validResult.data.exercises[0].executionOrder).toBe(1);
+      expect("executionOrder" in validResult.data.exercises[1]).toBe(false);
+      expect(validResult.data.exercises[2].executionOrder).toBe(2);
+      expect("executionOrder" in validResult.data.exercises[3]).toBe(false);
+    }
+
+    for (const badOrder of [0, -2, 1.5, "2"]) {
+      const badResult = updateSessionSchema.safeParse({
+        exercises: [
+          {
+            exerciseName: "Bench Press",
+            plannedSets: 3,
+            plannedReps: 8,
+            executionOrder: badOrder,
+            sets: [],
+          },
+        ],
+      });
+      expect(badResult.success).toBe(false);
+    }
+
+    const duplicateResult = updateSessionSchema.safeParse({
+      exercises: [
+        {
+          exerciseName: "Bench Press",
+          plannedSets: 3,
+          plannedReps: 8,
+          executionOrder: 1,
+          sets: [],
+        },
+        {
+          exerciseName: "Shoulder Press",
+          plannedSets: 3,
+          plannedReps: 10,
+          executionOrder: 1,
+          sets: [],
+        },
+      ],
+    });
+    expect(duplicateResult.success).toBe(false);
+    if (!duplicateResult.success) {
+      expect(duplicateResult.error.issues[0].message).toContain("Duplicate executionOrder");
+    }
+  });
 });

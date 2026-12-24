@@ -352,6 +352,55 @@ async function installMockApi(page: Page) {
       });
     }
 
+    if (pathname.startsWith("/api/progression/")) {
+      const exerciseName = decodeURIComponent(pathname.replace("/api/progression/", ""));
+      if (exerciseName.toLowerCase().includes("pull up")) {
+        return ok({
+          exerciseName,
+          recommendation: { weight: 0, sets: 3, minReps: 10, maxReps: 14 },
+          reason: "Great progress on reps. Increase your rep target while staying bodyweight.",
+          confidence: "medium",
+          basedOnSessions: 2,
+          latestPerformance: {
+            weight: 0,
+            setsCompleted: 2,
+            totalReps: 22,
+            sets: [
+              { setNumber: 1, weight: 0, reps: 12 },
+              { setNumber: 2, weight: 0, reps: 10 },
+            ],
+          },
+        });
+      }
+      if (exerciseName.toLowerCase().includes("cable fly")) {
+        return ok({
+          exerciseName,
+          recommendation: null,
+          reason: "No previous performance data for this exercise yet.",
+          confidence: "low",
+          basedOnSessions: 0,
+          latestPerformance: null,
+        });
+      }
+      return ok({
+        exerciseName,
+        recommendation: { weight: 62.5, sets: 3, minReps: 10, maxReps: 12 },
+        reason: "Your estimated strength improved compared with the previous session.",
+        confidence: "high",
+        basedOnSessions: 5,
+        latestPerformance: {
+          weight: 60,
+          setsCompleted: 3,
+          totalReps: 33,
+          sets: [
+            { setNumber: 1, weight: 60, reps: 12 },
+            { setNumber: 2, weight: 60, reps: 11 },
+            { setNumber: 3, weight: 60, reps: 10 },
+          ],
+        },
+      });
+    }
+
     if (pathname.startsWith("/api/analytics/workout-activity")) {
       return ok({ totalWorkouts: 12, totalWorkoutDays: 9, calendar: [] });
     }
@@ -618,7 +667,7 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     expect((finishBox?.y ?? 0) + (finishBox?.height ?? 0)).toBeLessThanOrEqual(641);
 
     // Simulate soft keyboard viewport height reduction while focusing reps input
-    await page.locator('input[aria-label="Set 2 reps"]').focus();
+    await page.getByTestId("reps-input-0-2").focus();
     await page.setViewportSize({ width: 320, height: 340 });
     await page.waitForTimeout(180);
     await assertNoHorizontalOverflow(page, "LiveWorkout keyboard open @ 320x340");
@@ -892,12 +941,12 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     await waitForPageSettled(page);
 
     // Per-set previous performance rendering (not aggregate 36)
-    await expect(page.getByTestId("previous-set-1")).toHaveText("20.5 × 15");
-    await expect(page.getByTestId("previous-set-2")).toHaveText("20.5 × 12");
-    await expect(page.getByTestId("previous-set-3")).toHaveText("20.5 × 9");
+    await expect(page.getByTestId("previous-set-0-1")).toHaveText("20.5 × 15");
+    await expect(page.getByTestId("previous-set-0-2")).toHaveText("20.5 × 12");
+    await expect(page.getByTestId("previous-set-0-3")).toHaveText("20.5 × 9");
 
     // Numeric text input selects existing value on focus and replaces 15 -> 8 directly
-    const set1Reps = page.locator('input[aria-label="Set 1 reps"]');
+    const set1Reps = page.getByTestId("reps-input-0-1");
     await expect(set1Reps).toHaveAttribute("type", "text");
     await expect(set1Reps).toHaveAttribute("inputmode", "numeric");
     await set1Reps.click();
@@ -910,7 +959,7 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     await expect(set1Reps).toHaveValue("8");
 
     // Clearing Set 2 temporarily leaves "" (not 1), rejects invalid chars, and blocks completing while blank
-    const set2Reps = page.locator('input[aria-label="Set 2 reps"]');
+    const set2Reps = page.getByTestId("reps-input-0-2");
     await set2Reps.click();
     await page.keyboard.press("Backspace");
     await expect(set2Reps).toHaveValue("");
@@ -919,12 +968,12 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     await expect(set2Reps).toHaveValue("");
 
     const patchCountBeforeBlockedComplete = savedPayloads.length;
-    await page.getByRole("button", { name: "Mark set 2 as complete" }).click();
+    await page.getByTestId("complete-set-0-2").click();
     expect(savedPayloads.length).toBe(patchCountBeforeBlockedComplete);
 
     // Optional RIR entry on Set 1
-    await page.getByTestId("toggle-rir-1").click();
-    const set1Rir = page.locator('input[aria-label="Set 1 RIR"]');
+    await page.getByTestId("toggle-rir-0-1").click();
+    const set1Rir = page.getByTestId("rir-input-0-1");
     await expect(set1Rir).toBeVisible();
     await set1Rir.fill("2");
     await expect(set1Rir).toHaveValue("2");
@@ -933,7 +982,7 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     await set2Reps.click();
     await page.keyboard.type("108");
     await expect(set2Reps).toHaveValue("108");
-    await page.getByRole("button", { name: "Mark set 2 as complete" }).click();
+    await page.getByTestId("complete-set-0-2").click();
     await expect(page.getByRole("dialog")).toContainText("Unusual performance detected");
     await page.getByRole("button", { name: "Yes, I completed this set" }).click();
 
@@ -942,16 +991,13 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
     expect(savedPayloads[0].exercises[0].sets[1]).toMatchObject({ reps: 108, completed: true });
 
     // Adding Set 4 shows em dash for missing historical set
-    await page.getByRole("button", { name: "+ Add Set" }).click();
-    await expect(page.getByTestId("previous-set-4")).toHaveText("—");
+    await page.getByTestId("add-set-0").click();
+    await expect(page.getByTestId("previous-set-0-4")).toHaveText("—");
 
-    // Switching exercises preserves Set 1's edited 8 and renders bodyweight previous sets
-    await page.getByRole("button", { name: "Next exercise" }).click();
-    await expect(page.getByTestId("previous-set-1")).toHaveText("BW × 12");
-    await expect(page.getByTestId("previous-set-2")).toHaveText("BW × 10");
-
-    await page.getByRole("button", { name: "Previous exercise" }).click();
-    await expect(page.locator('input[aria-label="Set 1 reps"]')).toHaveValue("8");
+    // Second exercise is simultaneously visible in the scrollable workspace with bodyweight previous sets
+    await expect(page.getByTestId("previous-set-1-1")).toHaveText("BW × 12");
+    await expect(page.getByTestId("previous-set-1-2")).toHaveText("BW × 10");
+    await expect(page.getByTestId("reps-input-0-1")).toHaveValue("8");
   });
 
   test("Mobile beta milestone: Coach non-overlapping Latest messages, Progress CTA, and Activity filters", async ({
@@ -1284,8 +1330,8 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
         await page.setViewportSize({ width, height: width === 320 ? 640 : 800 });
         await assertNoHorizontalOverflow(page, `Reps clear control @ ${width}px`);
 
-        const repsBox = await page.locator('input[aria-label="Set 1 reps"]').boundingBox();
-        const clearBox = await page.getByRole("button", { name: "Clear reps for set 1" }).boundingBox();
+        const repsBox = await page.getByTestId("reps-input-0-1").boundingBox();
+        const clearBox = await page.getByTestId("clear-reps-0-1").boundingBox();
         expect(repsBox).not.toBeNull();
         expect(clearBox).not.toBeNull();
         expect(clearBox!.height).toBeGreaterThanOrEqual(44);
@@ -1299,13 +1345,13 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
       }
 
       // Scenario A: Set 1 starts with "18" -> simulate Android collapsing cursor at end -> tap Clear -> stays focused -> type "8" -> "8"
-      const set1Reps = page.locator('input[aria-label="Set 1 reps"]');
-      const clearSet1 = page.getByRole("button", { name: "Clear reps for set 1" });
+      const set1Reps = page.getByTestId("reps-input-0-1");
+      const clearSet1 = page.getByTestId("clear-reps-0-1");
       await expect(set1Reps).toHaveValue("18");
       await set1Reps.tap();
 
       await page.evaluate(() => {
-        const input = document.querySelector('input[aria-label="Set 1 reps"]') as HTMLInputElement | null;
+        const input = document.querySelector('[data-testid="reps-input-0-1"]') as HTMLInputElement | null;
         if (!input) throw new Error("Set 1 reps input not found");
         // Simulate Android WebView soft-keyboard dropping the initial selection to caret at end
         input.setSelectionRange(input.value.length, input.value.length);
@@ -1320,7 +1366,7 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
 
       const focusCheckA = await page.evaluate(() => ({
         blurCount: (window as unknown as { __set1BlurCount: number }).__set1BlurCount,
-        isActive: document.activeElement?.getAttribute("aria-label") === "Set 1 reps",
+        isActive: document.activeElement?.getAttribute("data-testid") === "reps-input-0-1",
       }));
       expect(focusCheckA.blurCount).toBe(0);
       expect(focusCheckA.isActive).toBe(true);
@@ -1330,18 +1376,18 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
       await expect(set1Reps).toHaveValue("8");
 
       // Scenario B: Set 2 starts with "15" -> tap Clear -> survive React re-render -> type "12"
-      const set2Reps = page.locator('input[aria-label="Set 2 reps"]');
-      const clearSet2 = page.getByRole("button", { name: "Clear reps for set 2" });
+      const set2Reps = page.getByTestId("reps-input-0-2");
+      const clearSet2 = page.getByTestId("clear-reps-0-2");
       await expect(set2Reps).toHaveValue("15");
       await set2Reps.tap();
       await clearSet2.tap();
       await expect(set2Reps).toHaveValue("");
 
       // Trigger React re-render via RIR toggle; Set 2 empty draft must survive without reverting to 15
-      await page.getByTestId("toggle-rir-1").tap();
-      await expect(page.getByTestId("rir-panel-1")).toBeVisible();
+      await page.getByTestId("toggle-rir-0-1").tap();
+      await expect(page.getByTestId("rir-panel-0-1")).toBeVisible();
       await expect(set2Reps).toHaveValue("");
-      await page.getByTestId("toggle-rir-1").tap();
+      await page.getByTestId("toggle-rir-0-1").tap();
 
       await set2Reps.tap();
       await clearSet2.tap();
@@ -1349,8 +1395,8 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
       await expect(set2Reps).toHaveValue("12");
 
       // Scenario C: Clear Set 3 ("18") -> Save & Complete blocked -> enter "9" -> Save persists [8, 12, 9]
-      const set3Reps = page.locator('input[aria-label="Set 3 reps"]');
-      const clearSet3 = page.getByRole("button", { name: "Clear reps for set 3" });
+      const set3Reps = page.getByTestId("reps-input-0-3");
+      const clearSet3 = page.getByTestId("clear-reps-0-3");
       await set3Reps.tap();
       await clearSet3.tap();
       await expect(set3Reps).toHaveValue("");
@@ -1358,16 +1404,16 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
 
       const patchesBeforeBlocked = savedPayloads.length;
       await page.getByRole("button", { name: "Save" }).tap();
-      await page.getByRole("button", { name: "Mark set 3 as complete" }).tap();
+      await page.getByTestId("complete-set-0-3").tap();
       expect(savedPayloads.length).toBe(patchesBeforeBlocked);
 
       await clearSet3.tap();
       await page.keyboard.type("9");
       await expect(set3Reps).toHaveValue("9");
 
-      // Survives switching exercises and returning
-      await page.getByRole("button", { name: "Next exercise" }).tap();
-      await page.getByRole("button", { name: "Previous exercise" }).tap();
+      // Scroll to Exercise 2 card and back without losing Exercise 1 edits
+      await page.getByTestId("mobile-overview-nav-1").tap();
+      await page.getByTestId("mobile-overview-nav-0").tap();
       await expect(set1Reps).toHaveValue("8");
       await expect(set2Reps).toHaveValue("12");
       await expect(set3Reps).toHaveValue("9");
@@ -1379,7 +1425,7 @@ test.describe("Cross-Device Responsive Layout Matrix", () => {
       expect(latestPayload.exercises[0].sets.map((s) => s.reps)).toEqual([8, 12, 9]);
 
       // Completed set disables its Clear control
-      await page.getByRole("button", { name: "Mark set 1 as complete" }).tap();
+      await page.getByTestId("complete-set-0-1").tap();
       await expect(clearSet1).toBeDisabled();
     } finally {
       await context.close();
@@ -1518,10 +1564,10 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
 
               for (const setNum of [1, 2]) {
                 const selectors: Array<[string, string]> = [
-                  [`Set ${setNum} weight`, `input[aria-label="Set ${setNum} weight"]`],
-                  [`Set ${setNum} reps`, `input[aria-label="Set ${setNum} reps"]`],
-                  [`Clear set ${setNum}`, `button[aria-label="Clear reps for set ${setNum}"]`],
-                  [`Complete set ${setNum}`, `button[aria-label^="Mark set ${setNum} as "]`],
+                  [`Set ${setNum} weight`, `[data-testid="weight-input-0-${setNum}"]`],
+                  [`Set ${setNum} reps`, `[data-testid="reps-input-0-${setNum}"]`],
+                  [`Clear set ${setNum}`, `[data-testid="clear-reps-0-${setNum}"]`],
+                  [`Complete set ${setNum}`, `[data-testid="complete-set-0-${setNum}"]`],
                 ];
                 const boxes = selectors
                   .map(([name, sel]) => {
@@ -1619,7 +1665,7 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
       await assertNoHorizontalOverflow(touchPage, "Workout session 320px @ 200%");
 
       // Scroll bottom-most "+ Add Set" button into view and verify Finish bar does not obscure it
-      const addSetBtn = touchPage.getByRole("button", { name: "+ Add Set" });
+      const addSetBtn = touchPage.getByTestId("add-set-0");
       await addSetBtn.scrollIntoViewIfNeeded();
       await touchPage.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await touchPage.waitForTimeout(100);
@@ -1630,10 +1676,10 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
       expect(addSetBox!.y + addSetBox!.height).toBeLessThanOrEqual(finishBtnBox!.y + 1);
 
       // Verify Clear reps interaction still cleanly turns 18 -> empty -> 8 at 320px @ 200%
-      const set1Reps = touchPage.locator('input[aria-label="Set 1 reps"]');
-      const clearSet1 = touchPage.getByRole("button", { name: "Clear reps for set 1" });
+      const set1Reps = touchPage.getByTestId("reps-input-0-1");
+      const clearSet1 = touchPage.getByTestId("clear-reps-0-1");
       await touchPage.evaluate(() => {
-        document.querySelector('input[aria-label="Set 1 reps"]')?.scrollIntoView({ block: "center" });
+        document.querySelector('[data-testid="reps-input-0-1"]')?.scrollIntoView({ block: "center" });
       });
       await expect(set1Reps).toHaveValue("18");
       await set1Reps.tap();
@@ -1646,5 +1692,133 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
     } finally {
       await context.close();
     }
+  });
+
+  test("Flexible workout workspace supports out-of-order execution, persistence across reload, non-blocking progression errors, and mobile wrapping", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    let persistedSession = {
+      id: "session-flex-1",
+      _id: "session-flex-1",
+      workout: { _id: "workout-flex", id: "workout-flex", name: "Push Flexible" },
+      status: "active",
+      startedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      updatedAt: "2026-12-24T08:00:00.000Z",
+      exercises: [
+        { exerciseName: "Bench Press", plannedSets: 2, plannedReps: 18, plannedWeight: 60, sets: [] as Array<{ setNumber: number; weight: number; reps: number; completed: boolean; rir?: number }> },
+        { exerciseName: "Incline Dumbbell Press", plannedSets: 2, plannedReps: 10, plannedWeight: 25, sets: [] },
+        { exerciseName: "Cable Fly", plannedSets: 2, plannedReps: 15, plannedWeight: 12.5, sets: [] },
+        { exerciseName: "Shoulder Press", plannedSets: 2, plannedReps: 12, plannedWeight: 40, sets: [] },
+        { exerciseName: "Lateral Raise", plannedSets: 2, plannedReps: 15, plannedWeight: 8, sets: [] },
+        { exerciseName: "Triceps Pushdown", plannedSets: 2, plannedReps: 15, plannedWeight: 20, sets: [] },
+      ],
+    };
+    let patchRequests = 0;
+
+    await page.route("**/api/workout-sessions/session-flex-1", async (route) => {
+      if (route.request().method() === "PATCH") {
+        patchRequests += 1;
+        const body = route.request().postDataJSON() as { exercises: typeof persistedSession.exercises };
+        persistedSession = {
+          ...persistedSession,
+          exercises: body.exercises,
+          updatedAt: `2026-12-24T08:0${patchRequests}:00.000Z`,
+        };
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: { session: persistedSession } }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: { session: persistedSession } }),
+      });
+    });
+
+    // Simulate progression API failure specifically for Shoulder Press; logging must stay completely unblocked
+    await page.route("**/api/progression/Shoulder%20Press**", async (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ success: false, message: "Progression service unavailable" }),
+      })
+    );
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/workouts/session/session-flex-1", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    // All 6 cards rendered simultaneously without Previous/Next wizard buttons
+    await expect(page.getByRole("button", { name: "Previous exercise" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Next exercise" })).toHaveCount(0);
+    for (let i = 0; i < 6; i++) {
+      await expect(page.getByTestId(`exercise-card-${i}`)).toBeVisible();
+    }
+    await expect(page.getByTestId("rest-timer")).toHaveCount(1);
+
+    // Progression cards show real weighted target, no-history state, and non-blocking error state
+    await expect(page.getByTestId("exercise-card-0").getByTestId("progression-target-card")).toContainText("62.5 kg");
+    await expect(page.getByTestId("exercise-card-0").getByTestId("progression-target-confidence")).toContainText("Confidence: High");
+    await expect(page.getByTestId("exercise-card-2").getByTestId("progression-target-empty")).toContainText("No history yet");
+    await expect(page.getByTestId("exercise-card-3").getByTestId("progression-target-error")).toContainText("unavailable right now");
+
+    // Scrolling/navigating via mobile overview must NOT trigger PATCH or assign executionOrder
+    await page.getByTestId("mobile-overview-nav-3").click();
+    expect(patchRequests).toBe(0);
+    await expect(page.getByTestId("exercise-order-3")).toHaveText("Planned #4");
+
+    // Start Exercise 1 (Planned #1 · Performed #1) and verify Clear reps 18 -> Clear -> 8
+    await page.getByTestId("mobile-overview-nav-0").click();
+    await page.getByTestId("clear-reps-0-1").click();
+    await page.getByTestId("reps-input-0-1").type("8");
+    await page.getByTestId("complete-set-0-1").click();
+    await expect(page.getByTestId("exercise-order-0")).toContainText("Planned #1 · Performed #1");
+
+    // Jump to Exercise 4 (Shoulder Press, whose progression API errored!) and log Set 1 -> Performed #2
+    await page.getByTestId("mobile-overview-nav-3").click();
+    await page.getByTestId("clear-reps-3-1").click();
+    await page.getByTestId("reps-input-3-1").type("10");
+    await page.getByTestId("complete-set-3-1").click();
+    await expect(page.getByTestId("exercise-order-3")).toContainText("Planned #4 · Performed #2");
+
+    // Exercise 6 (last exercise) Clear 15 -> 12 -> Performed #3
+    await page.getByTestId("mobile-overview-nav-5").click();
+    await page.getByTestId("clear-reps-5-1").click();
+    await page.getByTestId("reps-input-5-1").type("12");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("exercise-order-5")).toContainText("Planned #6 · Performed #3");
+
+    // Return to Exercise 1 and confirm values & order #1 remained intact
+    await page.getByTestId("mobile-overview-nav-0").click();
+    await expect(page.getByTestId("reps-input-0-1")).toHaveValue("8");
+    await expect(page.getByTestId("exercise-order-0")).toContainText("Planned #1 · Performed #1");
+
+    // Reload page and confirm persisted executionOrder + set values restored cleanly
+    await expect.poll(() => patchRequests).toBeGreaterThanOrEqual(3);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    await expect(page.getByTestId("exercise-order-0")).toContainText("Planned #1 · Performed #1");
+    await expect(page.getByTestId("exercise-order-3")).toContainText("Planned #4 · Performed #2");
+    await expect(page.getByTestId("exercise-order-5")).toContainText("Planned #6 · Performed #3");
+    await expect(page.getByTestId("exercise-order-1")).toHaveText("Planned #2");
+    await expect(page.getByTestId("reps-input-0-1")).toHaveValue("8");
+    await expect(page.getByTestId("reps-input-3-1")).toHaveValue("10");
+    await expect(page.getByTestId("reps-input-5-1")).toHaveValue("12");
+
+    // Verify clean wrapping and zero horizontal overflow across 320px, 360px, 393px, and 412px (plus 200% font scale)
+    for (const width of [320, 360, 393, 412]) {
+      await page.setViewportSize({ width, height: 800 });
+      await assertNoHorizontalOverflow(page, `Flexible workspace @ ${width}px (100%)`);
+    }
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "32px";
+    });
+    await assertNoHorizontalOverflow(page, "Flexible workspace @ 320px (200%)");
   });
 });

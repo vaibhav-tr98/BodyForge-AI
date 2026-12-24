@@ -93,6 +93,7 @@ export interface SessionExercise {
   plannedSets: number;
   plannedReps: number;
   plannedWeight?: number;
+  executionOrder?: number;
   progressionInsight?: {
     reason: string;
     previousWeight?: number;

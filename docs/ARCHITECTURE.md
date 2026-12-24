@@ -306,3 +306,27 @@ The same React + TypeScript + Vite SPA powers both the deployed browser PWA and 
    - Verified automatically across **4 mobile viewport widths** (`320px`, `360px`, `393px`, `412px`) × **5 root typography scales** (`100%` / `16px`, `125%` / `20px`, `150%` / `24px`, `175%` / `28px`, `200%` / `32px`) covering the 10 primary application routes (`/dashboard`, `/workouts`, `/workouts/session/session-1`, `/workouts/history`, `/activities`, `/coach`, `/nutrition`, `/progress`, `/programs`, `/profile`).
 4. **Known Platform Limitations:**
    - Synthetic Chromium root `html { font-size }` scaling in Playwright verifies proportional CSS `rem` and container-query reflow cleanly, but it is an approximation and not a replacement for Android native WebView verification (where OEM font-size settings combined with Android Display Size may interact with `px`-denominated utility sizes or platform keyboard insets). True on-device Android emulator verification requires an environment with Android SDK / `adb` installed.
+
+---
+
+## 11. Flexible Workout Session Workspace & Progression Target Architecture
+
+1. **Planned Order vs. Actual Execution Order:**
+   - `WorkoutSession.exercises` remains strictly in the original **planned order** defined by the workout template; the backend and frontend never reorder the array to reflect execution sequence.
+   - Each `SessionExercise` carries an optional `executionOrder?: number` (`>= 1`, positive integer). `undefined` indicates the exercise has not yet been started.
+   - `executionOrder` is assigned client-side via `ensureExerciseExecutionOrder()` on the first meaningful set-editing action (weight update, valid reps entry, valid RIR entry/clearing of an existing value, adding a set, or completing/toggling a set). Subsequent edits preserve the original number, returning to a prior exercise never changes its order, and passive actions (scrolling, viewing, or clicking overview navigation links) never trigger saves or assign an execution order.
+   - Cards display both concepts explicitly (e.g., `Planned #4 · Performed #2`) alongside `Not Started` / `In Progress` / `Completed` status indicators.
+2. **Persistence, Validation & Backward Compatibility:**
+   - **Mongoose (`server/src/models/WorkoutSession.ts`):** `executionOrder` is optional (`min: 1`, integer validator). Existing historical and active documents without `executionOrder` remain valid without migration.
+   - **Zod (`server/src/validation/workoutSession.validation.ts`):** Validates optional positive integer `executionOrder` (omitting `null`/`undefined` cleanly like `rir`) and rejects duplicate `executionOrder` values within the same session update payload via `superRefine`.
+   - **DTO & Service (`server/src/services/workoutSession.service.ts`):** `startSession` leaves `executionOrder` omitted; `updateSession` sanitizes valid integers; `toWorkoutSessionResponse` emits `executionOrder` only when present as a valid positive integer.
+3. **Multi-Exercise Session State & Set Isolation (`WorkoutSessionPage.tsx`):**
+   - Replaces the single-exercise `currentExerciseIndex` wizard and auto-advance timer with a vertically scrollable workspace rendering every planned exercise card simultaneously, keeping all set controls independently accessible alongside a single shared `RestTimer`.
+   - All set handlers accept explicit `exerciseIndex` parameters. Draft maps (`repsDrafts`, `rirDrafts`, `expandedRirKeys`), input focus refs (`repsInputRefs`), anomaly confirmation memory, saving indicators (`getSetActionKey(exerciseIndex, setIdx)`), and pending confirmation dialogs isolate state strictly per exercise and set. Rapid completion detection compares consecutive completions within the same exercise so moving to another exercise never triggers a false warning.
+   - Clear reps (`onPointerDown`/`onMouseDown` `preventDefault`, explicit draft clearing, `preventScroll` refocus) and per-set `previousSets` snapshots / optional RIR are preserved across all cards.
+   - Finishing a workout validates drafts across every exercise without silently marking skipped exercises complete, preserving the existing backend completion policy.
+4. **Deterministic Progression Target Presentation (`ProgressionTargetPreview.tsx`):**
+   - Placed directly beneath each exercise card header and above its set-tracking controls, reusing the deterministic database-backed `GET /api/progression/:exerciseName` endpoint via React Query (`staleTime: 5 min`, `refetchOnWindowFocus: false`, `refetchOnMount: false`, `retry: 1`). No LLM calls or duplicate progression algorithms are introduced.
+   - Renders target weight (`Bodyweight` instead of `0 kg`), sets × rep range, confidence (`Low`/`Medium`/`High`), historical session count, human-readable rationale, and previous performance (per-set breakdown when available, explicit total reps otherwise). No-history responses provide baseline starting guidance without fabricated weights; loading uses a compact skeleton; API errors degrade to a non-blocking unavailable message so set logging continues uninterrupted.
+5. **Offline Queue & Concurrency Guarantees:**
+   - Reuses the existing IndexedDB queue (`client/src/lib/syncQueue.ts`) scoped to `userId` and `sessionId`, preserving `executionOrder` across offline queuing, update coalescing (retaining the original `expectedUpdatedAt` and rotating `Idempotency-Key`), and replay. Concurrency conflicts (`409 ERR_CONCURRENCY_CONFLICT`) remain surfaced and recoverable. Progression fetches may require connectivity and never block offline logging.

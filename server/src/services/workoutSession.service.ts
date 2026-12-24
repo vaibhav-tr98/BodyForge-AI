@@ -27,6 +27,7 @@ export interface SafeWorkoutSessionExercise {
   plannedSets: number;
   plannedReps: number;
   plannedWeight?: number;
+  executionOrder?: number;
   progressionInsight?: {
     reason: string;
     previousWeight?: number;
@@ -67,6 +68,9 @@ const toWorkoutSessionResponse = (session: any): SafeWorkoutSession => {
       plannedSets: ex.plannedSets,
       plannedReps: ex.plannedReps,
       plannedWeight: ex.plannedWeight,
+      ...(typeof ex.executionOrder === "number" && Number.isInteger(ex.executionOrder) && ex.executionOrder >= 1
+        ? { executionOrder: ex.executionOrder }
+        : {}),
       progressionInsight: ex.progressionInsight ? {
         reason: ex.progressionInsight.reason,
         previousWeight: ex.progressionInsight.previousWeight,
@@ -261,29 +265,42 @@ class WorkoutSessionService {
       return rest;
     };
 
+    const sanitizeExecutionOrder = <T extends { executionOrder?: number | null }>(
+      item: T
+    ): Omit<T, "executionOrder"> & { executionOrder?: number } => {
+      const { executionOrder, ...rest } = item;
+      if (typeof executionOrder === "number" && Number.isInteger(executionOrder) && executionOrder >= 1) {
+        return { ...rest, executionOrder };
+      }
+      return rest;
+    };
+
     const sanitizedExercises = Array.isArray(data.exercises)
-      ? data.exercises.map((ex) => ({
-          ...ex,
-          ...(ex.progressionInsight
-            ? {
-                progressionInsight: {
-                  ...ex.progressionInsight,
-                  ...(Array.isArray(ex.progressionInsight.previousSets)
-                    ? {
-                        previousSets: ex.progressionInsight.previousSets.map((prevSet) =>
-                          sanitizeRirContainer(prevSet as { setNumber: number; weight: number; reps: number; rir?: number | null })
-                        ),
-                      }
-                    : {}),
-                },
-              }
-            : {}),
-          sets: Array.isArray(ex.sets)
-            ? ex.sets.map((set) =>
-                sanitizeRirContainer(set as { setNumber: number; weight: number; reps: number; completed: boolean; rir?: number | null })
-              )
-            : ex.sets,
-        }))
+      ? data.exercises.map((ex) => {
+          const cleanExercise = sanitizeExecutionOrder(ex as typeof ex & { executionOrder?: number | null });
+          return {
+            ...cleanExercise,
+            ...(cleanExercise.progressionInsight
+              ? {
+                  progressionInsight: {
+                    ...cleanExercise.progressionInsight,
+                    ...(Array.isArray(cleanExercise.progressionInsight.previousSets)
+                      ? {
+                          previousSets: cleanExercise.progressionInsight.previousSets.map((prevSet) =>
+                            sanitizeRirContainer(prevSet as { setNumber: number; weight: number; reps: number; rir?: number | null })
+                          ),
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
+            sets: Array.isArray(cleanExercise.sets)
+              ? cleanExercise.sets.map((set) =>
+                  sanitizeRirContainer(set as { setNumber: number; weight: number; reps: number; completed: boolean; rir?: number | null })
+                )
+              : cleanExercise.sets,
+          };
+        })
       : data.exercises;
 
     const updatedSession = await workoutSessionRepository.updateSession(sessionId, userId, {

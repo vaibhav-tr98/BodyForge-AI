@@ -22,6 +22,14 @@ If you are developing a production application, we recommend updating the config
 - **Allow natural wrapping:** Use `min-w-0`, `flex-wrap`, `break-words`, and `min-h-*` rather than `truncate`, `whitespace-nowrap`, `line-clamp-*`, or fixed heights on essential interactive controls and data summaries.
 - **Matrix verification:** Run `npx playwright test e2e/responsive.spec.ts` to test `320px`, `360px`, `393px`, and `412px` viewports across `100%`–`200%` font scales. Note that Chromium root-font scaling approximates `rem` scaling and does not substitute for live Android WebView / Display Size testing on a physical device or AVD.
 
+## Flexible Workout Workspace & Progression Targets
+
+- **All-exercise scrollable workspace:** `WorkoutSessionPage` renders every exercise in `session.exercises` simultaneously in planned order rather than behind a one-at-a-time Previous/Next wizard. Users can log sets in any order, skip temporarily, and return without auto-advancement or losing per-set drafts.
+- **Planned order vs. execution order:** `session.exercises` preserves the original planned order (`Planned #N`). Optional `executionOrder?: number` is assigned only on the first meaningful set-editing action (weight, valid reps, RIR, adding a set, or completing a set) and persisted via the existing `PATCH /api/workout-sessions/:id` API (`Planned #4 · Performed #2`). Scrolling or tapping overview navigation links only scrolls to the card without saving or assigning an order.
+- **Per-exercise isolation:** Reps drafts, RIR drafts, Clear reps focus refs, pending anomaly/rapid confirmation dialogs, and saving indicators (`${exerciseIndex}:${setIdx}`) are keyed per exercise and set.
+- **Deterministic progression targets:** Each card displays `ProgressionTargetPreview` directly below its header using the deterministic `GET /api/progression/:exerciseName` React Query cache (`staleTime: 5m`, `refetchOnMount: false`, `refetchOnWindowFocus: false`). Bodyweight exercises render `Bodyweight` instead of `0 kg`, missing history renders baseline guidance without fabricating weights, and API errors degrade gracefully without blocking set logging.
+- **Offline persistence:** Updates reuse the existing IndexedDB mutation queue (`src/lib/syncQueue.ts`) scoped to the authenticated user and session, preserving `executionOrder` across queuing, coalescing, and replay.
+
 ```js
 export default defineConfig([
   globalIgnores(['dist']),

@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, ChevronRight, X, Play, Pause, RotateCcw, Loader2, AlertTriangle, Clock, Trophy, CheckCircle, Dumbbell } from "lucide-react";
+import { Check, ChevronLeft, X, Play, Pause, RotateCcw, Loader2, AlertTriangle, Clock, Trophy, CheckCircle, Dumbbell } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { getWorkoutSession, updateWorkoutSession, completeWorkoutSession } from "../../services/workoutSession.service";
 import { useSessionSyncState, discardLocal } from "../../lib/syncQueue";
@@ -9,14 +9,17 @@ import { useAuth } from "../../context/AuthContext";
 import { getErrorMessage } from "../../services/api";
 import { useVisualViewportKeyboard } from "../../hooks/useVisualViewportKeyboard";
 import Loader from "../../components/ui/Loader";
+import ProgressionTargetPreview from "./components/ProgressionTargetPreview";
 import type { SessionSet, WorkoutSession } from "../../types";
 import {
-  applyValidRepsDraftsToSession,
   detectSetPerformanceAnomalies,
+  ensureExerciseExecutionOrder,
   getCurrentTimestampMs,
   getDisplayedRepsValue,
   getDisplayedRirValue,
   getExerciseSets,
+  getExerciseStatus,
+  getExerciseStatusLabel,
   getHttpErrorStatus,
   getLegacyPreviousSummary,
   getNormalizedValidDrafts,
@@ -24,6 +27,8 @@ import {
   getPreviousSetDisplay,
   getPreviousSetSnapshot,
   getRepsDraftKey,
+  getSetActionKey,
+  hasValidExecutionOrder,
   isAllowedRepsInput,
   isAllowedRirInput,
   isOfflineOrTransientNetworkError,
@@ -34,7 +39,26 @@ import {
   parseValidRepsDraft,
   validateSessionRepsDrafts,
   validateSessionRirDrafts,
+  type ExerciseExecutionStatus,
 } from "../../utils/workoutSession";
+
+const STATUS_BADGE_CLASSES: Record<ExerciseExecutionStatus, string> = {
+  not_started: "bg-white/10 text-gray-200 border-white/20",
+  in_progress: "bg-cyan-500/20 text-cyan-200 border-cyan-400/40",
+  completed: "bg-emerald-500/20 text-emerald-200 border-emerald-400/40",
+};
+
+const OVERVIEW_ITEM_CLASSES: Record<ExerciseExecutionStatus, string> = {
+  not_started: "bg-[#FFFFFF] border-[#E5E7EB] text-[#111827] hover:bg-[#F7F8FA]",
+  in_progress: "bg-cyan-50 border-cyan-200 text-cyan-900 hover:bg-cyan-100/70",
+  completed: "bg-emerald-50 border-emerald-200 text-emerald-900 hover:bg-emerald-100/70",
+};
+
+const OVERVIEW_PILL_CLASSES: Record<ExerciseExecutionStatus, string> = {
+  not_started: "bg-[#FFFFFF] border-[#E5E7EB] text-[#374151]",
+  in_progress: "bg-[#FFFFFF] border-cyan-300 text-cyan-800",
+  completed: "bg-[#FFFFFF] border-emerald-300 text-emerald-800",
+};
 
 function WorkoutTimer({ startedAt }: { startedAt: string }) {
   const [elapsed, setElapsed] = useState(() => {
@@ -66,9 +90,9 @@ function WorkoutTimer({ startedAt }: { startedAt: string }) {
   const s = Math.floor(elapsed % 60);
 
   if (h > 0) {
-    return <>{h.toString().padStart(2, '0')}:{m.toString().padStart(2, '0')}:{s.toString().padStart(2, '0')}</>;
+    return <>{h.toString().padStart(2, "0")}:{m.toString().padStart(2, "0")}:{s.toString().padStart(2, "0")}</>;
   }
-  return <>{m.toString().padStart(2, '0')}:{s.toString().padStart(2, '0')}</>;
+  return <>{m.toString().padStart(2, "0")}:{s.toString().padStart(2, "0")}</>;
 }
 
 function RestTimer({ defaultSeconds = 90, autoStart = false }: { defaultSeconds?: number; autoStart?: boolean }) {
@@ -113,11 +137,9 @@ function RestTimer({ defaultSeconds = 90, autoStart = false }: { defaultSeconds?
     if (isActive) {
       setIsActive(false);
       setEndTime(null);
-    } else {
-      if (timeLeft > 0) {
-        setEndTime(Date.now() + timeLeft * 1000);
-        setIsActive(true);
-      }
+    } else if (timeLeft > 0) {
+      setEndTime(Date.now() + timeLeft * 1000);
+      setIsActive(true);
     }
   };
 
@@ -131,20 +153,24 @@ function RestTimer({ defaultSeconds = 90, autoStart = false }: { defaultSeconds?
   const secs = timeLeft % 60;
 
   return (
-    <div className="bg-[#FFFFFF] border-y border-[#E5E7EB] sm:border sm:rounded-2xl sm:mx-0 mt-6 p-4 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-3 min-w-0">
-      <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-        <div className="flex items-center justify-center h-[44px] w-[44px] sm:h-[48px] sm:w-[48px] shrink-0 rounded-full bg-cyan-50 text-cyan-600">
+    <div
+      data-testid="rest-timer"
+      className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 min-w-0"
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center justify-center h-[44px] w-[44px] shrink-0 rounded-full bg-cyan-50 text-cyan-600">
           <Clock size={20} />
         </div>
         <div className="flex flex-col min-w-0">
           <span className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider break-words">Rest Timer</span>
-          <span className={`text-2xl font-bold tabular-nums leading-none mt-1 ${timeLeft === 0 ? "text-emerald-500" : "text-[#111827]"}`}>
+          <span className={`text-xl sm:text-2xl font-bold tabular-nums leading-none mt-1 ${timeLeft === 0 ? "text-emerald-500" : "text-[#111827]"}`}>
             {mins.toString().padStart(2, "0")}:{secs.toString().padStart(2, "0")}
           </span>
         </div>
       </div>
       <div className="flex flex-wrap gap-2 min-w-0 max-w-full">
         <button
+          type="button"
           onClick={toggleTimer}
           aria-label={isActive ? "Pause timer" : "Play timer"}
           className="flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-[#F7F8FA] border border-[#E5E7EB] text-[#111827] hover:bg-[#F1F3F5] transition shadow-sm"
@@ -152,6 +178,7 @@ function RestTimer({ defaultSeconds = 90, autoStart = false }: { defaultSeconds?
           {isActive ? <Pause size={20} className="fill-current" /> : <Play size={20} className="fill-current ml-1" />}
         </button>
         <button
+          type="button"
           onClick={resetTimer}
           aria-label="Reset timer"
           className="flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-[#F7F8FA] border border-[#E5E7EB] text-[#6B7280] hover:bg-[#F1F3F5] transition shadow-sm"
@@ -159,6 +186,7 @@ function RestTimer({ defaultSeconds = 90, autoStart = false }: { defaultSeconds?
           <RotateCcw size={18} />
         </button>
         <button
+          type="button"
           onClick={() => { setIsActive(false); setEndTime(null); setTimeLeft(defaultSeconds); }}
           aria-label="Dismiss timer"
           className="flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-red-50 border border-red-100 text-red-500 hover:bg-red-100 transition shadow-sm"
@@ -176,7 +204,6 @@ export default function WorkoutSessionPage() {
   const syncState = useSessionSyncState(id || "");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
   const [editedSession, setEditedSession] = useState<WorkoutSession | null>(null);
   const [repsDrafts, setRepsDrafts] = useState<Record<string, string>>({});
   const [rirDrafts, setRirDrafts] = useState<Record<string, string>>({});
@@ -191,12 +218,12 @@ export default function WorkoutSessionPage() {
     validatedSession: WorkoutSession;
   } | null>(null);
   const [timerTrigger, setTimerTrigger] = useState(0);
-  const [updatingSetIdx, setUpdatingSetIdx] = useState<number | null>(null);
+  const [updatingSetKey, setUpdatingSetKey] = useState<string | null>(null);
   const isTogglingRef = useRef(false);
   const localSessionRef = useRef<WorkoutSession | null>(null);
   const repsDraftsRef = useRef<Record<string, string>>({});
   const rirDraftsRef = useRef<Record<string, string>>({});
-  const lastCompletedAtRef = useRef<number | null>(null);
+  const lastCompletedRef = useRef<{ exerciseIndex: number; atMs: number } | null>(null);
   const prevSessionIdRef = useRef<string | undefined>(id);
   const confirmedAnomalySignaturesRef = useRef<Record<string, string>>({});
   const lastSavedExercisesRef = useRef<{ sessionId: string; json: string } | null>(null);
@@ -245,7 +272,7 @@ export default function WorkoutSessionPage() {
   useEffect(() => {
     if (prevSessionIdRef.current !== id) {
       prevSessionIdRef.current = id;
-      lastCompletedAtRef.current = null;
+      lastCompletedRef.current = null;
       confirmedAnomalySignaturesRef.current = {};
     }
   }, [id]);
@@ -283,7 +310,7 @@ export default function WorkoutSessionPage() {
       } else {
         toast.error(getErrorMessage(err), { id: "failed-save-workout" });
       }
-    }
+    },
   });
 
   const completeMutation = useMutation({
@@ -300,7 +327,7 @@ export default function WorkoutSessionPage() {
       queryClient.invalidateQueries({ queryKey: ["programs"] });
 
       if (data.newPersonalRecords && data.newPersonalRecords.length > 0) {
-        data.newPersonalRecords.forEach(pr => {
+        data.newPersonalRecords.forEach((pr) => {
           const prType = pr.type === "weight" ? "Weight" : pr.type === "reps" ? "Reps" : "Volume";
           const unit = pr.type === "weight" || pr.type === "volume" ? "kg" : "reps";
           toast.success(
@@ -335,7 +362,7 @@ export default function WorkoutSessionPage() {
       } else {
         toast.error(getErrorMessage(err));
       }
-    }
+    },
   });
 
   if (isLoading || (!isError && !localSession)) {
@@ -376,14 +403,6 @@ export default function WorkoutSessionPage() {
     );
   }
 
-  const safeExerciseIndex = Math.min(currentExerciseIndex, localSession.exercises.length - 1);
-  const currentExercise = localSession.exercises[safeExerciseIndex];
-  const isFirstExercise = safeExerciseIndex === 0;
-  const isLastExercise = safeExerciseIndex === localSession.exercises.length - 1;
-  const legacyPreviousSummary = getLegacyPreviousSummary(currentExercise);
-
-  const activeSets = getExerciseSets(currentExercise);
-
   const getLatestSession = (): WorkoutSession => {
     const refSession = localSessionRef.current;
     if (refSession && refSession.id === localSession.id) {
@@ -395,7 +414,8 @@ export default function WorkoutSessionPage() {
   const cloneWithUpdatedExerciseSets = (
     base: WorkoutSession,
     exerciseIndex: number,
-    updater: (sets: SessionSet[], ex: WorkoutSession["exercises"][number]) => SessionSet[]
+    updater: (sets: SessionSet[], ex: WorkoutSession["exercises"][number]) => SessionSet[],
+    markStarted: boolean = false
   ): WorkoutSession => {
     const exercises = base.exercises.map((ex, idx) => {
       if (idx !== exerciseIndex) return ex;
@@ -405,7 +425,8 @@ export default function WorkoutSessionPage() {
         sets: updater(baseSets, ex),
       };
     });
-    return { ...base, exercises };
+    const updated = { ...base, exercises };
+    return markStarted ? ensureExerciseExecutionOrder(updated, exerciseIndex) : updated;
   };
 
   const commitLocalSession = (updater: (prev: WorkoutSession) => WorkoutSession): WorkoutSession => {
@@ -437,7 +458,18 @@ export default function WorkoutSessionPage() {
     return validateSessionRirDrafts(repsCheck.session, rirDraftsRef.current, target);
   };
 
-  const handleUpdateSet = (setIdx: number, field: keyof SessionSet, value: number | boolean) => {
+  const scrollToExerciseCard = (exerciseIndex: number) => {
+    if (typeof document === "undefined") return;
+    const card = document.getElementById(`exercise-card-${exerciseIndex}`);
+    card?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
+
+  const handleUpdateSet = (
+    exerciseIndex: number,
+    setIdx: number,
+    field: keyof SessionSet,
+    value: number | boolean
+  ) => {
     let finalValue = value;
     if (typeof value === "number") {
       if (field === "weight") {
@@ -448,8 +480,11 @@ export default function WorkoutSessionPage() {
     }
 
     commitLocalSession((prev) =>
-      cloneWithUpdatedExerciseSets(prev, safeExerciseIndex, (sets) =>
-        sets.map((s, idx) => (idx === setIdx ? { ...s, [field]: finalValue } : s))
+      cloneWithUpdatedExerciseSets(
+        prev,
+        exerciseIndex,
+        (sets) => sets.map((s, idx) => (idx === setIdx ? { ...s, [field]: finalValue } : s)),
+        true
       )
     );
   };
@@ -471,8 +506,11 @@ export default function WorkoutSessionPage() {
     const parsed = parseValidRepsDraft(rawValue);
     if (parsed !== null) {
       commitLocalSession((prev) =>
-        cloneWithUpdatedExerciseSets(prev, exerciseIndex, (sets) =>
-          sets.map((s, idx) => (idx === setIdx ? { ...s, reps: parsed } : s))
+        cloneWithUpdatedExerciseSets(
+          prev,
+          exerciseIndex,
+          (sets) => sets.map((s, idx) => (idx === setIdx ? { ...s, reps: parsed } : s)),
+          true
         )
       );
     }
@@ -533,17 +571,23 @@ export default function WorkoutSessionPage() {
 
     const parsed = parseOptionalRirDraft(rawValue);
     if (parsed.valid) {
+      const existingRir = currentSession.exercises[exerciseIndex]?.sets[setIdx]?.rir;
+      const isMeaningfulEdit = parsed.rir !== undefined || existingRir !== undefined;
       commitLocalSession((prev) =>
-        cloneWithUpdatedExerciseSets(prev, exerciseIndex, (sets) =>
-          sets.map((s, idx) => {
-            if (idx !== setIdx) return s;
-            if (parsed.rir === undefined) {
-              const nextSet = { ...s };
-              delete nextSet.rir;
-              return nextSet;
-            }
-            return { ...s, rir: parsed.rir };
-          })
+        cloneWithUpdatedExerciseSets(
+          prev,
+          exerciseIndex,
+          (sets) =>
+            sets.map((s, idx) => {
+              if (idx !== setIdx) return s;
+              if (parsed.rir === undefined) {
+                const nextSet = { ...s };
+                delete nextSet.rir;
+                return nextSet;
+              }
+              return { ...s, rir: parsed.rir };
+            }),
+          isMeaningfulEdit
         )
       );
     }
@@ -583,70 +627,59 @@ export default function WorkoutSessionPage() {
     commitValidatedDrafts(validatedSession);
 
     if (isNowCompleted) {
-      lastCompletedAtRef.current = getCurrentTimestampMs();
+      lastCompletedRef.current = { exerciseIndex, atMs: getCurrentTimestampMs() };
     }
 
-    const newSession = cloneWithUpdatedExerciseSets(validatedSession, exerciseIndex, (sets) =>
-      sets.map((s, idx) => (idx === setIdx ? { ...s, completed: isNowCompleted } : s))
+    const newSession = cloneWithUpdatedExerciseSets(
+      validatedSession,
+      exerciseIndex,
+      (sets) => sets.map((s, idx) => (idx === setIdx ? { ...s, completed: isNowCompleted } : s)),
+      true
     );
 
     localSessionRef.current = newSession;
     setEditedSession(newSession);
-    setUpdatingSetIdx(setIdx);
+    setUpdatingSetKey(getSetActionKey(exerciseIndex, setIdx));
 
     if (isNowCompleted) {
       setTimerTrigger((prev) => prev + 1);
     }
 
-    const updatedEx = newSession.exercises[exerciseIndex];
-    const allSetsCompleted = isNowCompleted && updatedEx.sets.every((s) => s.completed);
-    const isLastEx = exerciseIndex === newSession.exercises.length - 1;
-
-    if (allSetsCompleted && !isLastEx) {
-      setTimeout(() => {
-        lastCompletedAtRef.current = null;
-        setPendingConfirmation(null);
-        setCurrentExerciseIndex((prev) => prev + 1);
-      }, 400);
-    }
-
     updateMutation.mutate(newSession, {
       onSettled: () => {
-        setUpdatingSetIdx(null);
+        setUpdatingSetKey(null);
         isTogglingRef.current = false;
       },
     });
   };
 
-  const handleToggleComplete = (setIdx: number) => {
+  const handleToggleComplete = (exerciseIndex: number, setIdx: number) => {
     if (updateMutation.isPending || isTogglingRef.current || pendingConfirmation !== null) return;
     const currentSession = getLatestSession();
-    const validation = validateAllSetDrafts(
-      currentSession,
-      { exerciseIndex: safeExerciseIndex, setIdx }
-    );
+    const validation = validateAllSetDrafts(currentSession, { exerciseIndex, setIdx });
     if (!validation.valid) {
       toast.error(validation.error, { id: "invalid-reps-draft" });
       return;
     }
 
-    const targetExercise = validation.session.exercises[safeExerciseIndex];
+    const targetExercise = validation.session.exercises[exerciseIndex];
+    if (!targetExercise) return;
     const currentSets = getExerciseSets(targetExercise);
     const targetSet = currentSets[setIdx];
     if (!targetSet) return;
     const isNowCompleted = !targetSet.completed;
 
     if (!isNowCompleted) {
-      executeSetCompletion(validation.session, safeExerciseIndex, setIdx, false);
+      executeSetCompletion(validation.session, exerciseIndex, setIdx, false);
       return;
     }
 
-    const confirmKey = getRepsDraftKey(validation.session.id, safeExerciseIndex, targetSet.setNumber);
+    const confirmKey = getRepsDraftKey(validation.session.id, exerciseIndex, targetSet.setNumber);
     const anomaly = detectSetPerformanceAnomalies(targetExercise, targetSet, currentSets.length);
     if (anomaly.isAnomalous && confirmedAnomalySignaturesRef.current[confirmKey] !== anomaly.signature) {
       setPendingConfirmation({
         kind: "anomaly",
-        exerciseIndex: safeExerciseIndex,
+        exerciseIndex,
         setIdx,
         setNumber: targetSet.setNumber,
         reasons: anomaly.reasons,
@@ -656,10 +689,14 @@ export default function WorkoutSessionPage() {
       return;
     }
 
-    if (isRapidSetCompletion(lastCompletedAtRef.current, getCurrentTimestampMs())) {
+    const lastForExercise =
+      lastCompletedRef.current?.exerciseIndex === exerciseIndex
+        ? lastCompletedRef.current.atMs
+        : null;
+    if (isRapidSetCompletion(lastForExercise, getCurrentTimestampMs())) {
       setPendingConfirmation({
         kind: "rapid",
-        exerciseIndex: safeExerciseIndex,
+        exerciseIndex,
         setIdx,
         setNumber: targetSet.setNumber,
         validatedSession: validation.session,
@@ -667,7 +704,7 @@ export default function WorkoutSessionPage() {
       return;
     }
 
-    executeSetCompletion(validation.session, safeExerciseIndex, setIdx, true);
+    executeSetCompletion(validation.session, exerciseIndex, setIdx, true);
   };
 
   const handleConfirmPendingSet = () => {
@@ -683,7 +720,11 @@ export default function WorkoutSessionPage() {
         );
         confirmedAnomalySignaturesRef.current[confirmKey] = pending.signature;
       }
-      if (isRapidSetCompletion(lastCompletedAtRef.current, getCurrentTimestampMs())) {
+      const lastForExercise =
+        lastCompletedRef.current?.exerciseIndex === pending.exerciseIndex
+          ? lastCompletedRef.current.atMs
+          : null;
+      if (isRapidSetCompletion(lastForExercise, getCurrentTimestampMs())) {
         setPendingConfirmation({
           kind: "rapid",
           exerciseIndex: pending.exerciseIndex,
@@ -703,20 +744,25 @@ export default function WorkoutSessionPage() {
     setPendingConfirmation(null);
   };
 
-  const handleAddSet = () => {
+  const handleAddSet = (exerciseIndex: number) => {
     commitLocalSession((prev) =>
-      cloneWithUpdatedExerciseSets(prev, safeExerciseIndex, (sets, ex) => {
-        const lastSet = sets[sets.length - 1];
-        return [
-          ...sets,
-          {
-            setNumber: sets.length + 1,
-            weight: lastSet ? lastSet.weight : ex.plannedWeight || 0,
-            reps: lastSet ? lastSet.reps : ex.plannedReps,
-            completed: false,
-          },
-        ];
-      })
+      cloneWithUpdatedExerciseSets(
+        prev,
+        exerciseIndex,
+        (sets, ex) => {
+          const lastSet = sets[sets.length - 1];
+          return [
+            ...sets,
+            {
+              setNumber: sets.length + 1,
+              weight: lastSet ? lastSet.weight : ex.plannedWeight || 0,
+              reps: lastSet ? lastSet.reps : ex.plannedReps,
+              completed: false,
+            },
+          ];
+        },
+        true
+      )
     );
   };
 
@@ -730,35 +776,6 @@ export default function WorkoutSessionPage() {
 
     commitValidatedDrafts(validation.session);
     updateMutation.mutate(validation.session);
-  };
-
-  const navigateToExercise = (targetIndex: number) => {
-    lastCompletedAtRef.current = null;
-    setPendingConfirmation(null);
-    const currentSession = getLatestSession();
-    const validation = validateAllSetDrafts(currentSession);
-    if (!validation.valid) {
-      const partialRepsSession = applyValidRepsDraftsToSession(currentSession, repsDraftsRef.current);
-      const rirMerged = validateSessionRirDrafts(partialRepsSession, rirDraftsRef.current);
-      const partialSession = rirMerged.valid ? rirMerged.session : partialRepsSession;
-      localSessionRef.current = partialSession;
-      setEditedSession(partialSession);
-      toast.error(validation.error, { id: "invalid-reps-draft" });
-      setCurrentExerciseIndex(targetIndex);
-      return;
-    }
-
-    commitValidatedDrafts(validation.session);
-    updateMutation.mutate(validation.session);
-    setCurrentExerciseIndex(targetIndex);
-  };
-
-  const saveAndGoNext = () => {
-    navigateToExercise(isLastExercise ? safeExerciseIndex : safeExerciseIndex + 1);
-  };
-
-  const saveAndGoPrev = () => {
-    navigateToExercise(isFirstExercise ? safeExerciseIndex : safeExerciseIndex - 1);
   };
 
   const handleFinishWorkout = async () => {
@@ -804,8 +821,24 @@ export default function WorkoutSessionPage() {
     completeMutation.mutate();
   };
 
-  const totalSets = localSession?.exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).length, 0) || 0;
-  const totalVolume = localSession?.exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).reduce((sum, s) => sum + (s.weight * s.reps), 0), 0) || 0;
+  const totalSets = localSession.exercises.reduce(
+    (acc, ex) => acc + ex.sets.filter((s) => s.completed).length,
+    0
+  );
+  const totalVolume = localSession.exercises.reduce(
+    (acc, ex) =>
+      acc +
+      ex.sets
+        .filter((s) => s.completed)
+        .reduce((sum, s) => sum + s.weight * s.reps, 0),
+    0
+  );
+  const completedExercisesCount = localSession.exercises.filter(
+    (ex) => getExerciseStatus(ex) === "completed"
+  ).length;
+  const pendingExerciseName = pendingConfirmation
+    ? pendingConfirmation.validatedSession.exercises[pendingConfirmation.exerciseIndex]?.exerciseName ?? "Exercise"
+    : "";
 
   return (
     <div className={`min-h-dvh-safe bg-[#F7F8FA] text-[#111827] ${isKeyboardOpen ? "pb-8" : "pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))]"} font-sans`}>
@@ -820,7 +853,7 @@ export default function WorkoutSessionPage() {
         </button>
         <div className="flex-1 min-w-0 text-center px-1">
           <h1 className="text-sm sm:text-base font-bold text-[#111827] leading-tight break-words [overflow-wrap:anywhere]">
-            {typeof localSession.workout === 'object' ? localSession.workout.name : "Workout Session"}
+            {typeof localSession.workout === "object" ? localSession.workout.name : "Workout Session"}
           </h1>
           <p className="text-xs text-[#6B7280] font-medium mt-0.5 flex flex-wrap items-center justify-center gap-1.5">
             <Clock size={12} className="text-cyan-600 shrink-0" />
@@ -866,6 +899,7 @@ export default function WorkoutSessionPage() {
                   This workout was modified on another device. Your local changes are preserved but cannot be synced safely.
                 </p>
                 <button
+                  type="button"
                   onClick={() => {
                     if (window.confirm("This will discard any offline changes you made to this session. Continue?")) {
                       discardLocal(id!);
@@ -893,362 +927,475 @@ export default function WorkoutSessionPage() {
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-12 md:gap-8 items-start px-3 sm:px-4 md:px-0">
-          {/* MAIN WORKOUT LOGGER */}
-          <div className="md:col-span-8 space-y-6 min-w-0">
-            <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl shadow-sm overflow-hidden">
-              <div className="px-3 sm:px-4 py-3 sm:py-4 bg-[#111827] text-white flex justify-between items-center gap-2">
-                <button
-                  type="button"
-                  onClick={saveAndGoPrev}
-                  disabled={isFirstExercise}
-                  aria-label="Previous exercise"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-white/60 disabled:opacity-30 hover:text-white hover:bg-white/10 rounded-xl transition shrink-0"
-                >
-                  <ChevronLeft size={24} />
-                </button>
-                <div className="text-center flex-1 min-w-0 px-1">
-                  <p className="text-[10px] font-bold text-cyan-400 uppercase tracking-wider mb-1 break-words">
-                    Exercise {safeExerciseIndex + 1} of {localSession.exercises.length}
-                  </p>
-                  <h2 className="text-base sm:text-lg font-bold break-words [overflow-wrap:anywhere] leading-snug">
-                    {currentExercise.exerciseName}
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={saveAndGoNext}
-                  disabled={isLastExercise}
-                  aria-label="Next exercise"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-white/60 disabled:opacity-30 hover:text-white hover:bg-white/10 rounded-xl transition shrink-0"
-                >
-                  <ChevronRight size={24} />
-                </button>
+          {/* MAIN FLEXIBLE WORKSPACE */}
+          <div className="md:col-span-8 space-y-5 min-w-0">
+            {/* Mobile Exercise Overview Navigation */}
+            <nav
+              aria-label="Workout exercises overview"
+              className="md:hidden bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-3 sm:p-4 shadow-sm space-y-2.5 min-w-0"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#6B7280] uppercase tracking-wider break-words">
+                  Exercises Overview
+                </span>
+                <span className="text-xs font-bold text-[#111827] tabular-nums">
+                  {completedExercisesCount} / {localSession.exercises.length} Done
+                </span>
               </div>
+              <div className="flex flex-wrap gap-2 min-w-0">
+                {localSession.exercises.map((ex, idx) => {
+                  const status = getExerciseStatus(ex);
+                  const performed = hasValidExecutionOrder(ex) ? ex.executionOrder : null;
+                  return (
+                    <button
+                      key={`mobile-overview-${idx}`}
+                      type="button"
+                      data-testid={`mobile-overview-nav-${idx}`}
+                      data-exercise-status={status}
+                      aria-label={`Jump to ${ex.exerciseName}`}
+                      onClick={() => scrollToExerciseCard(idx)}
+                      className={`inline-flex min-h-[44px] max-w-full flex-wrap items-center gap-1.5 rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${OVERVIEW_ITEM_CLASSES[status]}`}
+                    >
+                      {status === "completed" && (
+                        <Check size={14} className="text-emerald-600 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="tabular-nums opacity-75">#{idx + 1}</span>
+                      <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                        {ex.exerciseName}
+                      </span>
+                      {performed !== null && (
+                        <span className="rounded-md bg-white/80 border border-current/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
+                          #{performed} performed
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
 
-              {currentExercise.progressionInsight && (
-                <div className="px-3 sm:px-4 py-3 bg-cyan-50 border-b border-cyan-100 flex items-start gap-3">
-                  <Trophy size={16} className="text-cyan-600 shrink-0 mt-0.5" />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-cyan-900 leading-tight">
-                      {currentExercise.progressionInsight.reason}
+            {/* Single shared Rest Timer */}
+            <RestTimer key={timerTrigger} autoStart={timerTrigger > 0} />
+
+            {/* All Exercises Rendered Vertically in Planned Order */}
+            {localSession.exercises.map((exercise, exerciseIndex) => {
+              const exerciseSets = getExerciseSets(exercise);
+              const completedSetsCount = exerciseSets.filter((s) => s.completed).length;
+              const status = getExerciseStatus(exercise);
+              const statusLabel = getExerciseStatusLabel(status);
+              const performedOrder = hasValidExecutionOrder(exercise)
+                ? exercise.executionOrder
+                : null;
+              const legacyPreviousSummary = getLegacyPreviousSummary(exercise);
+              const headingId = `exercise-heading-${exerciseIndex}`;
+
+              return (
+                <section
+                  key={`exercise-card-${exerciseIndex}`}
+                  id={`exercise-card-${exerciseIndex}`}
+                  data-testid={`exercise-card-${exerciseIndex}`}
+                  data-exercise-status={status}
+                  aria-labelledby={headingId}
+                  className="scroll-mt-28 bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl shadow-sm overflow-hidden min-w-0"
+                >
+                  {/* Exercise Header */}
+                  <div className="px-3 sm:px-4 py-3 bg-[#111827] text-white space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                      <p
+                        data-testid={`exercise-order-${exerciseIndex}`}
+                        className="text-[11px] font-bold text-cyan-300 uppercase tracking-wider break-words min-w-0"
+                      >
+                        Planned #{exerciseIndex + 1}
+                        {performedOrder !== null ? ` · Performed #${performedOrder}` : ""}
+                      </p>
+                      <span
+                        data-testid={`exercise-status-${exerciseIndex}`}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shrink-0 ${STATUS_BADGE_CLASSES[status]}`}
+                      >
+                        {status === "completed" && (
+                          <CheckCircle size={12} aria-hidden="true" className="shrink-0" />
+                        )}
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <h2
+                      id={headingId}
+                      className="text-base sm:text-lg font-bold break-words [overflow-wrap:anywhere] leading-snug"
+                    >
+                      {exercise.exerciseName}
+                    </h2>
+                    <p className="text-xs font-medium text-gray-300 tabular-nums break-words">
+                      {completedSetsCount} / {exerciseSets.length} sets completed
                     </p>
-                    {legacyPreviousSummary && (
+                  </div>
+
+                  {/* Deterministic Today's Progression Target */}
+                  <ProgressionTargetPreview
+                    exerciseName={exercise.exerciseName}
+                    plannedSets={exercise.plannedSets}
+                    plannedReps={exercise.plannedReps}
+                    variant="embedded"
+                  />
+
+                  {/* Legacy aggregate previous summary (only for older sessions without previousSets) */}
+                  {legacyPreviousSummary && (
+                    <div className="px-3 sm:px-4 py-2.5 bg-cyan-50/70 border-b border-cyan-100 flex items-start gap-2.5">
+                      <Trophy size={15} className="text-cyan-600 shrink-0 mt-0.5" aria-hidden="true" />
                       <p
                         data-testid="legacy-previous-summary"
-                        className="text-[11px] font-medium text-cyan-700 mt-1"
+                        data-exercise-index={exerciseIndex}
+                        className="text-[11px] font-medium text-cyan-800 break-words leading-snug"
                       >
                         Last session total: {legacyPreviousSummary}
                       </p>
-                    )}
-                  </div>
-                </div>
-              )}
+                    </div>
+                  )}
 
-              <div className="p-0 @container">
-                <div className="hidden @[34rem]:grid @[34rem]:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] gap-1 px-4 py-3 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider border-b border-[#E5E7EB] bg-[#F7F8FA]">
-                  <div className="text-center">Set</div>
-                  <div>Previous</div>
-                  <div className="text-center">kg</div>
-                  <div className="text-center">Reps</div>
-                  <div className="text-center"><Check size={14} className="mx-auto" /></div>
-                </div>
+                  {/* Set Tracking Interface */}
+                  <div className="p-0 @container">
+                    <div className="hidden @[34rem]:grid @[34rem]:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] gap-1 px-4 py-3 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider border-b border-[#E5E7EB] bg-[#F7F8FA]">
+                      <div className="text-center">Set</div>
+                      <div>Previous</div>
+                      <div className="text-center">kg</div>
+                      <div className="text-center">Reps</div>
+                      <div className="text-center"><Check size={14} className="mx-auto" /></div>
+                    </div>
 
-                <div className="flex flex-col divide-y divide-[#E5E7EB]">
-                  {activeSets.map((set, idx) => {
-                    const previousSnapshot = getPreviousSetSnapshot(currentExercise, set.setNumber);
-                    const previousText = getPreviousSetDisplay(currentExercise, set.setNumber);
-                    const isCompleted = set.completed;
-                    const draftKey = getRepsDraftKey(localSession.id, safeExerciseIndex, set.setNumber);
-                    const repsValue = getDisplayedRepsValue(
-                      localSession.id,
-                      safeExerciseIndex,
-                      set,
-                      repsDrafts
-                    );
-                    const isRepsInvalid = isSetRepsDraftInvalid(
-                      localSession.id,
-                      safeExerciseIndex,
-                      set.setNumber,
-                      repsDrafts
-                    );
-                    const rirValue = getDisplayedRirValue(
-                      localSession.id,
-                      safeExerciseIndex,
-                      set,
-                      rirDrafts
-                    );
-                    const isRirInvalid = isSetRirDraftInvalid(
-                      localSession.id,
-                      safeExerciseIndex,
-                      set.setNumber,
-                      rirDrafts
-                    );
-                    const isRirExpanded = Boolean(expandedRirKeys[draftKey]);
-                    const rirHelperId = `rir-helper-${safeExerciseIndex}-${set.setNumber}`;
+                    <div className="flex flex-col divide-y divide-[#E5E7EB]">
+                      {exerciseSets.map((set, idx) => {
+                        const previousSnapshot = getPreviousSetSnapshot(exercise, set.setNumber);
+                        const previousText = getPreviousSetDisplay(exercise, set.setNumber);
+                        const isCompleted = set.completed;
+                        const draftKey = getRepsDraftKey(localSession.id, exerciseIndex, set.setNumber);
+                        const setActionKey = getSetActionKey(exerciseIndex, idx);
+                        const isSetSaving = updateMutation.isPending && updatingSetKey === setActionKey;
+                        const repsValue = getDisplayedRepsValue(
+                          localSession.id,
+                          exerciseIndex,
+                          set,
+                          repsDrafts
+                        );
+                        const isRepsInvalid = isSetRepsDraftInvalid(
+                          localSession.id,
+                          exerciseIndex,
+                          set.setNumber,
+                          repsDrafts
+                        );
+                        const rirValue = getDisplayedRirValue(
+                          localSession.id,
+                          exerciseIndex,
+                          set,
+                          rirDrafts
+                        );
+                        const isRirInvalid = isSetRirDraftInvalid(
+                          localSession.id,
+                          exerciseIndex,
+                          set.setNumber,
+                          rirDrafts
+                        );
+                        const isRirExpanded = Boolean(expandedRirKeys[draftKey]);
+                        const rirHelperId = `rir-helper-${exerciseIndex}-${set.setNumber}`;
 
-                    return (
-                      <div
-                        key={set.setNumber}
-                        className={`px-3 @[34rem]:px-4 py-3 @[34rem]:pt-2.5 @[34rem]:pb-2 transition-colors ${isCompleted ? "bg-emerald-50/50" : "bg-[#FFFFFF]"}`}
-                      >
-                        <div className="grid grid-cols-2 @[34rem]:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] items-start @[34rem]:items-center gap-x-2.5 gap-y-2.5 @[34rem]:gap-1">
-                          <div className="min-w-0 font-bold text-[#374151] @[34rem]:text-[#6B7280] text-sm flex items-center @[34rem]:justify-center gap-1 self-center">
-                            <span aria-hidden="true" className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280] @[34rem]:hidden">
-                              Set
-                            </span>
-                            <span>{set.setNumber}</span>
-                          </div>
-                          <div className="min-w-0 text-right @[34rem]:text-left @[34rem]:pr-1 self-center">
-                            <span aria-hidden="true" className="block text-[10px] font-bold uppercase tracking-wider text-[#6B7280] @[34rem]:hidden">
-                              Previous
-                            </span>
-                            <div
-                              data-testid={`previous-set-${set.setNumber}`}
-                              className="text-xs font-medium text-[#6B7280] @[34rem]:text-[#9CA3AF] break-words [overflow-wrap:anywhere] leading-snug"
-                            >
-                              {previousText}
-                            </div>
-                            {typeof previousSnapshot?.rir === "number" && (
-                              <div
-                                data-testid={`previous-rir-${set.setNumber}`}
-                                className="text-[10px] font-medium text-[#6B7280] break-words"
-                              >
-                                Prev RIR {previousSnapshot.rir}
+                        return (
+                          <div
+                            key={`${exerciseIndex}-${set.setNumber}`}
+                            className={`px-3 @[34rem]:px-4 py-3 @[34rem]:pt-2.5 @[34rem]:pb-2 transition-colors ${isCompleted ? "bg-emerald-50/50" : "bg-[#FFFFFF]"}`}
+                          >
+                            <div className="grid grid-cols-2 @[34rem]:grid-cols-[2.5rem_1fr_4.5rem_4.5rem_4.5rem] items-start @[34rem]:items-center gap-x-2.5 gap-y-2.5 @[34rem]:gap-1">
+                              <div className="min-w-0 font-bold text-[#374151] @[34rem]:text-[#6B7280] text-sm flex items-center @[34rem]:justify-center gap-1 self-center">
+                                <span aria-hidden="true" className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280] @[34rem]:hidden">
+                                  Set
+                                </span>
+                                <span>{set.setNumber}</span>
                               </div>
-                            )}
-                          </div>
-                          <div className="relative min-w-0">
-                            <span aria-hidden="true" className="block text-[10px] font-bold uppercase tracking-wider text-[#6B7280] mb-1 text-center @[34rem]:hidden">
-                              kg
-                            </span>
-                            <input
-                              type="number"
-                              inputMode="decimal"
-                              min={0}
-                              step={0.5}
-                              value={set.weight}
-                              aria-label={`Set ${idx + 1} weight`}
-                              onChange={(e) => {
-                                e.target.value = e.target.value.replace(/^0+(?=\d)/, '');
-                                handleUpdateSet(idx, "weight", parseFloat(e.target.value) || 0);
-                              }}
-                              className={`w-full min-w-0 bg-[#F1F3F5] rounded-xl min-h-[44px] px-2 text-center text-base sm:text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
-                              disabled={isCompleted}
-                            />
-                          </div>
-                          <div className="relative min-w-0">
-                            <span aria-hidden="true" className="block text-[10px] font-bold uppercase tracking-wider text-[#6B7280] mb-1 text-center @[34rem]:hidden">
-                              Reps
-                            </span>
-                            <input
-                              ref={(el) => {
-                                repsInputRefs.current[draftKey] = el;
-                              }}
-                              type="text"
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              value={repsValue}
-                              aria-label={`Set ${idx + 1} reps`}
-                              aria-invalid={isRepsInvalid || undefined}
-                              onMouseDown={(e) => {
-                                if (typeof document !== "undefined" && document.activeElement !== e.currentTarget) {
-                                  suppressMouseUpSelectRef.current = e.currentTarget;
-                                }
-                              }}
-                              onFocus={(e) => {
-                                e.currentTarget.select?.();
-                              }}
-                              onMouseUp={(e) => {
-                                if (suppressMouseUpSelectRef.current === e.currentTarget) {
-                                  e.preventDefault();
-                                  suppressMouseUpSelectRef.current = null;
-                                }
-                              }}
-                              onChange={(e) =>
-                                handleRepsDraftChange(safeExerciseIndex, set.setNumber, idx, e.target.value)
-                              }
-                              onBlur={() => {
-                                suppressMouseUpSelectRef.current = null;
-                                handleRepsDraftBlur(safeExerciseIndex, set.setNumber);
-                              }}
-                              className={`w-full min-w-0 rounded-xl min-h-[44px] px-2 text-center text-base sm:text-sm font-bold outline-none focus:ring-2 transition ${
-                                isRepsInvalid
-                                  ? "bg-red-50 text-red-900 border border-red-400 focus:ring-red-500"
-                                  : "bg-[#F1F3F5] text-[#111827] focus:ring-cyan-500 focus:bg-[#FFFFFF]"
-                              } ${isCompleted ? "opacity-50" : ""}`}
-                              disabled={isCompleted}
-                            />
-                          </div>
-                          <div className="col-span-2 @[34rem]:col-span-1 flex justify-stretch @[34rem]:justify-center">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleComplete(idx)}
-                              disabled={updateMutation.isPending || pendingConfirmation !== null}
-                              aria-label={`Mark set ${idx + 1} as ${isCompleted ? 'incomplete' : 'complete'}`}
-                              className={`flex w-full @[34rem]:w-[44px] min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl px-3 py-2 @[34rem]:p-0 transition shadow-sm border ${isCompleted ? "bg-emerald-500 border-emerald-600 text-white" : "bg-[#F7F8FA] border-[#E5E7EB] text-[#374151] @[34rem]:text-[#9CA3AF] hover:bg-[#F1F3F5]"} ${updateMutation.isPending && updatingSetIdx === idx ? "opacity-50 cursor-not-allowed" : ""}`}
-                            >
-                              {updateMutation.isPending && updatingSetIdx === idx ? (
-                                <Loader2 className="h-5 w-5 animate-spin shrink-0" />
-                              ) : isCompleted ? (
-                                <Check size={20} strokeWidth={3} className="shrink-0" />
-                              ) : (
-                                <div className="h-4 w-4 rounded-full border-2 border-[#9CA3AF] shrink-0" />
-                              )}
-                              <span aria-hidden="true" className="text-xs font-bold leading-tight text-center @[34rem]:hidden">
-                                {isCompleted ? `Set ${set.setNumber} completed` : `Complete set ${set.setNumber}`}
-                              </span>
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="pt-2.5 @[34rem]:pt-1.5 @[34rem]:pl-[2.75rem]">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => toggleRirControl(safeExerciseIndex, set.setNumber)}
-                              aria-expanded={isRirExpanded}
-                              data-testid={`toggle-rir-${set.setNumber}`}
-                              className="inline-flex min-h-[44px] @[34rem]:min-h-[36px] flex-wrap items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] transition text-left"
-                            >
-                              <span>{typeof set.rir === "number" ? `RIR ${set.rir}` : "+ RIR (optional)"}</span>
-                              <span className="text-[10px] opacity-70">{isRirExpanded ? "Hide" : "Edit"}</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              data-testid={`clear-reps-${set.setNumber}`}
-                              aria-label={`Clear reps for set ${idx + 1}`}
-                              disabled={isCompleted}
-                              onPointerDown={(e) => {
-                                e.preventDefault();
-                              }}
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                              }}
-                              onClick={() => handleClearRepsDraft(safeExerciseIndex, set.setNumber, idx)}
-                              className="inline-flex min-h-[44px] @[34rem]:min-h-[36px] flex-wrap items-center justify-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[11px] font-semibold text-[#374151] hover:bg-[#F1F3F5] hover:text-[#111827] active:bg-[#E5E7EB] transition disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              <X size={13} className="shrink-0" aria-hidden="true" />
-                              <span>Clear set {idx + 1}</span>
-                            </button>
-                          </div>
-
-                          {isRirExpanded && (
-                            <div
-                              data-testid={`rir-panel-${set.setNumber}`}
-                              className="mt-2 rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-2.5 space-y-2"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <label className="text-xs font-semibold text-[#374151] break-words">
-                                  RIR (0–10, optional)
-                                </label>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    pattern="[0-9]*"
-                                    placeholder="—"
-                                    value={rirValue}
-                                    aria-label={`Set ${idx + 1} RIR`}
-                                    aria-describedby={rirHelperId}
-                                    aria-invalid={isRirInvalid || undefined}
-                                    onChange={(e) =>
-                                      handleRirDraftChange(safeExerciseIndex, set.setNumber, idx, e.target.value)
+                              <div className="min-w-0 text-right @[34rem]:text-left @[34rem]:pr-1 self-center">
+                                <span aria-hidden="true" className="block text-[10px] font-bold uppercase tracking-wider text-[#6B7280] @[34rem]:hidden">
+                                  Previous
+                                </span>
+                                <div
+                                  data-testid={`previous-set-${exerciseIndex}-${set.setNumber}`}
+                                  className="text-xs font-medium text-[#6B7280] @[34rem]:text-[#9CA3AF] break-words [overflow-wrap:anywhere] leading-snug"
+                                >
+                                  {previousText}
+                                </div>
+                                {typeof previousSnapshot?.rir === "number" && (
+                                  <div
+                                    data-testid={`previous-rir-${exerciseIndex}-${set.setNumber}`}
+                                    className="text-[10px] font-medium text-[#6B7280] break-words"
+                                  >
+                                    Prev RIR {previousSnapshot.rir}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="relative min-w-0">
+                                <span aria-hidden="true" className="block text-[10px] font-bold uppercase tracking-wider text-[#6B7280] mb-1 text-center @[34rem]:hidden">
+                                  kg
+                                </span>
+                                <input
+                                  data-testid={`weight-input-${exerciseIndex}-${set.setNumber}`}
+                                  type="number"
+                                  inputMode="decimal"
+                                  min={0}
+                                  step={0.5}
+                                  value={set.weight}
+                                  aria-label={`${exercise.exerciseName} set ${idx + 1} weight`}
+                                  onChange={(e) => {
+                                    e.target.value = e.target.value.replace(/^0+(?=\d)/, "");
+                                    handleUpdateSet(exerciseIndex, idx, "weight", parseFloat(e.target.value) || 0);
+                                  }}
+                                  className={`w-full min-w-0 bg-[#F1F3F5] rounded-xl min-h-[44px] px-2 text-center text-base sm:text-sm font-bold text-[#111827] outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-[#FFFFFF] transition ${isCompleted ? "opacity-50" : ""}`}
+                                  disabled={isCompleted}
+                                />
+                              </div>
+                              <div className="relative min-w-0">
+                                <span aria-hidden="true" className="block text-[10px] font-bold uppercase tracking-wider text-[#6B7280] mb-1 text-center @[34rem]:hidden">
+                                  Reps
+                                </span>
+                                <input
+                                  ref={(el) => {
+                                    repsInputRefs.current[draftKey] = el;
+                                  }}
+                                  data-testid={`reps-input-${exerciseIndex}-${set.setNumber}`}
+                                  type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
+                                  value={repsValue}
+                                  aria-label={`${exercise.exerciseName} set ${idx + 1} reps`}
+                                  aria-invalid={isRepsInvalid || undefined}
+                                  onMouseDown={(e) => {
+                                    if (typeof document !== "undefined" && document.activeElement !== e.currentTarget) {
+                                      suppressMouseUpSelectRef.current = e.currentTarget;
                                     }
-                                    onBlur={() => handleRirDraftBlur(safeExerciseIndex, set.setNumber)}
-                                    disabled={isCompleted}
-                                    className={`w-16 min-h-[44px] @[34rem]:min-h-[36px] rounded-lg text-center text-sm font-bold outline-none focus:ring-2 transition ${
-                                      isRirInvalid
-                                        ? "bg-red-50 text-red-900 border border-red-400 focus:ring-red-500"
-                                        : "bg-white text-[#111827] border border-[#E5E7EB] focus:ring-cyan-500"
-                                    } ${isCompleted ? "opacity-50" : ""}`}
-                                  />
-                                  {!isCompleted && rirValue !== "" && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRirDraftChange(safeExerciseIndex, set.setNumber, idx, "")}
-                                      aria-label={`Clear set ${idx + 1} RIR`}
-                                      className="min-h-[44px] @[34rem]:min-h-[36px] rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#6B7280] hover:bg-[#F1F3F5]"
-                                    >
-                                      Clear
-                                    </button>
+                                  }}
+                                  onFocus={(e) => {
+                                    e.currentTarget.select?.();
+                                  }}
+                                  onMouseUp={(e) => {
+                                    if (suppressMouseUpSelectRef.current === e.currentTarget) {
+                                      e.preventDefault();
+                                      suppressMouseUpSelectRef.current = null;
+                                    }
+                                  }}
+                                  onChange={(e) =>
+                                    handleRepsDraftChange(exerciseIndex, set.setNumber, idx, e.target.value)
+                                  }
+                                  onBlur={() => {
+                                    suppressMouseUpSelectRef.current = null;
+                                    handleRepsDraftBlur(exerciseIndex, set.setNumber);
+                                  }}
+                                  className={`w-full min-w-0 rounded-xl min-h-[44px] px-2 text-center text-base sm:text-sm font-bold outline-none focus:ring-2 transition ${
+                                    isRepsInvalid
+                                      ? "bg-red-50 text-red-900 border border-red-400 focus:ring-red-500"
+                                      : "bg-[#F1F3F5] text-[#111827] focus:ring-cyan-500 focus:bg-[#FFFFFF]"
+                                  } ${isCompleted ? "opacity-50" : ""}`}
+                                  disabled={isCompleted}
+                                />
+                              </div>
+                              <div className="col-span-2 @[34rem]:col-span-1 flex justify-stretch @[34rem]:justify-center">
+                                <button
+                                  type="button"
+                                  data-testid={`complete-set-${exerciseIndex}-${set.setNumber}`}
+                                  onClick={() => handleToggleComplete(exerciseIndex, idx)}
+                                  disabled={updateMutation.isPending || pendingConfirmation !== null}
+                                  aria-label={`Mark ${exercise.exerciseName} set ${idx + 1} as ${isCompleted ? "incomplete" : "complete"}`}
+                                  className={`flex w-full @[34rem]:w-[44px] min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl px-3 py-2 @[34rem]:p-0 transition shadow-sm border ${isCompleted ? "bg-emerald-500 border-emerald-600 text-white" : "bg-[#F7F8FA] border-[#E5E7EB] text-[#374151] @[34rem]:text-[#9CA3AF] hover:bg-[#F1F3F5]"} ${isSetSaving ? "opacity-50 cursor-not-allowed" : ""}`}
+                                >
+                                  {isSetSaving ? (
+                                    <Loader2 className="h-5 w-5 animate-spin shrink-0" />
+                                  ) : isCompleted ? (
+                                    <Check size={20} strokeWidth={3} className="shrink-0" />
+                                  ) : (
+                                    <div className="h-4 w-4 rounded-full border-2 border-[#9CA3AF] shrink-0" />
+                                  )}
+                                  <span aria-hidden="true" className="text-xs font-bold leading-tight text-center @[34rem]:hidden">
+                                    {isCompleted ? `Set ${set.setNumber} completed` : `Complete set ${set.setNumber}`}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="pt-2.5 @[34rem]:pt-1.5 @[34rem]:pl-[2.75rem]">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleRirControl(exerciseIndex, set.setNumber)}
+                                  aria-expanded={isRirExpanded}
+                                  data-testid={`toggle-rir-${exerciseIndex}-${set.setNumber}`}
+                                  className="inline-flex min-h-[44px] @[34rem]:min-h-[36px] flex-wrap items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] transition text-left"
+                                >
+                                  <span>{typeof set.rir === "number" ? `RIR ${set.rir}` : "+ RIR (optional)"}</span>
+                                  <span className="text-[10px] opacity-70">{isRirExpanded ? "Hide" : "Edit"}</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  data-testid={`clear-reps-${exerciseIndex}-${set.setNumber}`}
+                                  aria-label={`Clear reps for ${exercise.exerciseName} set ${idx + 1}`}
+                                  disabled={isCompleted}
+                                  onPointerDown={(e) => {
+                                    e.preventDefault();
+                                  }}
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                  }}
+                                  onClick={() => handleClearRepsDraft(exerciseIndex, set.setNumber, idx)}
+                                  className="inline-flex min-h-[44px] @[34rem]:min-h-[36px] flex-wrap items-center justify-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[11px] font-semibold text-[#374151] hover:bg-[#F1F3F5] hover:text-[#111827] active:bg-[#E5E7EB] transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                  <X size={13} className="shrink-0" aria-hidden="true" />
+                                  <span>Clear set {idx + 1}</span>
+                                </button>
+                              </div>
+
+                              {isRirExpanded && (
+                                <div
+                                  data-testid={`rir-panel-${exerciseIndex}-${set.setNumber}`}
+                                  className="mt-2 rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-2.5 space-y-2"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label className="text-xs font-semibold text-[#374151] break-words">
+                                      RIR (0–10, optional)
+                                    </label>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <input
+                                        data-testid={`rir-input-${exerciseIndex}-${set.setNumber}`}
+                                        type="text"
+                                        inputMode="numeric"
+                                        pattern="[0-9]*"
+                                        placeholder="—"
+                                        value={rirValue}
+                                        aria-label={`${exercise.exerciseName} set ${idx + 1} RIR`}
+                                        aria-describedby={rirHelperId}
+                                        aria-invalid={isRirInvalid || undefined}
+                                        onChange={(e) =>
+                                          handleRirDraftChange(exerciseIndex, set.setNumber, idx, e.target.value)
+                                        }
+                                        onBlur={() => handleRirDraftBlur(exerciseIndex, set.setNumber)}
+                                        disabled={isCompleted}
+                                        className={`w-16 min-h-[44px] @[34rem]:min-h-[36px] rounded-lg text-center text-sm font-bold outline-none focus:ring-2 transition ${
+                                          isRirInvalid
+                                            ? "bg-red-50 text-red-900 border border-red-400 focus:ring-red-500"
+                                            : "bg-white text-[#111827] border border-[#E5E7EB] focus:ring-cyan-500"
+                                        } ${isCompleted ? "opacity-50" : ""}`}
+                                      />
+                                      {!isCompleted && rirValue !== "" && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRirDraftChange(exerciseIndex, set.setNumber, idx, "")}
+                                          aria-label={`Clear ${exercise.exerciseName} set ${idx + 1} RIR`}
+                                          className="min-h-[44px] @[34rem]:min-h-[36px] rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#6B7280] hover:bg-[#F1F3F5]"
+                                        >
+                                          Clear
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <p id={rirHelperId} className="text-[11px] text-[#6B7280] leading-snug break-words">
+                                    Reps In Reserve (0 = no more reps possible, 1 = 1 left, 2 = 2 left, up to 10). Leave blank if not tracked.
+                                  </p>
+                                  {isRirInvalid && (
+                                    <p className="text-[11px] font-semibold text-red-600 break-words">
+                                      Enter a whole number from 0 to 10, or clear to omit.
+                                    </p>
                                   )}
                                 </div>
-                              </div>
-                              <p id={rirHelperId} className="text-[11px] text-[#6B7280] leading-snug break-words">
-                                Reps In Reserve (0 = no more reps possible, 1 = 1 left, 2 = 2 left, up to 10). Leave blank if not tracked.
-                              </p>
-                              {isRirInvalid && (
-                                <p className="text-[11px] font-semibold text-red-600 break-words">
-                                  Enter a whole number from 0 to 10, or clear to omit.
-                                </p>
                               )}
                             </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                          </div>
+                        );
+                      })}
+                    </div>
 
-                <div className="px-4 py-4 border-t border-[#E5E7EB] bg-[#FFFFFF]">
-                  <button
-                    type="button"
-                    onClick={handleAddSet}
-                    className="w-full min-h-[44px] rounded-xl border-2 border-dashed border-[#E5E7EB] bg-[#F7F8FA] py-3 text-sm font-bold text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] hover:border-[#D1D5DB] transition"
-                  >
-                    + Add Set
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <RestTimer key={timerTrigger} autoStart={timerTrigger > 0} />
+                    <div className="px-4 py-3.5 border-t border-[#E5E7EB] bg-[#FFFFFF]">
+                      <button
+                        type="button"
+                        data-testid={`add-set-${exerciseIndex}`}
+                        aria-label={`Add set to ${exercise.exerciseName}`}
+                        onClick={() => handleAddSet(exerciseIndex)}
+                        className="w-full min-h-[44px] rounded-xl border-2 border-dashed border-[#E5E7EB] bg-[#F7F8FA] py-2.5 text-sm font-bold text-[#6B7280] hover:bg-[#F1F3F5] hover:text-[#111827] hover:border-[#D1D5DB] transition"
+                      >
+                        + Add Set
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              );
+            })}
           </div>
 
           {/* DESKTOP SIDEBAR OVERVIEW */}
-          <div className="hidden md:block md:col-span-4 space-y-6 sticky top-[88px] min-w-0">
+          <aside
+            aria-label="Workout overview navigation"
+            className="hidden md:block md:col-span-4 space-y-6 sticky top-[88px] min-w-0"
+          >
             <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl shadow-sm overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#E5E7EB] bg-[#F7F8FA] flex justify-between items-center">
+              <div className="px-5 py-4 border-b border-[#E5E7EB] bg-[#F7F8FA] flex justify-between items-center gap-2">
                 <h3 className="text-xs font-bold text-[#6B7280] uppercase tracking-wider">
                   Workout Overview
                 </h3>
+                <span className="text-xs font-bold text-[#111827] tabular-nums">
+                  {completedExercisesCount} / {localSession.exercises.length} Done
+                </span>
               </div>
-              
+
               <div className="px-5 py-4 flex gap-4 bg-[#FFFFFF] border-b border-[#E5E7EB]">
                 <div className="flex-1 min-w-0">
                   <p className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider mb-1">Total Volume</p>
-                  <p className="text-xl font-bold text-[#111827]">{totalVolume} kg</p>
+                  <p className="text-xl font-bold text-[#111827] tabular-nums">{totalVolume} kg</p>
                 </div>
                 <div className="w-px bg-[#E5E7EB]" />
                 <div className="flex-1 min-w-0">
                   <p className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider mb-1">Completed Sets</p>
-                  <p className="text-xl font-bold text-[#111827]">{totalSets}</p>
+                  <p className="text-xl font-bold text-[#111827] tabular-nums">{totalSets}</p>
                 </div>
               </div>
 
               <div className="divide-y divide-[#E5E7EB]">
                 {localSession.exercises.map((ex, idx) => {
-                  const exSetsCompleted = ex.sets.filter(s => s.completed).length;
-                  const isCurrent = idx === safeExerciseIndex;
+                  const sets = getExerciseSets(ex);
+                  const exSetsCompleted = sets.filter((s) => s.completed).length;
+                  const status = getExerciseStatus(ex);
+                  const statusLabel = getExerciseStatusLabel(status);
+                  const performedOrder = hasValidExecutionOrder(ex) ? ex.executionOrder : null;
+
                   return (
                     <button
-                      key={idx}
+                      key={`desktop-overview-${idx}`}
                       type="button"
-                      onClick={() => navigateToExercise(idx)}
-                      className={`w-full min-h-[52px] flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-left transition ${isCurrent ? "bg-cyan-50" : "hover:bg-[#F7F8FA]"}`}
+                      data-testid={`overview-nav-${idx}`}
+                      data-exercise-status={status}
+                      aria-label={`Jump to ${ex.exerciseName}`}
+                      onClick={() => scrollToExerciseCard(idx)}
+                      className={`w-full min-h-[52px] flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-left transition ${
+                        status === "completed"
+                          ? "bg-emerald-50/60 hover:bg-emerald-50"
+                          : status === "in_progress"
+                            ? "bg-cyan-50/60 hover:bg-cyan-50"
+                            : "hover:bg-[#F7F8FA]"
+                      }`}
                     >
                       <div className="flex flex-col pr-2 min-w-0 flex-1">
-                        <span className={`text-sm font-bold break-words leading-snug ${isCurrent ? "text-cyan-700" : "text-[#111827]"}`}>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280] break-words">
+                          Planned #{idx + 1}
+                          {performedOrder !== null ? ` · Performed #${performedOrder}` : ""}
+                        </span>
+                        <span className="text-sm font-bold text-[#111827] break-words [overflow-wrap:anywhere] leading-snug mt-0.5">
                           {ex.exerciseName}
                         </span>
-                        <span className="text-xs font-medium text-[#6B7280] mt-0.5">
-                          {ex.plannedSets} Sets
+                        <span
+                          className={`text-[11px] font-semibold mt-0.5 ${
+                            status === "completed"
+                              ? "text-emerald-700"
+                              : status === "in_progress"
+                                ? "text-cyan-700"
+                                : "text-[#6B7280]"
+                          }`}
+                        >
+                          {statusLabel}
                         </span>
                       </div>
-                      <div className={`flex items-center justify-center border rounded-full min-h-[32px] px-3 shrink-0 ${isCurrent ? "bg-[#FFFFFF] border-cyan-200" : "bg-[#FFFFFF] border-[#E5E7EB]"}`}>
-                        <span className="text-xs font-bold text-[#111827]">
-                          {exSetsCompleted} <span className="text-[#9CA3AF]">/ {ex.plannedSets}</span>
+                      <div className={`flex items-center justify-center border rounded-full min-h-[32px] px-3 shrink-0 ${OVERVIEW_PILL_CLASSES[status]}`}>
+                        <span className="text-xs font-bold tabular-nums">
+                          {exSetsCompleted} <span className="opacity-60">/ {sets.length}</span>
                         </span>
                       </div>
                     </button>
@@ -1256,7 +1403,7 @@ export default function WorkoutSessionPage() {
                 })}
               </div>
             </div>
-          </div>
+          </aside>
         </div>
       </div>
 
@@ -1283,7 +1430,9 @@ export default function WorkoutSessionPage() {
                 </h2>
                 {pendingConfirmation.kind === "anomaly" ? (
                   <div className="mt-2 space-y-1.5 text-sm text-[#4B5563]">
-                    <p>Please review Set {pendingConfirmation.setNumber} before saving:</p>
+                    <p className="break-words">
+                      Please review {pendingExerciseName} — Set {pendingConfirmation.setNumber} before saving:
+                    </p>
                     <ul className="list-disc pl-5 space-y-1 text-xs font-medium text-[#374151]">
                       {(pendingConfirmation.reasons ?? []).map((reason, reasonIdx) => (
                         <li key={reasonIdx}>{reason}</li>
@@ -1291,8 +1440,8 @@ export default function WorkoutSessionPage() {
                     </ul>
                   </div>
                 ) : (
-                  <p className="mt-2 text-sm text-[#4B5563]">
-                    You marked this set complete very quickly after the previous set. Did you finish it?
+                  <p className="mt-2 text-sm text-[#4B5563] break-words">
+                    You marked {pendingExerciseName} — Set {pendingConfirmation.setNumber} complete very quickly after the previous set. Did you finish it?
                   </p>
                 )}
               </div>
@@ -1324,18 +1473,18 @@ export default function WorkoutSessionPage() {
         <div className="fixed bottom-0 left-0 right-0 border-t border-[#E5E7EB] bg-[#FFFFFF]/95 backdrop-blur-md p-3.5 sm:p-4 pb-[calc(env(safe-area-inset-bottom,0px)+0.875rem)] z-50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
           <div className="mx-auto max-w-5xl flex justify-between items-center gap-4">
             <div className="hidden md:flex flex-1 items-center gap-6">
-               <span className="text-sm font-bold text-[#6B7280] flex items-center gap-2">
-                 <div className="w-8 h-8 rounded-full bg-[#F1F3F5] flex items-center justify-center">
-                   <Dumbbell size={16} className="text-[#111827]" />
-                 </div>
-                 {localSession.exercises.length} Exercises
-               </span>
-               <span className="text-sm font-bold text-[#6B7280] flex items-center gap-2">
-                 <div className="w-8 h-8 rounded-full bg-[#F1F3F5] flex items-center justify-center">
-                   <CheckCircle size={16} className="text-[#111827]" />
-                 </div>
-                 {totalSets} Sets Completed
-               </span>
+              <span className="text-sm font-bold text-[#6B7280] flex items-center gap-2">
+                <div className="w-8 h-8 rounded-full bg-[#F1F3F5] flex items-center justify-center">
+                  <Dumbbell size={16} className="text-[#111827]" />
+                </div>
+                {completedExercisesCount} / {localSession.exercises.length} Exercises
+              </span>
+              <span className="text-sm font-bold text-[#6B7280] flex items-center gap-2">
+                <div className="w-8 h-8 rounded-full bg-[#F1F3F5] flex items-center justify-center">
+                  <CheckCircle size={16} className="text-[#111827]" />
+                </div>
+                {totalSets} Sets Completed
+              </span>
             </div>
             <button
               type="button"

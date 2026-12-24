@@ -1,5 +1,6 @@
 import React from "react";
 import WorkoutSessionPage from "../WorkoutSessionPage";
+import ProgressionTargetPreview from "../components/ProgressionTargetPreview";
 import toast from "react-hot-toast";
 import type { WorkoutSession } from "../../../types";
 
@@ -35,6 +36,10 @@ jest.mock("../../../services/workoutSession.service", () => ({
   completeWorkoutSession: jest.fn(),
 }));
 
+jest.mock("../../../services/progression.service", () => ({
+  getExerciseRecommendation: jest.fn(),
+}));
+
 jest.mock("react-hot-toast", () => {
   const sharedToast = Object.assign(jest.fn(), {
     success: jest.fn(),
@@ -58,6 +63,9 @@ let mockSessionData: WorkoutSession | undefined;
 let capturedUpdateMutate: jest.Mock;
 let capturedUpdateMutateAsync: jest.Mock;
 let capturedCompleteMutate: jest.Mock;
+let mockUpdatePending = false;
+let autoResolveUpdate = true;
+let lastSettledCallback: (() => void) | undefined;
 const mockSetQueryData = jest.fn();
 const mockInvalidateQueries = jest.fn();
 
@@ -82,9 +90,12 @@ jest.mock("@tanstack/react-query", () => ({
       return {
         mutate: (arg: WorkoutSession, opts?: { onSettled?: () => void }) => {
           capturedUpdateMutate(arg);
-          const resolved = { ...arg, updatedAt: "2026-12-19T12:15:00.000Z" };
-          config.onSuccess?.(resolved, arg);
-          opts?.onSettled?.();
+          lastSettledCallback = opts?.onSettled;
+          if (autoResolveUpdate) {
+            const resolved = { ...arg, updatedAt: "2026-12-19T12:15:00.000Z" };
+            config.onSuccess?.(resolved, arg);
+            opts?.onSettled?.();
+          }
         },
         mutateAsync: async (arg: WorkoutSession) => {
           capturedUpdateMutateAsync(arg);
@@ -92,7 +103,7 @@ jest.mock("@tanstack/react-query", () => ({
           config.onSuccess?.(resolved, arg);
           return resolved;
         },
-        isPending: false,
+        isPending: mockUpdatePending,
       };
     }
     return {
@@ -106,14 +117,24 @@ jest.mock("@tanstack/react-query", () => ({
 }));
 
 interface ElementProps {
+  id?: string;
   type?: string;
+  role?: string;
   inputMode?: string;
   pattern?: string;
   value?: string | number;
   disabled?: boolean;
+  className?: string;
+  exerciseName?: string;
+  plannedSets?: number;
+  plannedReps?: number;
+  variant?: string;
   "aria-label"?: string;
   "aria-invalid"?: boolean;
   "data-testid"?: string;
+  "data-exercise-status"?: string;
+  onPointerDown?: (event: { preventDefault: () => void }) => void;
+  onMouseDown?: (event: { preventDefault: () => void }) => void;
   onFocus?: (event: { currentTarget: { select: () => void } }) => void;
   onChange?: (event: { target: { value: string } }) => void;
   onBlur?: () => void;
@@ -211,60 +232,89 @@ function createSessionPageHarness() {
   return {
     render,
     getTree: () => lastTree,
-    getWeightInput: (setNumber: number) => {
+    getByTestId: (testId: string) => {
+      const tree = lastTree ?? render();
+      return findElements(tree, (el) => el.props["data-testid"] === testId)[0];
+    },
+    getAllByTestIdPrefix: (prefix: string) => {
       const tree = lastTree ?? render();
       return findElements(
         tree,
-        (el) => el.type === "input" && el.props["aria-label"] === `Set ${setNumber} weight`
+        (el) => typeof el.props["data-testid"] === "string" && el.props["data-testid"].startsWith(prefix)
+      );
+    },
+    getWeightInput: (setNumber: number, exerciseIndex = 0) => {
+      const tree = lastTree ?? render();
+      return findElements(
+        tree,
+        (el) =>
+          el.type === "input" &&
+          el.props["data-testid"] === `weight-input-${exerciseIndex}-${setNumber}`
       )[0];
     },
-    getRepsInput: (setNumber: number) => {
+    getRepsInput: (setNumber: number, exerciseIndex = 0) => {
       const tree = lastTree ?? render();
       return findElements(
         tree,
-        (el) => el.type === "input" && el.props["aria-label"] === `Set ${setNumber} reps`
+        (el) =>
+          el.type === "input" &&
+          el.props["data-testid"] === `reps-input-${exerciseIndex}-${setNumber}`
       )[0];
     },
-    getClearRepsButton: (setNumber: number) => {
+    getClearRepsButton: (setNumber: number, exerciseIndex = 0) => {
       const tree = lastTree ?? render();
       return findElements(
         tree,
-        (el) => el.type === "button" && el.props["aria-label"] === `Clear reps for set ${setNumber}`
+        (el) =>
+          el.type === "button" &&
+          el.props["data-testid"] === `clear-reps-${exerciseIndex}-${setNumber}`
       )[0];
     },
-    getRirToggle: (setNumber: number) => {
+    getRirToggle: (setNumber: number, exerciseIndex = 0) => {
       const tree = lastTree ?? render();
       return findElements(
         tree,
-        (el) => el.type === "button" && el.props["data-testid"] === `toggle-rir-${setNumber}`
+        (el) =>
+          el.type === "button" &&
+          el.props["data-testid"] === `toggle-rir-${exerciseIndex}-${setNumber}`
       )[0];
     },
-    getRirInput: (setNumber: number) => {
+    getRirInput: (setNumber: number, exerciseIndex = 0) => {
       const tree = lastTree ?? render();
       return findElements(
         tree,
-        (el) => el.type === "input" && el.props["aria-label"] === `Set ${setNumber} RIR`
+        (el) =>
+          el.type === "input" &&
+          el.props["data-testid"] === `rir-input-${exerciseIndex}-${setNumber}`
+      )[0];
+    },
+    getAddSetButton: (exerciseIndex = 0) => {
+      const tree = lastTree ?? render();
+      return findElements(
+        tree,
+        (el) =>
+          el.type === "button" &&
+          el.props["data-testid"] === `add-set-${exerciseIndex}`
       )[0];
     },
     getDialog: () => {
       const tree = lastTree ?? render();
       return findElements(tree, (el) => el.props.role === "dialog")[0];
     },
-    getPreviousCell: (setNumber: number) => {
+    getPreviousCell: (setNumber: number, exerciseIndex = 0) => {
       const tree = lastTree ?? render();
       return findElements(
         tree,
-        (el) => el.props["data-testid"] === `previous-set-${setNumber}`
+        (el) => el.props["data-testid"] === `previous-set-${exerciseIndex}-${setNumber}`
       )[0];
     },
-    getCompleteButton: (setNumber: number) => {
+    getCompleteButton: (setNumber: number, exerciseIndex = 0) => {
       const tree = lastTree ?? render();
       return findElements(
         tree,
         (el) =>
           el.type === "button" &&
-          typeof el.props["aria-label"] === "string" &&
-          el.props["aria-label"].startsWith(`Mark set ${setNumber} as `)
+          el.props["data-testid"] === `complete-set-${exerciseIndex}-${setNumber}`
       )[0];
     },
     getButtonByText: (text: string) => {
@@ -334,8 +384,23 @@ function buildSessionFixture(overrides?: Partial<WorkoutSession>): WorkoutSessio
   };
 }
 
-describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", () => {
+function buildSixExerciseSession(): WorkoutSession {
+  return buildSessionFixture({
+    workout: { _id: "w6", name: "Push Day" },
+    exercises: [
+      { exerciseName: "Bench Press", plannedSets: 2, plannedReps: 18, plannedWeight: 60, sets: [] },
+      { exerciseName: "Incline Dumbbell Press", plannedSets: 2, plannedReps: 10, plannedWeight: 25, sets: [] },
+      { exerciseName: "Cable Fly", plannedSets: 2, plannedReps: 15, plannedWeight: 12.5, sets: [] },
+      { exerciseName: "Shoulder Press", plannedSets: 2, plannedReps: 12, plannedWeight: 40, sets: [] },
+      { exerciseName: "Lateral Raise", plannedSets: 2, plannedReps: 15, plannedWeight: 8, sets: [] },
+      { exerciseName: "Triceps Pushdown", plannedSets: 2, plannedReps: 15, plannedWeight: 20, sets: [] },
+    ],
+  });
+}
+
+describe("WorkoutSessionPage — Flexible Workspace, Progression, Reps Editing & Per-Set Performance", () => {
   const originalWindow = (globalThis as { window?: unknown }).window;
+  const originalDocument = (globalThis as { document?: unknown }).document;
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 
   beforeEach(() => {
@@ -343,6 +408,9 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
     capturedUpdateMutate = jest.fn();
     capturedUpdateMutateAsync = jest.fn();
     capturedCompleteMutate = jest.fn();
+    mockUpdatePending = false;
+    autoResolveUpdate = true;
+    lastSettledCallback = undefined;
     mockSessionData = buildSessionFixture();
 
     (globalThis as { window?: unknown }).window = {
@@ -361,11 +429,267 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
     } else {
       delete (globalThis as { window?: unknown }).window;
     }
+    if (originalDocument !== undefined) {
+      (globalThis as { document?: unknown }).document = originalDocument;
+    } else {
+      delete (globalThis as { document?: unknown }).document;
+    }
     if (originalNavigator) {
       Object.defineProperty(globalThis, "navigator", originalNavigator);
     } else {
       delete (globalThis as { navigator?: unknown }).navigator;
     }
+  });
+
+  describe("Flexible Workout Workspace & Execution Order", () => {
+    it("renders all planned exercises simultaneously without Previous/Next wizard buttons and includes exactly one RestTimer", () => {
+      mockSessionData = buildSixExerciseSession();
+      const harness = createSessionPageHarness();
+      const tree = harness.render();
+
+      expect(harness.getButtonByAriaLabel("Previous exercise")).toBeUndefined();
+      expect(harness.getButtonByAriaLabel("Next exercise")).toBeUndefined();
+
+      for (let i = 0; i < 6; i++) {
+        const card = harness.getByTestId(`exercise-card-${i}`);
+        expect(card).toBeDefined();
+        expect(card.props["data-exercise-status"]).toBe("not_started");
+        expect(getElementText(harness.getByTestId(`exercise-order-${i}`).props.children)).toBe(
+          `Planned #${i + 1}`
+        );
+        expect(getElementText(harness.getByTestId(`exercise-status-${i}`).props.children)).toBe(
+          "Not Started"
+        );
+      }
+
+      const progressionPreviews = findElements(
+        tree,
+        (el) => el.type === ProgressionTargetPreview
+      );
+      expect(progressionPreviews).toHaveLength(6);
+      expect(progressionPreviews.map((el) => el.props.exerciseName)).toEqual([
+        "Bench Press",
+        "Incline Dumbbell Press",
+        "Cable Fly",
+        "Shoulder Press",
+        "Lateral Raise",
+        "Triceps Pushdown",
+      ]);
+
+      // Verify single RestTimer instance
+      const restTimers = findElements(
+        tree,
+        (el) => typeof el.type === "function" && el.type.name === "RestTimer"
+      );
+      expect(restTimers).toHaveLength(1);
+    });
+
+    it("supports out-of-order execution (1 -> 4 -> return to 1 -> 3), preserves executionOrder, keeps planned array order, and never auto-advances", () => {
+      jest.useFakeTimers();
+      const scrollSpy = jest.fn();
+      (globalThis as { document?: unknown }).document = {
+        documentElement: { style: { scrollPaddingTop: "", scrollPaddingBottom: "" } },
+        getElementById: jest.fn(() => ({ scrollIntoView: scrollSpy })),
+      };
+
+      try {
+        mockSessionData = buildSixExerciseSession();
+        const harness = createSessionPageHarness();
+        harness.render();
+
+        // Tapping overview navigation only scrolls — must NOT save or assign executionOrder
+        harness.getByTestId("overview-nav-3").props.onClick?.();
+        harness.render();
+        expect(scrollSpy).toHaveBeenCalledTimes(1);
+        expect(capturedUpdateMutate).not.toHaveBeenCalled();
+        expect(getElementText(harness.getByTestId("exercise-order-3").props.children)).toBe("Planned #4");
+
+        // 1. Start Exercise 1 (index 0) and complete both sets -> Performed #1, Completed, NO auto-advance
+        harness.getRepsInput(1, 0).props.onChange?.({ target: { value: "8" } });
+        harness.getCompleteButton(1, 0).props.onClick?.();
+        jest.advanceTimersByTime(15_000);
+        harness.render();
+        expect(getElementText(harness.getByTestId("exercise-order-0").props.children)).toBe(
+          "Planned #1 · Performed #1"
+        );
+        expect(getElementText(harness.getByTestId("exercise-status-0").props.children)).toBe(
+          "In Progress"
+        );
+
+        harness.getCompleteButton(2, 0).props.onClick?.();
+        jest.advanceTimersByTime(5_000);
+        harness.render();
+        expect(getElementText(harness.getByTestId("exercise-status-0").props.children)).toBe(
+          "Completed"
+        );
+        expect(getElementText(harness.getByTestId("exercise-order-1").props.children)).toBe(
+          "Planned #2"
+        );
+        // No automatic scrolling or wizard switching occurred
+        expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+        // 2. Start Exercise 4 (index 3, Shoulder Press) before 2 or 3 -> Performed #2
+        harness.getRepsInput(1, 3).props.onChange?.({ target: { value: "10" } });
+        harness.getCompleteButton(1, 3).props.onClick?.();
+        harness.render();
+        expect(getElementText(harness.getByTestId("exercise-order-3").props.children)).toBe(
+          "Planned #4 · Performed #2"
+        );
+        expect(getElementText(harness.getByTestId("exercise-status-3").props.children)).toBe(
+          "In Progress"
+        );
+
+        // 3. Return to Exercise 1 and verify values & executionOrder #1 remain unchanged
+        harness.getCompleteButton(2, 0).props.onClick?.(); // toggle back to incomplete
+        harness.render();
+        expect(harness.getRepsInput(1, 0).props.value).toBe("8");
+        expect(getElementText(harness.getByTestId("exercise-order-0").props.children)).toBe(
+          "Planned #1 · Performed #1"
+        );
+        expect(getElementText(harness.getByTestId("exercise-status-0").props.children)).toBe(
+          "In Progress"
+        );
+
+        // 4. Continue with Exercise 3 (index 2, Cable Fly) -> Performed #3
+        harness.getWeightInput(1, 2).props.onChange?.({ target: { value: "15" } });
+        harness.render();
+        expect(getElementText(harness.getByTestId("exercise-order-2").props.children)).toBe(
+          "Planned #3 · Performed #3"
+        );
+
+        // Save and verify planned order is preserved alongside executionOrder metadata
+        harness.getButtonByText("Save").props.onClick?.();
+        const saved = capturedUpdateMutate.mock.calls[capturedUpdateMutate.mock.calls.length - 1][0] as WorkoutSession;
+        expect(saved.exercises.map((ex) => ex.exerciseName)).toEqual([
+          "Bench Press",
+          "Incline Dumbbell Press",
+          "Cable Fly",
+          "Shoulder Press",
+          "Lateral Raise",
+          "Triceps Pushdown",
+        ]);
+        expect(saved.exercises.map((ex) => ex.executionOrder)).toEqual([
+          1,
+          undefined,
+          3,
+          2,
+          undefined,
+          undefined,
+        ]);
+        expect(saved.exercises[0].sets[0].reps).toBe(8);
+        expect(saved.exercises[3].sets[0].reps).toBe(10);
+        expect(saved.exercises[2].sets[0].weight).toBe(15);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("isolates reps, RIR, Clear, and saving indicators strictly per exercise and set", () => {
+      mockSessionData = buildSixExerciseSession();
+      autoResolveUpdate = false;
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      // Edit reps on Ex 1 (index 0) and Ex 2 (index 1) independently
+      harness.getRepsInput(1, 0).props.onChange?.({ target: { value: "7" } });
+      harness.getRepsInput(1, 1).props.onChange?.({ target: { value: "13" } });
+      harness.render();
+      expect(harness.getRepsInput(1, 0).props.value).toBe("7");
+      expect(harness.getRepsInput(1, 1).props.value).toBe("13");
+
+      // Expand and set RIR on Ex 3 (index 2) without affecting Ex 4 (index 3)
+      harness.getRirToggle(1, 2).props.onClick?.();
+      harness.getRirToggle(1, 3).props.onClick?.();
+      harness.render();
+      harness.getRirInput(1, 2).props.onChange?.({ target: { value: "2" } });
+      harness.render();
+      expect(harness.getRirInput(1, 2).props.value).toBe("2");
+      expect(harness.getRirInput(1, 3).props.value).toBe("");
+
+      // Clear on Ex 6 (last exercise, index 5) Set 1 does NOT clear Ex 1 Set 1
+      harness.getClearRepsButton(1, 5).props.onClick?.();
+      harness.render();
+      expect(harness.getRepsInput(1, 5).props.value).toBe("");
+      expect(harness.getRepsInput(1, 0).props.value).toBe("7");
+      // Enter valid reps so completing Ex 4 can proceed
+      harness.getRepsInput(1, 5).props.onChange?.({ target: { value: "12" } });
+      harness.render();
+
+      // Verify saving spinner indicator is keyed by exerciseIndex:setIdx (not setIdx alone)
+      harness.getCompleteButton(1, 3).props.onClick?.();
+      mockUpdatePending = true;
+      harness.render();
+
+      const ex4BtnClass = String(harness.getCompleteButton(1, 3).props.className);
+      const ex1BtnClass = String(harness.getCompleteButton(1, 0).props.className);
+      expect(ex4BtnClass).toContain("cursor-not-allowed");
+      expect(ex1BtnClass).not.toContain("cursor-not-allowed");
+
+      lastSettledCallback?.();
+      mockUpdatePending = false;
+      harness.render();
+    });
+
+    it("allows finishing with skipped exercises when all drafts are valid, without marking skipped exercises complete", async () => {
+      mockSessionData = buildSixExerciseSession();
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      harness.getCompleteButton(1, 0).props.onClick?.();
+      harness.render();
+
+      await harness.getButtonByText("Finish Workout").props.onClick?.();
+      expect(capturedCompleteMutate).toHaveBeenCalledTimes(1);
+
+      const lastSaved = capturedUpdateMutate.mock.calls[0][0] as WorkoutSession;
+      expect(lastSaved.exercises[0].sets[0].completed).toBe(true);
+      expect(lastSaved.exercises[1].sets).toEqual([]);
+      expect(lastSaved.exercises[1].executionOrder).toBeUndefined();
+    });
+
+    it("blocks finishing workout when an invalid empty reps draft exists in any exercise card", async () => {
+      mockSessionData = buildSixExerciseSession();
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      harness.getClearRepsButton(1, 5).props.onClick?.();
+      harness.render();
+
+      await harness.getButtonByText("Finish Workout").props.onClick?.();
+      expect(capturedCompleteMutate).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalled();
+    });
+
+    it("supports Clear reps 18 -> Clear -> 8 and 15 -> Clear -> 12 on first, last, and out-of-order exercises", () => {
+      mockSessionData = buildSixExerciseSession();
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      // First exercise (index 0): 18 -> Clear -> 8
+      harness.getClearRepsButton(1, 0).props.onClick?.();
+      harness.render();
+      expect(harness.getRepsInput(1, 0).props.value).toBe("");
+      harness.getRepsInput(1, 0).props.onChange?.({ target: { value: "8" } });
+
+      // Out-of-order exercise (index 3, Shoulder Press): 12 -> Clear -> 10
+      harness.getClearRepsButton(1, 3).props.onClick?.();
+      harness.render();
+      expect(harness.getRepsInput(1, 3).props.value).toBe("");
+      harness.getRepsInput(1, 3).props.onChange?.({ target: { value: "10" } });
+
+      // Last exercise (index 5, Triceps Pushdown): 15 -> Clear -> 12
+      harness.getClearRepsButton(1, 5).props.onClick?.();
+      harness.render();
+      expect(harness.getRepsInput(1, 5).props.value).toBe("");
+      harness.getRepsInput(1, 5).props.onChange?.({ target: { value: "12" } });
+      harness.render();
+
+      harness.getButtonByText("Save").props.onClick?.();
+      const saved = capturedUpdateMutate.mock.calls[0][0] as WorkoutSession;
+      expect(saved.exercises[0].sets[0].reps).toBe(8);
+      expect(saved.exercises[3].sets[0].reps).toBe(10);
+      expect(saved.exercises[5].sets[0].reps).toBe(12);
+    });
   });
 
   describe("Issue 1 — Controlled Reps Draft Lifecycle", () => {
@@ -388,17 +712,14 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const harness = createSessionPageHarness();
       harness.render();
 
-      // Clear 15 -> temporary empty draft stays "" (NOT 1)
       harness.getRepsInput(1).props.onChange?.({ target: { value: "" } });
       harness.render();
       expect(harness.getRepsInput(1).props.value).toBe("");
 
-      // Enter 8
       harness.getRepsInput(1).props.onChange?.({ target: { value: "8" } });
       harness.render();
       expect(harness.getRepsInput(1).props.value).toBe("8");
 
-      // Replace Set 2's 15 with 1
       harness.getRepsInput(2).props.onChange?.({ target: { value: "" } });
       harness.render();
       expect(harness.getRepsInput(2).props.value).toBe("");
@@ -439,12 +760,10 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       harness.render();
       expect(harness.getRepsInput(1).props.value).toBe("");
 
-      // Blurring while blank must NOT silently revert "" to 15
       harness.getRepsInput(1).props.onBlur?.();
       harness.render();
       expect(harness.getRepsInput(1).props.value).toBe("");
 
-      // Entering "5" afterwards commits 5 cleanly
       harness.getRepsInput(1).props.onChange?.({ target: { value: "5" } });
       harness.getRepsInput(1).props.onBlur?.();
       harness.render();
@@ -468,25 +787,20 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const harness = createSessionPageHarness();
       harness.render();
 
-      // Clear Set 1 reps to blank
       harness.getRepsInput(1).props.onChange?.({ target: { value: "" } });
       harness.render();
       expect(harness.getRepsInput(1).props["aria-invalid"]).toBe(true);
 
-      // Cannot complete Set 1
       harness.getCompleteButton(1).props.onClick?.();
       expect(capturedUpdateMutate).not.toHaveBeenCalled();
       expect(toast.error).toHaveBeenCalled();
 
-      // Cannot Save
       harness.getButtonByText("Save").props.onClick?.();
       expect(capturedUpdateMutate).not.toHaveBeenCalled();
 
-      // Cannot Finish Workout
       await harness.getButtonByText("Finish Workout").props.onClick?.();
       expect(capturedCompleteMutate).not.toHaveBeenCalled();
 
-      // Also reject "0" at commit boundary
       jest.clearAllMocks();
       harness.getRepsInput(1).props.onChange?.({ target: { value: "0" } });
       harness.render();
@@ -525,15 +839,10 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       expect(clearBtn2.props.disabled).toBe(true);
       expect(getElementText(clearBtn2.props.children)).toContain("Clear set 2");
 
-      // Pointer and mouse interactions must preventDefault so focused reps input does not blur
       const pointerPreventDefault = jest.fn();
       const mousePreventDefault = jest.fn();
-      (clearBtn1.props.onPointerDown as ((e: { preventDefault: () => void }) => void) | undefined)?.({
-        preventDefault: pointerPreventDefault,
-      });
-      (clearBtn1.props.onMouseDown as ((e: { preventDefault: () => void }) => void) | undefined)?.({
-        preventDefault: mousePreventDefault,
-      });
+      clearBtn1.props.onPointerDown?.({ preventDefault: pointerPreventDefault });
+      clearBtn1.props.onMouseDown?.({ preventDefault: mousePreventDefault });
       expect(pointerPreventDefault).toHaveBeenCalledTimes(1);
       expect(mousePreventDefault).toHaveBeenCalledTimes(1);
     });
@@ -557,7 +866,6 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const harness = createSessionPageHarness();
       harness.render();
 
-      // Scenario A: 18 -> Clear -> "" -> 8
       harness.getClearRepsButton(1).props.onClick?.();
       harness.render();
       expect(harness.getRepsInput(1).props.value).toBe("");
@@ -565,7 +873,6 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       harness.render();
       expect(harness.getRepsInput(1).props.value).toBe("8");
 
-      // Scenario B: 15 -> Clear -> "" -> 12
       harness.getClearRepsButton(2).props.onClick?.();
       harness.render();
       expect(harness.getRepsInput(2).props.value).toBe("");
@@ -589,13 +896,11 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       expect(harness.getRepsInput(1).props.value).toBe("");
       expect(harness.getRepsInput(1).props["aria-invalid"]).toBe(true);
 
-      // Cannot save or complete while cleared
       harness.getButtonByText("Save").props.onClick?.();
       harness.getCompleteButton(1).props.onClick?.();
       expect(capturedUpdateMutate).not.toHaveBeenCalled();
       expect(toast.error).toHaveBeenCalled();
 
-      // Entering valid value enables saving cleanly
       harness.getRepsInput(1).props.onChange?.({ target: { value: "9" } });
       harness.render();
       expect(harness.getRepsInput(1).props["aria-invalid"]).toBeUndefined();
@@ -610,7 +915,6 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const harness = createSessionPageHarness();
       harness.render();
 
-      // Edit Set 1 reps to 8 and mark complete directly without blur
       harness.getRepsInput(1).props.onChange?.({ target: { value: "8" } });
       harness.getCompleteButton(1).props.onClick?.();
       harness.render();
@@ -623,8 +927,8 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
         reps: 8,
         completed: true,
       });
+      expect(completedPayload.exercises[0].executionOrder).toBe(1);
 
-      // Edit Set 2 reps to 6 and press Finish Workout directly without pressing Save first
       harness.getRepsInput(2).props.onChange?.({ target: { value: "6" } });
       harness.render();
 
@@ -635,34 +939,18 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       expect(capturedCompleteMutate).toHaveBeenCalledTimes(1);
     });
 
-    it("preserves valid edits when switching exercises without leaking drafts across exercises", () => {
+    it("preserves valid edits across multiple exercise cards without leaking drafts", () => {
       const harness = createSessionPageHarness();
       harness.render();
 
-      // Edit Set 1 on Exercise 1 to 7
-      harness.getRepsInput(1).props.onChange?.({ target: { value: "7" } });
+      harness.getRepsInput(1, 0).props.onChange?.({ target: { value: "7" } });
       harness.render();
+      expect(harness.getRepsInput(1, 1).props.value).toBe("10");
 
-      // Navigate to Exercise 2 (Pull Up, plannedReps 10)
-      harness.getButtonByAriaLabel("Next exercise").props.onClick?.();
+      harness.getRepsInput(1, 1).props.onChange?.({ target: { value: "14" } });
       harness.render();
-
-      expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
-      expect(harness.getRepsInput(1).props.value).toBe("10");
-
-      // Edit Exercise 2 Set 1 to 14
-      harness.getRepsInput(1).props.onChange?.({ target: { value: "14" } });
-      harness.render();
-
-      // Navigate back to Exercise 1 -> still shows 7!
-      harness.getButtonByAriaLabel("Previous exercise").props.onClick?.();
-      harness.render();
-      expect(harness.getRepsInput(1).props.value).toBe("7");
-
-      // Navigate forward again -> Exercise 2 still shows 14!
-      harness.getButtonByAriaLabel("Next exercise").props.onClick?.();
-      harness.render();
-      expect(harness.getRepsInput(1).props.value).toBe("14");
+      expect(harness.getRepsInput(1, 0).props.value).toBe("7");
+      expect(harness.getRepsInput(1, 1).props.value).toBe("14");
     });
   });
 
@@ -671,13 +959,15 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const harness = createSessionPageHarness();
       const tree = harness.render();
 
-      expect(getElementText(harness.getPreviousCell(1).props.children)).toBe("20.5 × 15");
-      expect(getElementText(harness.getPreviousCell(2).props.children)).toBe("20.5 × 12");
-      expect(getElementText(harness.getPreviousCell(3).props.children)).toBe("20.5 × 9");
+      expect(getElementText(harness.getPreviousCell(1, 0).props.children)).toBe("20.5 × 15");
+      expect(getElementText(harness.getPreviousCell(2, 0).props.children)).toBe("20.5 × 12");
+      expect(getElementText(harness.getPreviousCell(3, 0).props.children)).toBe("20.5 × 9");
 
       const allPreviousText = findElements(
         tree,
-        (el) => typeof el.props["data-testid"] === "string" && el.props["data-testid"].startsWith("previous-set-")
+        (el) =>
+          typeof el.props["data-testid"] === "string" &&
+          el.props["data-testid"].startsWith("previous-set-0-")
       ).map((el) => getElementText(el.props.children));
 
       expect(allPreviousText.some((txt) => txt.includes("36"))).toBe(false);
@@ -709,27 +999,22 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const harness = createSessionPageHarness();
       harness.render();
 
-      expect(getElementText(harness.getPreviousCell(1).props.children)).toBe("20.5 × 15");
-      expect(getElementText(harness.getPreviousCell(2).props.children)).toBe("—");
-      expect(getElementText(harness.getPreviousCell(3).props.children)).toBe("20.5 × 9");
+      expect(getElementText(harness.getPreviousCell(1, 0).props.children)).toBe("20.5 × 15");
+      expect(getElementText(harness.getPreviousCell(2, 0).props.children)).toBe("—");
+      expect(getElementText(harness.getPreviousCell(3, 0).props.children)).toBe("20.5 × 9");
 
-      // Add Set 4 -> displays em dash
-      harness.getButtonByText("+ Add Set").props.onClick?.();
+      harness.getAddSetButton(0).props.onClick?.();
       harness.render();
-      expect(getElementText(harness.getPreviousCell(4).props.children)).toBe("—");
+      expect(getElementText(harness.getPreviousCell(4, 0).props.children)).toBe("—");
     });
 
     it("displays bodyweight sets using BW prefix", () => {
       const harness = createSessionPageHarness();
       harness.render();
 
-      // Switch to Exercise 2 (Pull Up, weight=0)
-      harness.getButtonByAriaLabel("Next exercise").props.onClick?.();
-      harness.render();
-
-      expect(getElementText(harness.getPreviousCell(1).props.children)).toBe("BW × 12");
-      expect(getElementText(harness.getPreviousCell(2).props.children)).toBe("BW × 10");
-      expect(getElementText(harness.getPreviousCell(3).props.children)).toBe("BW × 8");
+      expect(getElementText(harness.getPreviousCell(1, 1).props.children)).toBe("BW × 12");
+      expect(getElementText(harness.getPreviousCell(2, 1).props.children)).toBe("BW × 10");
+      expect(getElementText(harness.getPreviousCell(3, 1).props.children)).toBe("BW × 8");
     });
 
     it("does not repeat aggregate previousReps in every row for older sessions without previousSets", () => {
@@ -753,9 +1038,9 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const harness = createSessionPageHarness();
       const tree = harness.render();
 
-      expect(getElementText(harness.getPreviousCell(1).props.children)).toBe("—");
-      expect(getElementText(harness.getPreviousCell(2).props.children)).toBe("—");
-      expect(getElementText(harness.getPreviousCell(3).props.children)).toBe("—");
+      expect(getElementText(harness.getPreviousCell(1, 0).props.children)).toBe("—");
+      expect(getElementText(harness.getPreviousCell(2, 0).props.children)).toBe("—");
+      expect(getElementText(harness.getPreviousCell(3, 0).props.children)).toBe("—");
 
       const legacySummary = findElements(
         tree,
@@ -776,17 +1061,15 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
         const harness = createSessionPageHarness();
         harness.render();
 
-        // Set 1: small weight progression (20.5 -> 22.5, +9.8%) completes immediately
-        harness.getWeightInput(1).props.onChange?.({ target: { value: "22.5" } });
-        harness.getCompleteButton(1).props.onClick?.();
+        harness.getWeightInput(1, 0).props.onChange?.({ target: { value: "22.5" } });
+        harness.getCompleteButton(1, 0).props.onClick?.();
         harness.render();
 
         expect(harness.getDialog()).toBeUndefined();
         expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
 
-        // Advance clock by 15s (ordinary rest / interval) -> Set 2 completes without warning
         fakeNow += 15_000;
-        harness.getCompleteButton(2).props.onClick?.();
+        harness.getCompleteButton(2, 0).props.onClick?.();
         harness.render();
 
         expect(harness.getDialog()).toBeUndefined();
@@ -796,95 +1079,84 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       }
     });
 
-    it("detects unusually rapid consecutive completions once, confirms cleanly, and resets timing on exercise navigation", () => {
+    it("detects rapid consecutive completions within the same exercise, names the exercise/set, and does not falsely warn when switching exercises", () => {
       let fakeNow = 2_000_000;
       const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => fakeNow);
       try {
         const harness = createSessionPageHarness();
         harness.render();
 
-        harness.getCompleteButton(1).props.onClick?.();
+        harness.getCompleteButton(1, 0).props.onClick?.();
         harness.render();
         expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
 
-        // 2 seconds later -> triggers rapid warning dialog without calling update yet
         fakeNow += 2_000;
-        harness.getCompleteButton(2).props.onClick?.();
+        harness.getCompleteButton(2, 0).props.onClick?.();
         harness.render();
 
         const dialog = harness.getDialog();
         expect(dialog).toBeDefined();
-        expect(getElementText(dialog.props.children)).toContain(
-          "You marked this set complete very quickly after the previous set. Did you finish it?"
-        );
+        const dialogText = getElementText(dialog.props.children);
+        expect(dialogText).toContain("Incline Dumbbell Curl — Set 2");
+        expect(dialogText).toContain("very quickly after the previous set");
         expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
 
-        // Pending dialog prevents duplicate completion clicks
-        harness.getCompleteButton(2).props.onClick?.();
+        harness.getCompleteButton(2, 0).props.onClick?.();
         expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
 
-        // Return to editing cancels completion
         harness.getButtonByText("Return to editing").props.onClick?.();
         harness.render();
         expect(harness.getDialog()).toBeUndefined();
         expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
 
-        // Re-click within 10s -> confirm once completes Set 2
         fakeNow += 1_000;
-        harness.getCompleteButton(2).props.onClick?.();
+        harness.getCompleteButton(2, 0).props.onClick?.();
         harness.render();
         harness.getButtonByText("Confirm completion").props.onClick?.();
         harness.render();
         expect(harness.getDialog()).toBeUndefined();
         expect(capturedUpdateMutate).toHaveBeenCalledTimes(2);
 
-        // Navigate to next exercise (Pull Up) immediately (1s later) -> timing state resets cleanly
+        // Completing Exercise 2 immediately (1s later) must NOT trigger a false rapid warning
         fakeNow += 1_000;
-        harness.getButtonByAriaLabel("Next exercise").props.onClick?.();
-        harness.render();
-        expect(capturedUpdateMutate).toHaveBeenCalledTimes(3);
-
-        fakeNow += 500;
-        harness.getCompleteButton(1).props.onClick?.();
+        harness.getCompleteButton(1, 1).props.onClick?.();
         harness.render();
         expect(harness.getDialog()).toBeUndefined();
-        expect(capturedUpdateMutate).toHaveBeenCalledTimes(4);
+        expect(capturedUpdateMutate).toHaveBeenCalledTimes(3);
       } finally {
         nowSpy.mockRestore();
       }
     });
 
-    it("warns once for large weight/reps/set-count anomalies, respects Edit set, and remembers confirmation", () => {
+    it("warns once for large weight/reps/set-count anomalies, names the exercise, respects Edit set, and remembers confirmation", () => {
       let fakeNow = 3_000_000;
       const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => fakeNow);
       try {
         const harness = createSessionPageHarness();
         harness.render();
 
-        // Set 1: weight jumps from 20.5 to 50 kg (>20%) AND reps jump from 15 to 25 (>50% & +10 reps)
-        harness.getWeightInput(1).props.onChange?.({ target: { value: "50" } });
-        harness.getRepsInput(1).props.onChange?.({ target: { value: "25" } });
-        harness.getCompleteButton(1).props.onClick?.();
+        harness.getWeightInput(1, 0).props.onChange?.({ target: { value: "50" } });
+        harness.getRepsInput(1, 0).props.onChange?.({ target: { value: "25" } });
+        harness.getCompleteButton(1, 0).props.onClick?.();
         harness.render();
 
         const dialog = harness.getDialog();
         expect(dialog).toBeDefined();
         const dialogText = getElementText(dialog.props.children);
         expect(dialogText).toContain("Unusual performance detected");
+        expect(dialogText).toContain("Incline Dumbbell Curl — Set 1");
         expect(dialogText).toContain("Weight jumped from 20.5 kg to 50 kg");
         expect(dialogText).toContain("Reps jumped from 15 to 25");
         expect(capturedUpdateMutate).not.toHaveBeenCalled();
 
-        // Edit set dismisses without modifying entered values or committing
         harness.getButtonByText("Edit set").props.onClick?.();
         harness.render();
         expect(harness.getDialog()).toBeUndefined();
-        expect(harness.getWeightInput(1).props.value).toBe(50);
-        expect(harness.getRepsInput(1).props.value).toBe("25");
+        expect(harness.getWeightInput(1, 0).props.value).toBe(50);
+        expect(harness.getRepsInput(1, 0).props.value).toBe("25");
         expect(capturedUpdateMutate).not.toHaveBeenCalled();
 
-        // Confirm legitimate exceptional performance
-        harness.getCompleteButton(1).props.onClick?.();
+        harness.getCompleteButton(1, 0).props.onClick?.();
         harness.render();
         harness.getButtonByText("Yes, I completed this set").props.onClick?.();
         harness.render();
@@ -898,21 +1170,19 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
           completed: true,
         });
 
-        // Toggling Set 1 off and back on after >10s does not warn again for the same confirmed values
         fakeNow += 20_000;
-        harness.getCompleteButton(1).props.onClick?.();
+        harness.getCompleteButton(1, 0).props.onClick?.();
         harness.render();
-        harness.getCompleteButton(1).props.onClick?.();
+        harness.getCompleteButton(1, 0).props.onClick?.();
         harness.render();
         expect(harness.getDialog()).toBeUndefined();
         expect(capturedUpdateMutate).toHaveBeenCalledTimes(3);
 
-        // Adding sets well beyond the 3-set baseline (Set 4 -> ok, Set 5 -> spike)
         fakeNow += 20_000;
-        harness.getButtonByText("+ Add Set").props.onClick?.();
-        harness.getButtonByText("+ Add Set").props.onClick?.();
+        harness.getAddSetButton(0).props.onClick?.();
+        harness.getAddSetButton(0).props.onClick?.();
         harness.render();
-        harness.getCompleteButton(5).props.onClick?.();
+        harness.getCompleteButton(5, 0).props.onClick?.();
         harness.render();
 
         const spikeDialog = harness.getDialog();
@@ -933,9 +1203,7 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
             plannedWeight: 0,
             progressionInsight: {
               reason: "Maintain bodyweight reps",
-              previousSets: [
-                { setNumber: 1, weight: 0, reps: 10 },
-              ],
+              previousSets: [{ setNumber: 1, weight: 0, reps: 10 }],
             },
             sets: [],
           },
@@ -947,7 +1215,7 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
             progressionInsight: {
               reason: "Maintain 100 kg",
               previousSets: [
-                { setNumber: 1, weight: 40, reps: 8 }, // Warmup (<60% of 100)
+                { setNumber: 1, weight: 40, reps: 8 },
                 { setNumber: 2, weight: 100, reps: 5 },
               ],
             },
@@ -959,17 +1227,13 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const harness = createSessionPageHarness();
       harness.render();
 
-      // Bodyweight exercise adding 10 kg belt should not raise a weight-ratio jump vs 0 kg
-      harness.getWeightInput(1).props.onChange?.({ target: { value: "10" } });
-      harness.getCompleteButton(1).props.onClick?.();
+      harness.getWeightInput(1, 0).props.onChange?.({ target: { value: "10" } });
+      harness.getCompleteButton(1, 0).props.onClick?.();
       harness.render();
       expect(harness.getDialog()).toBeUndefined();
 
-      // Switch to Squat: replacing warmup weight at 60 kg (when previous Set 1 was 40 kg warmup) does not warn
-      harness.getButtonByAriaLabel("Next exercise").props.onClick?.();
-      harness.render();
-      harness.getWeightInput(1).props.onChange?.({ target: { value: "60" } });
-      harness.getCompleteButton(1).props.onClick?.();
+      harness.getWeightInput(1, 1).props.onChange?.({ target: { value: "60" } });
+      harness.getCompleteButton(1, 1).props.onClick?.();
       harness.render();
       expect(harness.getDialog()).toBeUndefined();
     });
@@ -997,26 +1261,24 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const harness = createSessionPageHarness();
       const initialTree = harness.render();
 
-      // Historical RIR shows alongside Set 1 previous performance without cluttering previous cell text
       const prevRir1 = findElements(
         initialTree,
-        (el) => el.props["data-testid"] === "previous-rir-1"
+        (el) => el.props["data-testid"] === "previous-rir-0-1"
       )[0];
       expect(prevRir1).toBeDefined();
       expect(getElementText(prevRir1.props.children)).toBe("Prev RIR 2");
-      expect(getElementText(harness.getPreviousCell(1).props.children)).toBe("20.5 × 15");
+      expect(getElementText(harness.getPreviousCell(1, 0).props.children)).toBe("20.5 × 15");
 
-      // Expand Set 1..4 RIR controls and verify valid boundaries 0, 1, 2, 10
-      harness.getRirToggle(1).props.onClick?.();
-      harness.getRirToggle(2).props.onClick?.();
-      harness.getRirToggle(3).props.onClick?.();
-      harness.getRirToggle(4).props.onClick?.();
+      harness.getRirToggle(1, 0).props.onClick?.();
+      harness.getRirToggle(2, 0).props.onClick?.();
+      harness.getRirToggle(3, 0).props.onClick?.();
+      harness.getRirToggle(4, 0).props.onClick?.();
       harness.render();
 
-      harness.getRirInput(1).props.onChange?.({ target: { value: "0" } });
-      harness.getRirInput(2).props.onChange?.({ target: { value: "1" } });
-      harness.getRirInput(3).props.onChange?.({ target: { value: "2" } });
-      harness.getRirInput(4).props.onChange?.({ target: { value: "10" } });
+      harness.getRirInput(1, 0).props.onChange?.({ target: { value: "0" } });
+      harness.getRirInput(2, 0).props.onChange?.({ target: { value: "1" } });
+      harness.getRirInput(3, 0).props.onChange?.({ target: { value: "2" } });
+      harness.getRirInput(4, 0).props.onChange?.({ target: { value: "10" } });
       harness.render();
 
       harness.getButtonByText("Save").props.onClick?.();
@@ -1024,24 +1286,22 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       const saved = capturedUpdateMutate.mock.calls[0][0] as WorkoutSession;
       expect(saved.exercises[0].sets.map((s) => s.rir)).toEqual([0, 1, 2, 10]);
 
-      // Reject negative / non-numeric RIR at input and out-of-range (>10) at save/complete boundary
       jest.clearAllMocks();
-      harness.getRirInput(1).props.onChange?.({ target: { value: "-1" } });
-      harness.getRirInput(1).props.onChange?.({ target: { value: "2.5" } });
+      harness.getRirInput(1, 0).props.onChange?.({ target: { value: "-1" } });
+      harness.getRirInput(1, 0).props.onChange?.({ target: { value: "2.5" } });
       harness.render();
-      expect(harness.getRirInput(1).props.value).toBe("0");
+      expect(harness.getRirInput(1, 0).props.value).toBe("0");
 
-      harness.getRirInput(1).props.onChange?.({ target: { value: "11" } });
+      harness.getRirInput(1, 0).props.onChange?.({ target: { value: "11" } });
       harness.render();
-      expect(harness.getRirInput(1).props["aria-invalid"]).toBe(true);
+      expect(harness.getRirInput(1, 0).props["aria-invalid"]).toBe(true);
 
-      harness.getCompleteButton(1).props.onClick?.();
+      harness.getCompleteButton(1, 0).props.onClick?.();
       harness.getButtonByText("Save").props.onClick?.();
       expect(capturedUpdateMutate).not.toHaveBeenCalled();
       expect(toast.error).toHaveBeenCalled();
 
-      // Clearing RIR returns it cleanly to optional/omitted state
-      harness.getRirInput(1).props.onChange?.({ target: { value: "" } });
+      harness.getRirInput(1, 0).props.onChange?.({ target: { value: "" } });
       harness.render();
       harness.getButtonByText("Save").props.onClick?.();
       expect(capturedUpdateMutate).toHaveBeenCalledTimes(1);
@@ -1080,13 +1340,14 @@ describe("WorkoutSessionPage — Reps Editing & Per-Set Previous Performance", (
       expect(String(titleEl.props.className)).toContain("break-words");
       expect(String(titleEl.props.className)).not.toContain("truncate");
 
-      const prevCell = harness.getPreviousCell(1);
+      const prevCell = harness.getPreviousCell(1, 0);
       expect(String(prevCell.props.className)).toContain("break-words");
       expect(String(prevCell.props.className)).not.toContain("truncate");
 
-      // Preserve Clear set control inside the adaptive card
-      const clearBtn = harness.getClearRepsButton(1);
-      expect(clearBtn.props["aria-label"]).toBe("Clear reps for set 1");
+      const clearBtn = harness.getClearRepsButton(1, 0);
+      expect(clearBtn.props["aria-label"]).toBe(
+        "Clear reps for Incline Dumbbell Curl & Supinated Forearm Specialization set 1"
+      );
     });
   });
 });

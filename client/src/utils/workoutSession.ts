@@ -525,3 +525,71 @@ export function isRapidSetCompletion(
   const elapsed = currentTimestampMs - lastCompletedAtMs;
   return elapsed >= 0 && elapsed < thresholdMs;
 }
+
+export type ExerciseExecutionStatus = "not_started" | "in_progress" | "completed";
+
+export function getSetActionKey(exerciseIndex: number, setIdx: number): string {
+  return `${exerciseIndex}:${setIdx}`;
+}
+
+export function hasValidExecutionOrder(
+  exercise: SessionExercise
+): exercise is SessionExercise & { executionOrder: number } {
+  return (
+    typeof exercise.executionOrder === "number" &&
+    Number.isInteger(exercise.executionOrder) &&
+    exercise.executionOrder >= 1
+  );
+}
+
+export function getNextExecutionOrder(exercises: SessionExercise[]): number {
+  let maxOrder = 0;
+  for (const exercise of exercises) {
+    if (hasValidExecutionOrder(exercise) && exercise.executionOrder > maxOrder) {
+      maxOrder = exercise.executionOrder;
+    }
+  }
+  return maxOrder + 1;
+}
+
+export function ensureExerciseExecutionOrder(
+  session: WorkoutSession,
+  exerciseIndex: number
+): WorkoutSession {
+  const target = session.exercises[exerciseIndex];
+  if (!target || hasValidExecutionOrder(target)) {
+    return session;
+  }
+
+  const nextOrder = getNextExecutionOrder(session.exercises);
+  const exercises = session.exercises.map((ex, idx) =>
+    idx === exerciseIndex ? { ...ex, executionOrder: nextOrder } : ex
+  );
+  return { ...session, exercises };
+}
+
+export function getExerciseStatus(exercise: SessionExercise): ExerciseExecutionStatus {
+  const sets = Array.isArray(exercise.sets) ? exercise.sets : [];
+  const requiredSets = Math.max(1, exercise.plannedSets || 1);
+
+  if (sets.length > 0 && sets.length >= requiredSets && sets.every((s) => s.completed)) {
+    return "completed";
+  }
+
+  if (hasValidExecutionOrder(exercise) || sets.some((s) => s.completed)) {
+    return "in_progress";
+  }
+
+  return "not_started";
+}
+
+export function getExerciseStatusLabel(status: ExerciseExecutionStatus): string {
+  switch (status) {
+    case "completed":
+      return "Completed";
+    case "in_progress":
+      return "In Progress";
+    default:
+      return "Not Started";
+  }
+}
