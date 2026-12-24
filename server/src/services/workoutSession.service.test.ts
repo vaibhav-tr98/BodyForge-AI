@@ -414,6 +414,75 @@ describe("WorkoutSessionService - Adaptive Session Loading", () => {
       ]);
       expect("rir" in updated.exercises[0].sets[1]).toBe(false);
     });
+
+    it("leaves executionOrder undefined on startSession, persists it on updateSession, and preserves legacy compatibility", async () => {
+      mockProgressionService.getRecommendation.mockResolvedValue({
+        recommendation: null,
+      } as any);
+
+      const started = await workoutSessionService.startSession(userId, workoutId);
+      expect(started.exercises[0].executionOrder).toBeUndefined();
+      expect("executionOrder" in started.exercises[0]).toBe(false);
+
+      mockSessionRepo.findByIdAndUser.mockResolvedValue({
+        _id: "session-order",
+        status: "active",
+      } as any);
+      mockSessionRepo.updateSession.mockImplementation(async (_id, _uid, payload) => ({
+        _id: "session-order",
+        workout: mockWorkout,
+        startedAt: new Date(),
+        updatedAt: new Date(),
+        status: "active",
+        exercises: payload.exercises,
+      } as any));
+
+      const updated = await workoutSessionService.updateSession("session-order", userId, {
+        exercises: [
+          {
+            exerciseName: "Squat",
+            plannedSets: 3,
+            plannedReps: 10,
+            executionOrder: 2,
+            sets: [],
+          },
+          {
+            exerciseName: "Push Up",
+            plannedSets: 3,
+            plannedReps: 15,
+            executionOrder: 1,
+            sets: [],
+          },
+          {
+            exerciseName: "Plank",
+            plannedSets: 3,
+            plannedReps: 60,
+            executionOrder: null as unknown as number,
+            sets: [],
+          },
+        ],
+      });
+
+      expect(updated.exercises[0].executionOrder).toBe(2);
+      expect(updated.exercises[1].executionOrder).toBe(1);
+      expect("executionOrder" in updated.exercises[2]).toBe(false);
+
+      mockSessionRepo.findByIdAndUser.mockResolvedValue({
+        _id: "session-order",
+        workout: mockWorkout,
+        startedAt: new Date(),
+        updatedAt: new Date(),
+        status: "active",
+        exercises: [
+          { exerciseName: "Squat", plannedSets: 3, plannedReps: 10, executionOrder: 2, sets: [] },
+          { exerciseName: "Push Up", plannedSets: 3, plannedReps: 15, sets: [] },
+        ],
+      } as any);
+
+      const loaded = await workoutSessionService.getSessionById("session-order", userId);
+      expect(loaded.exercises[0].executionOrder).toBe(2);
+      expect("executionOrder" in loaded.exercises[1]).toBe(false);
+    });
   });
 
   describe("Phase 8.1: Scheduled Sessions", () => {

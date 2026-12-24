@@ -351,4 +351,55 @@ describe("WorkoutSessionPage — Authenticated Offline Queue User Attribution & 
       { setNumber: 2, weight: 80, reps: 7, completed: true, rir: 2 },
     ]);
   });
+
+  it("preserves executionOrder metadata across offline queueing and coalescing", async () => {
+    setSyncUserId("user-auth-1");
+    const firstOfflineUpdate: WorkoutSession = {
+      ...makeSessionFixture("user-auth-1"),
+      updatedAt: "2026-12-13T08:05:00.000Z",
+      exercises: [
+        {
+          exerciseName: "Bench Press",
+          plannedSets: 2,
+          plannedReps: 8,
+          plannedWeight: 80,
+          sets: [],
+        },
+        {
+          exerciseName: "Shoulder Press",
+          plannedSets: 2,
+          plannedReps: 10,
+          plannedWeight: 40,
+          executionOrder: 1,
+          sets: [{ setNumber: 1, weight: 40, reps: 10, completed: true }],
+        },
+      ],
+    };
+    const secondOfflineUpdate: WorkoutSession = {
+      ...firstOfflineUpdate,
+      updatedAt: "2026-12-13T08:06:00.000Z",
+      exercises: [
+        {
+          ...firstOfflineUpdate.exercises[0],
+          executionOrder: 2,
+          sets: [{ setNumber: 1, weight: 80, reps: 8, completed: true }],
+        },
+        firstOfflineUpdate.exercises[1],
+      ],
+    };
+
+    mockQuerySession = firstOfflineUpdate;
+    mountWorkoutSessionPage();
+
+    await capturedUpdateHandlers.onError?.(new Error("offline"), firstOfflineUpdate);
+    await capturedUpdateHandlers.onError?.(new Error("offline"), secondOfflineUpdate);
+
+    const queue = await getQueue();
+    expect(queue).toHaveLength(1);
+    expect(queue[0].expectedUpdatedAt).toBe("2026-12-13T08:05:00.000Z");
+    expect(queue[0].payload.exercises.map((ex: { executionOrder?: number }) => ex.executionOrder)).toEqual([
+      2,
+      1,
+    ]);
+  });
 });

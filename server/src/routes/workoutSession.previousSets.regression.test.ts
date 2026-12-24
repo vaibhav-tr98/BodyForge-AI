@@ -208,5 +208,105 @@ describe("WorkoutSession API — Per-Set Historical Performance Regression", () 
       });
 
     expect(invalidRirRes.status).toBe(400);
+
+    // 6. executionOrder persists out-of-order metadata across PATCH/GET and rejects invalid or duplicate values
+    const secondWorkout = await Workout.create({
+      user: userId,
+      name: "Flexible Upper Day",
+      exercises: [
+        { name: "Bench Press", sets: 3, reps: 8, weight: 60 },
+        { name: "Incline DB Press", sets: 3, reps: 10, weight: 22.5 },
+        { name: "Cable Fly", sets: 3, reps: 12, weight: 15 },
+      ],
+    });
+    const flexSession = await WorkoutSession.create({
+      user: userId,
+      workout: secondWorkout._id,
+      status: "active",
+      exercises: [
+        { exerciseName: "Bench Press", plannedSets: 3, plannedReps: 8, plannedWeight: 60, sets: [] },
+        { exerciseName: "Incline DB Press", plannedSets: 3, plannedReps: 10, plannedWeight: 22.5, sets: [] },
+        { exerciseName: "Cable Fly", plannedSets: 3, plannedReps: 12, plannedWeight: 15, sets: [] },
+      ],
+    });
+
+    const flexPatchRes = await request(app)
+      .patch(`/api/workout-sessions/${flexSession._id.toString()}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "exec-order-patch-1")
+      .send({
+        exercises: [
+          {
+            exerciseName: "Bench Press",
+            plannedSets: 3,
+            plannedReps: 8,
+            plannedWeight: 60,
+            executionOrder: 2,
+            sets: [{ setNumber: 1, weight: 60, reps: 8, completed: true }],
+          },
+          {
+            exerciseName: "Incline DB Press",
+            plannedSets: 3,
+            plannedReps: 10,
+            plannedWeight: 22.5,
+            sets: [],
+          },
+          {
+            exerciseName: "Cable Fly",
+            plannedSets: 3,
+            plannedReps: 12,
+            plannedWeight: 15,
+            executionOrder: 1,
+            sets: [{ setNumber: 1, weight: 15, reps: 12, completed: true }],
+          },
+        ],
+        expectedUpdatedAt: flexSession.updatedAt.toISOString(),
+      });
+
+    expect(flexPatchRes.status).toBe(200);
+    expect(flexPatchRes.body.data.session.exercises.map((e: any) => e.exerciseName)).toEqual([
+      "Bench Press",
+      "Incline DB Press",
+      "Cable Fly",
+    ]);
+    expect(flexPatchRes.body.data.session.exercises.map((e: any) => e.executionOrder)).toEqual([
+      2,
+      undefined,
+      1,
+    ]);
+
+    const flexGetRes = await request(app)
+      .get(`/api/workout-sessions/${flexSession._id.toString()}`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(flexGetRes.status).toBe(200);
+    expect(flexGetRes.body.data.session.exercises[0].executionOrder).toBe(2);
+    expect(flexGetRes.body.data.session.exercises[1].executionOrder).toBeUndefined();
+    expect(flexGetRes.body.data.session.exercises[2].executionOrder).toBe(1);
+
+    const dupOrderRes = await request(app)
+      .patch(`/api/workout-sessions/${flexSession._id.toString()}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "exec-order-patch-dup")
+      .send({
+        exercises: [
+          {
+            exerciseName: "Bench Press",
+            plannedSets: 3,
+            plannedReps: 8,
+            executionOrder: 1,
+            sets: [],
+          },
+          {
+            exerciseName: "Incline DB Press",
+            plannedSets: 3,
+            plannedReps: 10,
+            executionOrder: 1,
+            sets: [],
+          },
+        ],
+        expectedUpdatedAt: flexPatchRes.body.data.session.updatedAt,
+      });
+    expect(dupOrderRes.status).toBe(400);
+    expect(JSON.stringify(dupOrderRes.body)).toContain("Duplicate executionOrder");
   });
 });

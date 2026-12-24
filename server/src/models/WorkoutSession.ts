@@ -20,6 +20,7 @@ export interface IWorkoutSessionExercise {
   plannedSets: number;
   plannedReps: number;
   plannedWeight?: number;
+  executionOrder?: number;
   progressionInsight?: {
     reason: string;
     previousWeight?: number;
@@ -91,6 +92,16 @@ const workoutSessionExerciseSchema = new Schema<IWorkoutSessionExercise>(
     plannedSets: { type: Number, required: true, min: 1 },
     plannedReps: { type: Number, required: true, min: 1 },
     plannedWeight: { type: Number, min: 0 },
+    executionOrder: {
+      type: Number,
+      required: false,
+      min: [1, "Execution order must be at least 1"],
+      validate: {
+        validator: (value: unknown) =>
+          value === undefined || value === null || Number.isInteger(value),
+        message: "Execution order must be a positive integer",
+      },
+    },
     progressionInsight: {
       type: new Schema({
         reason: { type: String, required: true },

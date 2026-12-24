@@ -140,4 +140,59 @@ describe("WorkoutSession Model — Per-Set Previous Performance Snapshot", () =>
 
     expect(session.validateSync()).toBeDefined();
   });
+
+  it("supports optional positive integer executionOrder and preserves omitted executionOrder for legacy sessions", () => {
+    const session = new WorkoutSession({
+      user: userId,
+      workout: workoutId,
+      status: "active",
+      exercises: [
+        {
+          exerciseName: "Bench Press",
+          plannedSets: 3,
+          plannedReps: 8,
+          executionOrder: 1,
+          sets: [],
+        },
+        {
+          exerciseName: "Cable Fly",
+          plannedSets: 3,
+          plannedReps: 12,
+          sets: [],
+        },
+        {
+          exerciseName: "Shoulder Press",
+          plannedSets: 3,
+          plannedReps: 10,
+          executionOrder: 2,
+          sets: [],
+        },
+      ],
+    });
+
+    expect(session.validateSync()).toBeUndefined();
+    const obj = session.toObject();
+    expect(obj.exercises[0].executionOrder).toBe(1);
+    expect(obj.exercises[1].executionOrder).toBeUndefined();
+    expect(obj.exercises[2].executionOrder).toBe(2);
+  });
+
+  it.each([0, -1, 1.5])("rejects invalid executionOrder (%s)", (invalidOrder) => {
+    const session = new WorkoutSession({
+      user: userId,
+      workout: workoutId,
+      status: "active",
+      exercises: [
+        {
+          exerciseName: "Bench Press",
+          plannedSets: 3,
+          plannedReps: 8,
+          executionOrder: invalidOrder,
+          sets: [],
+        },
+      ],
+    });
+
+    expect(session.validateSync()).toBeDefined();
+  });
 });

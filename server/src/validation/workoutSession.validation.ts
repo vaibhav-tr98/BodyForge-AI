@@ -36,6 +36,13 @@ const optionalRirSchema = z
   .nullable()
   .optional();
 
+const optionalExecutionOrderSchema = z
+  .number({ message: "Execution order must be a positive integer" })
+  .int("Execution order must be an integer")
+  .min(1, "Execution order must be >= 1")
+  .nullable()
+  .optional();
+
 type ValidatedSessionSet = {
   setNumber: number;
   weight: number;
@@ -49,6 +56,22 @@ type ValidatedPreviousSet = {
   weight: number;
   reps: number;
   rir?: number;
+};
+
+type ValidatedSessionExercise = {
+  exerciseName: string;
+  plannedSets: number;
+  plannedReps: number;
+  plannedWeight?: number;
+  executionOrder?: number;
+  progressionInsight?: {
+    reason: string;
+    previousWeight?: number;
+    previousReps?: number;
+    previousTotalReps?: number;
+    previousSets?: ValidatedPreviousSet[];
+  };
+  sets: ValidatedSessionSet[];
 };
 
 export const sessionSetSchema = z
@@ -77,6 +100,7 @@ export const sessionExerciseSchema = z
     plannedSets: z.number().int().min(1),
     plannedReps: z.number().int().min(1),
     plannedWeight: z.number().min(0).optional(),
+    executionOrder: optionalExecutionOrderSchema,
     progressionInsight: z
       .object({
         reason: z.string(),
@@ -108,7 +132,17 @@ export const sessionExerciseSchema = z
       .optional(),
     sets: z.array(sessionSetSchema).max(50, "Maximum of 50 sets allowed per exercise"),
   })
-  .strict();
+  .strict()
+  .transform((exercise): ValidatedSessionExercise => {
+    if (exercise.executionOrder === null || exercise.executionOrder === undefined) {
+      const { executionOrder: _omitted, ...rest } = exercise;
+      return rest;
+    }
+    return {
+      ...exercise,
+      executionOrder: exercise.executionOrder,
+    };
+  });
 
 export const updateSessionSchema = z
   .object({
@@ -118,6 +152,22 @@ export const updateSessionSchema = z
   .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: "A valid session update is required",
+  })
+  .superRefine((data, ctx) => {
+    const seenOrders = new Set<number>();
+    data.exercises.forEach((ex, index) => {
+      if (typeof ex.executionOrder === "number") {
+        if (seenOrders.has(ex.executionOrder)) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Duplicate executionOrder values are not allowed in the same session",
+            path: ["exercises", index, "executionOrder"],
+          });
+        } else {
+          seenOrders.add(ex.executionOrder);
+        }
+      }
+    });
   });
 
 export const completeSessionSchema = z
