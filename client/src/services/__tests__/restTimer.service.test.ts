@@ -2,8 +2,10 @@ import {
   REST_TIMER_NOTIFICATION_CHANNEL_ID,
   REST_TIMER_NOTIFICATION_ID,
   REST_TIMER_NOTIFICATION_TITLE,
+  REST_TIMER_PRESETS,
   cancelRestTimerNotification,
   checkNotificationCapabilities,
+  clampRestTimerDuration,
   clearRestTimerState,
   loadRestTimerState,
   parsePersistedRestTimerState,
@@ -333,6 +335,15 @@ describe("restTimer.service — Persistence, Recovery & Native Notifications", (
         now
       );
       expect(adapter.cancel).toHaveBeenCalledWith(REST_TIMER_NOTIFICATION_ID);
+    });
+
+    it("exports standard 60/90/120 presets and clamps custom durations to 10-600 seconds", () => {
+      expect(REST_TIMER_PRESETS).toEqual([60, 90, 120]);
+      expect(clampRestTimerDuration(5)).toBe(10);
+      expect(clampRestTimerDuration(900)).toBe(600);
+      expect(clampRestTimerDuration(75.4)).toBe(75);
+      expect(clampRestTimerDuration(Number.NaN)).toBe(90);
+      expect(clampRestTimerDuration(0)).toBe(90);
     });
   });
 });

@@ -1,12 +1,18 @@
-﻿import { useQuery } from "@tanstack/react-query";
+﻿import { useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { getExerciseRecommendation } from "../../../services/progression.service";
-import type { LatestPerformance, RecommendationConfidence } from "../../../types";
+import type {
+  LatestPerformance,
+  ProgressionResponse,
+  RecommendationConfidence,
+} from "../../../types";
 
 interface Props {
   exerciseName: string;
   plannedSets: number;
   plannedReps: number;
   variant?: "card" | "embedded";
+  onDataLoaded?: (response: ProgressionResponse) => void;
 }
 
 const CONFIDENCE_META: Record<
@@ -58,8 +64,10 @@ export default function ProgressionTargetPreview({
   plannedSets,
   plannedReps,
   variant = "card",
+  onDataLoaded,
 }: Props) {
   const isEmbedded = variant === "embedded";
+  const lastReportedKeyRef = useRef<string | null>(null);
   const hasValidParams =
     typeof exerciseName === "string" &&
     exerciseName.trim().length > 0 &&
@@ -75,6 +83,14 @@ export default function ProgressionTargetPreview({
     refetchOnMount: false,
     retry: 1,
   });
+
+  useEffect(() => {
+    if (!data || !onDataLoaded) return;
+    const reportKey = `${data.exerciseName}:${data.basedOnSessions}:${data.latestPerformance?.sets?.length ?? 0}:${data.latestPerformance?.totalReps ?? 0}`;
+    if (lastReportedKeyRef.current === reportKey) return;
+    lastReportedKeyRef.current = reportKey;
+    onDataLoaded(data);
+  }, [data, onDataLoaded]);
 
   if (isLoading) {
     return (

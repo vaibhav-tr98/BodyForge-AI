@@ -42,6 +42,33 @@ export interface SessionPerformance {
   sets: PreviousSetSnapshot[];
 }
 
+export interface ExerciseMatchCandidate {
+  exerciseId?: string | null;
+  exerciseName?: string | null;
+}
+
+export function normalizeExerciseName(name?: string | null): string {
+  if (typeof name !== "string") return "";
+  const collapsed = name.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!collapsed || !/[\p{L}\p{N}]/u.test(collapsed)) return "";
+  return collapsed;
+}
+
+export function exercisesMatch(
+  target: ExerciseMatchCandidate,
+  candidate: ExerciseMatchCandidate
+): boolean {
+  const targetId = typeof target.exerciseId === "string" ? target.exerciseId.trim() : "";
+  const candidateId = typeof candidate.exerciseId === "string" ? candidate.exerciseId.trim() : "";
+  if (targetId && candidateId) {
+    return targetId === candidateId;
+  }
+  const targetName = normalizeExerciseName(target.exerciseName);
+  const candidateName = normalizeExerciseName(candidate.exerciseName);
+  if (!targetName || !candidateName) return false;
+  return targetName === candidateName;
+}
+
 class ProgressionService {
   private getTargetRepRange(plannedReps: number): { min: number; max: number } {
     if (plannedReps <= 8) return { min: Math.max(1, plannedReps - 2), max: plannedReps + 2 };
@@ -76,10 +103,23 @@ class ProgressionService {
     return e1rm / (1 + effectiveReps / 30);
   }
 
-  public extractPerformance(session: IWorkoutSession, normalizedName: string): SessionPerformance | null {
-    const ex = session.exercises.find(
-      (e) => e && e.exerciseName && e.exerciseName.trim().toLowerCase() === normalizedName
-    );
+  public extractPerformance(
+    session: IWorkoutSession,
+    normalizedNameOrTarget: string | ExerciseMatchCandidate
+  ): SessionPerformance | null {
+    const target: ExerciseMatchCandidate =
+      typeof normalizedNameOrTarget === "string"
+        ? { exerciseName: normalizedNameOrTarget }
+        : normalizedNameOrTarget;
+
+    const ex = session.exercises.find((e) => {
+      if (!e) return false;
+      const candidateId =
+        typeof (e as IWorkoutSessionExercise & { exerciseId?: string }).exerciseId === "string"
+          ? (e as IWorkoutSessionExercise & { exerciseId?: string }).exerciseId
+          : undefined;
+      return exercisesMatch(target, { exerciseId: candidateId, exerciseName: e.exerciseName });
+    });
     if (!ex || !Array.isArray(ex.sets)) return null;
 
     const validSets = ex.sets
@@ -176,7 +216,17 @@ class ProgressionService {
       };
     }
 
-    const normalizedName = exerciseName.trim().toLowerCase();
+    const normalizedName = normalizeExerciseName(exerciseName);
+    if (!normalizedName) {
+      return {
+        exerciseName,
+        recommendation: null,
+        reason: "Invalid exercise data.",
+        confidence: "low",
+        basedOnSessions: 0,
+        latestPerformance: null,
+      };
+    }
 
     // Fetch 5 sessions to have enough history for plateau and post-deload checks
     const sessions = await workoutSessionRepository.findCompletedSessionsByExercise(userId, exerciseName, 5);

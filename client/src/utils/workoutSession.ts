@@ -1,4 +1,10 @@
-import type { PreviousSetSnapshot, SessionExercise, SessionSet, WorkoutSession } from "../types";
+import type {
+  LatestPerformance,
+  PreviousSetSnapshot,
+  SessionExercise,
+  SessionSet,
+  WorkoutSession,
+} from "../types";
 
 export const REPS_DRAFT_ERROR_MESSAGE = "Enter valid reps (at least 1) before saving or completing a set.";
 export const RIR_DRAFT_ERROR_MESSAGE = "Enter an optional RIR integer from 0 to 10 (or leave blank).";
@@ -231,12 +237,99 @@ export function getNormalizedValidDrafts(
   return next;
 }
 
+export interface ExerciseMatchCandidate {
+  exerciseId?: string | null;
+  exerciseName?: string | null;
+}
+
+export function normalizeExerciseName(name?: string | null): string {
+  if (typeof name !== "string") return "";
+  const collapsed = name.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!collapsed || !/[\p{L}\p{N}]/u.test(collapsed)) return "";
+  return collapsed;
+}
+
+export function exercisesMatch(
+  target: ExerciseMatchCandidate,
+  candidate: ExerciseMatchCandidate
+): boolean {
+  const targetId = typeof target.exerciseId === "string" ? target.exerciseId.trim() : "";
+  const candidateId = typeof candidate.exerciseId === "string" ? candidate.exerciseId.trim() : "";
+  if (targetId && candidateId) {
+    return targetId === candidateId;
+  }
+  const targetName = normalizeExerciseName(target.exerciseName);
+  const candidateName = normalizeExerciseName(candidate.exerciseName);
+  if (!targetName || !candidateName) return false;
+  return targetName === candidateName;
+}
+
+function sanitizePreviousSets(sets: unknown): PreviousSetSnapshot[] {
+  if (!Array.isArray(sets)) return [];
+  return sets
+    .filter((s): s is PreviousSetSnapshot => {
+      if (!s || typeof s !== "object") return false;
+      const item = s as Partial<PreviousSetSnapshot>;
+      return (
+        typeof item.setNumber === "number" &&
+        Number.isInteger(item.setNumber) &&
+        item.setNumber >= 1 &&
+        typeof item.weight === "number" &&
+        Number.isFinite(item.weight) &&
+        item.weight >= 0 &&
+        typeof item.reps === "number" &&
+        Number.isInteger(item.reps) &&
+        item.reps >= 1
+      );
+    })
+    .map((s) => ({
+      setNumber: s.setNumber,
+      weight: s.weight,
+      reps: s.reps,
+      ...(typeof s.rir === "number" && Number.isInteger(s.rir) && s.rir >= RIR_MIN && s.rir <= RIR_MAX
+        ? { rir: s.rir }
+        : {}),
+    }))
+    .sort((a, b) => a.setNumber - b.setNumber);
+}
+
+export function getResolvedPreviousSets(
+  exercise: SessionExercise,
+  fallbackLatestPerformance?: LatestPerformance | null
+): PreviousSetSnapshot[] {
+  const snapshotSets = sanitizePreviousSets(exercise.progressionInsight?.previousSets);
+  if (snapshotSets.length > 0) {
+    return snapshotSets;
+  }
+  return sanitizePreviousSets(fallbackLatestPerformance?.sets);
+}
+
+export function formatPreviousSessionSummary(previousSets: PreviousSetSnapshot[]): string {
+  if (previousSets.length === 0) return "";
+  const setsCount = previousSets.length;
+  const setsLabel = `${setsCount} ${setsCount === 1 ? "set" : "sets"}`;
+  const firstWeight = previousSets[0].weight;
+  const allSameWeight = previousSets.every((s) => s.weight === firstWeight);
+
+  if (allSameWeight) {
+    const weightLabel = firstWeight > 0 ? `${firstWeight} kg` : "Bodyweight";
+    const repsList = previousSets.map((s) => s.reps).join(", ");
+    return `${weightLabel} · ${setsLabel} (${repsList} reps)`;
+  }
+
+  const perSet = previousSets
+    .map((s) => `${s.weight > 0 ? `${s.weight} kg` : "BW"} × ${s.reps}`)
+    .join(", ");
+  return `${setsLabel} · ${perSet}`;
+}
+
 export function getPreviousSetSnapshot(
   exercise: SessionExercise,
-  setNumber: number
+  setNumber: number,
+  fallbackLatestPerformance?: LatestPerformance | null
 ): PreviousSetSnapshot | undefined {
-  const previousSets = exercise.progressionInsight?.previousSets;
-  if (!Array.isArray(previousSets) || previousSets.length === 0) {
+  const previousSets = getResolvedPreviousSets(exercise, fallbackLatestPerformance);
+  if (previousSets.length === 0) {
     return undefined;
   }
   return previousSets.find((s) => s.setNumber === setNumber);
@@ -244,15 +337,198 @@ export function getPreviousSetSnapshot(
 
 export function getPreviousSetDisplay(
   exercise: SessionExercise,
-  setNumber: number
+  setNumber: number,
+  fallbackLatestPerformance?: LatestPerformance | null
 ): string {
-  const matched = getPreviousSetSnapshot(exercise, setNumber);
+  const matched = getPreviousSetSnapshot(exercise, setNumber, fallbackLatestPerformance);
   if (!matched) {
     return "—";
   }
 
   const weightLabel = matched.weight > 0 ? String(matched.weight) : "BW";
   return `${weightLabel} × ${matched.reps}`;
+}
+
+export interface PrefillPreviousResult {
+  session: WorkoutSession;
+  matchedCount: number;
+  appliedCount: number;
+  skippedCount: number;
+  totalCurrentSets: number;
+  totalPreviousSets: number;
+  appliedSetNumbers: number[];
+}
+
+export function computePrefillFromPrevious(
+  session: WorkoutSession,
+  exerciseIndex: number,
+  options?: {
+    fallbackLatestPerformance?: LatestPerformance | null;
+    modifiedSetKeys?: ReadonlySet<string>;
+    repsDrafts?: Record<string, string>;
+    rirDrafts?: Record<string, string>;
+  }
+): PrefillPreviousResult {
+  const exercise = session.exercises[exerciseIndex];
+  if (!exercise) {
+    return {
+      session,
+      matchedCount: 0,
+      appliedCount: 0,
+      skippedCount: 0,
+      totalCurrentSets: 0,
+      totalPreviousSets: 0,
+      appliedSetNumbers: [],
+    };
+  }
+
+  const previousSets = getResolvedPreviousSets(exercise, options?.fallbackLatestPerformance);
+  const currentSets = getExerciseSets(exercise);
+  if (previousSets.length === 0 || currentSets.length === 0) {
+    return {
+      session,
+      matchedCount: 0,
+      appliedCount: 0,
+      skippedCount: 0,
+      totalCurrentSets: currentSets.length,
+      totalPreviousSets: previousSets.length,
+      appliedSetNumbers: [],
+    };
+  }
+
+  const previousByNumber = new Map<number, PreviousSetSnapshot>();
+  for (const prev of previousSets) {
+    previousByNumber.set(prev.setNumber, prev);
+  }
+
+  const modifiedSetKeys = options?.modifiedSetKeys;
+  const repsDrafts = options?.repsDrafts;
+  const rirDrafts = options?.rirDrafts;
+
+  let matchedCount = 0;
+  let skippedCount = 0;
+  const appliedSetNumbers: number[] = [];
+
+  const updatedSets = currentSets.map((set) => {
+    const prevMatch = previousByNumber.get(set.setNumber);
+    if (!prevMatch) {
+      return set;
+    }
+    matchedCount += 1;
+
+    const key = getRepsDraftKey(session.id, exerciseIndex, set.setNumber);
+    const hasManualRepsDraft =
+      repsDrafts !== undefined && Object.prototype.hasOwnProperty.call(repsDrafts, key);
+    const hasManualRirDraft =
+      rirDrafts !== undefined && Object.prototype.hasOwnProperty.call(rirDrafts, key);
+    const isModified = Boolean(modifiedSetKeys?.has(key));
+
+    if (set.completed || isModified || hasManualRepsDraft || hasManualRirDraft) {
+      skippedCount += 1;
+      return set;
+    }
+
+    appliedSetNumbers.push(set.setNumber);
+    // Copy only weight & reps; never copy completion state or RIR from a previous session.
+    return {
+      ...set,
+      weight: prevMatch.weight,
+      reps: prevMatch.reps,
+      completed: false,
+    };
+  });
+
+  if (appliedSetNumbers.length === 0) {
+    return {
+      session,
+      matchedCount,
+      appliedCount: 0,
+      skippedCount,
+      totalCurrentSets: currentSets.length,
+      totalPreviousSets: previousSets.length,
+      appliedSetNumbers,
+    };
+  }
+
+  const exercises = session.exercises.map((ex, idx) =>
+    idx === exerciseIndex ? { ...ex, sets: updatedSets } : ex
+  );
+
+  // Deliberately do NOT assign executionOrder: prefilling drafts is not performing the exercise.
+  return {
+    session: { ...session, exercises },
+    matchedCount,
+    appliedCount: appliedSetNumbers.length,
+    skippedCount,
+    totalCurrentSets: currentSets.length,
+    totalPreviousSets: previousSets.length,
+    appliedSetNumbers,
+  };
+}
+
+export type CopyPreviousSetResult =
+  | { copied: true; session: WorkoutSession; weight: number; reps: number; sourceSetNumber: number }
+  | { copied: false; reason: "no_source" | "completed_target" | "invalid_source" };
+
+export function copyPreviousSetValues(
+  session: WorkoutSession,
+  exerciseIndex: number,
+  targetSetIdx: number,
+  repsDrafts?: Record<string, string>
+): CopyPreviousSetResult {
+  const exercise = session.exercises[exerciseIndex];
+  if (!exercise || targetSetIdx < 1) {
+    return { copied: false, reason: "no_source" };
+  }
+
+  const sets = getExerciseSets(exercise);
+  const sourceSet = sets[targetSetIdx - 1];
+  const targetSet = sets[targetSetIdx];
+  if (!sourceSet || !targetSet) {
+    return { copied: false, reason: "no_source" };
+  }
+  if (targetSet.completed) {
+    return { copied: false, reason: "completed_target" };
+  }
+
+  const sourceKey = getRepsDraftKey(session.id, exerciseIndex, sourceSet.setNumber);
+  let effectiveReps = sourceSet.reps;
+  if (repsDrafts && Object.prototype.hasOwnProperty.call(repsDrafts, sourceKey)) {
+    const parsedDraft = parseValidRepsDraft(repsDrafts[sourceKey]);
+    if (parsedDraft === null) {
+      return { copied: false, reason: "invalid_source" };
+    }
+    effectiveReps = parsedDraft;
+  }
+
+  if (!Number.isInteger(effectiveReps) || effectiveReps < 1) {
+    return { copied: false, reason: "invalid_source" };
+  }
+
+  const safeWeight = Math.max(0, Number.isFinite(sourceSet.weight) ? sourceSet.weight : 0);
+  const updatedSets = sets.map((s, idx) =>
+    idx === targetSetIdx
+      ? {
+          ...s,
+          weight: safeWeight,
+          reps: effectiveReps,
+          completed: false,
+        }
+      : s
+  );
+
+  const exercises = session.exercises.map((ex, idx) =>
+    idx === exerciseIndex ? { ...ex, sets: updatedSets } : ex
+  );
+
+  // Deliberately preserve existing executionOrder without assigning it on an unstarted exercise.
+  return {
+    copied: true,
+    session: { ...session, exercises },
+    weight: safeWeight,
+    reps: effectiveReps,
+    sourceSetNumber: sourceSet.setNumber,
+  };
 }
 
 export function getLegacyPreviousSummary(exercise: SessionExercise): string | null {
