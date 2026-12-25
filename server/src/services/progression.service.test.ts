@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { progressionService } from "./progression.service";
+import { progressionService, exercisesMatch, normalizeExerciseName } from "./progression.service";
 import { workoutSessionRepository } from "../repositories/workoutSession.repository";
 
 // Mock the repository
@@ -447,6 +447,80 @@ describe("ProgressionService (Advanced Adaptive Engine)", () => {
         { setNumber: 2, weight: 50, reps: 10, rir: 0 },
         { setNumber: 3, weight: 50, reps: 10 },
       ]);
+    });
+
+    it("matches exercises by stable ID first, rejects conflicting IDs, and validates normalized names safely", () => {
+      expect(normalizeExerciseName("  Bench   Press  ")).toBe("bench press");
+      expect(normalizeExerciseName("   ")).toBe("");
+      expect(normalizeExerciseName("---")).toBe("");
+
+      // Stable ID match wins even if names differ
+      expect(
+        exercisesMatch(
+          { exerciseId: "ex-1", exerciseName: "Barbell Bench Press" },
+          { exerciseId: "ex-1", exerciseName: "Flat Bench" }
+        )
+      ).toBe(true);
+
+      // Conflicting explicit IDs must never fall back to matching names
+      expect(
+        exercisesMatch(
+          { exerciseId: "ex-1", exerciseName: "Bench Press" },
+          { exerciseId: "ex-2", exerciseName: "Bench Press" }
+        )
+      ).toBe(false);
+
+      // Normalized exact name fallback tolerates internal whitespace and rejects substrings
+      expect(
+        exercisesMatch(
+          { exerciseName: "Bench Press" },
+          { exerciseName: "  bench   press " }
+        )
+      ).toBe(true);
+      expect(
+        exercisesMatch(
+          { exerciseName: "Bench Press" },
+          { exerciseName: "Incline Bench Press" }
+        )
+      ).toBe(false);
+    });
+
+    it("extracts performance when historical exerciseName has extra internal spaces or matching exerciseId", () => {
+      const sessionWithSpaces = {
+        _id: new mongoose.Types.ObjectId(),
+        user: new mongoose.Types.ObjectId(userId),
+        workout: new mongoose.Types.ObjectId(),
+        startedAt: new Date(),
+        status: "completed",
+        exercises: [
+          {
+            exerciseId: "id-bench",
+            exerciseName: "  Incline   Bench Press ",
+            plannedSets,
+            plannedReps,
+            sets: [{ setNumber: 1, weight: 60, reps: 8, completed: true }],
+          },
+        ],
+      } as any;
+
+      expect(
+        progressionService.extractPerformance(sessionWithSpaces, "incline bench press")?.maxWeight
+      ).toBe(60);
+      expect(
+        progressionService.extractPerformance(sessionWithSpaces, "bench press")
+      ).toBeNull();
+      expect(
+        progressionService.extractPerformance(sessionWithSpaces, {
+          exerciseId: "id-bench",
+          exerciseName: "Renamed Bench",
+        })?.maxWeight
+      ).toBe(60);
+      expect(
+        progressionService.extractPerformance(sessionWithSpaces, {
+          exerciseId: "different-id",
+          exerciseName: "Incline Bench Press",
+        })
+      ).toBeNull();
     });
   });
 });

@@ -81,10 +81,13 @@ class WorkoutSessionRepository {
     exerciseName: string,
     limit: number = 5
   ): Promise<IWorkoutSession[]> {
+    const normalized = exerciseName.trim().replace(/\s+/g, " ");
+    if (!normalized) return [];
+    const pattern = normalized.split(" ").map(escapeRegex).join("\\s+");
     return await WorkoutSession.find({
       user: userId,
       status: "completed",
-      "exercises.exerciseName": { $regex: new RegExp(`^${escapeRegex(exerciseName.trim())}$`, "i") }
+      "exercises.exerciseName": { $regex: new RegExp(`^\\s*${pattern}\\s*$`, "i") }
     })
       .sort({ startedAt: -1 })
       .limit(limit);

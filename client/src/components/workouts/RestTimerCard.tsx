@@ -1,5 +1,11 @@
+import { useState } from "react";
 import { AlertTriangle, Bell, BellOff, Clock, Pause, Play, RotateCcw, X } from "lucide-react";
 import type { UseRestTimerResult } from "../../hooks/useRestTimer";
+import {
+  REST_TIMER_MAX_SECONDS,
+  REST_TIMER_MIN_SECONDS,
+  REST_TIMER_PRESETS,
+} from "../../services/restTimer.service";
 
 interface RestTimerCardProps {
   timer: UseRestTimerResult;
@@ -10,14 +16,41 @@ export default function RestTimerCard({ timer }: RestTimerCardProps) {
     timeLeft,
     status,
     isActive,
+    defaultSeconds,
     capability,
     notificationMode,
     toggle,
     reset,
     dismiss,
+    selectDuration,
     enableNotifications,
     openExactAlarmSettings,
   } = timer;
+  const [showCustom, setShowCustom] = useState(false);
+  const [customInput, setCustomInput] = useState(String(defaultSeconds));
+  const [customError, setCustomError] = useState<string | null>(null);
+
+  const isPresetSelected = REST_TIMER_PRESETS.some((p) => p === defaultSeconds);
+
+  const handleApplyCustom = () => {
+    const trimmed = customInput.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      setCustomError(`Enter ${REST_TIMER_MIN_SECONDS}–${REST_TIMER_MAX_SECONDS} seconds.`);
+      return;
+    }
+    const parsed = Number.parseInt(trimmed, 10);
+    if (
+      !Number.isSafeInteger(parsed) ||
+      parsed < REST_TIMER_MIN_SECONDS ||
+      parsed > REST_TIMER_MAX_SECONDS
+    ) {
+      setCustomError(`Enter ${REST_TIMER_MIN_SECONDS}–${REST_TIMER_MAX_SECONDS} seconds.`);
+      return;
+    }
+    setCustomError(null);
+    selectDuration(parsed);
+    setShowCustom(false);
+  };
 
   const mins = Math.floor(timeLeft / 60);
   const secs = timeLeft % 60;
@@ -114,6 +147,101 @@ export default function RestTimerCard({ timer }: RestTimerCardProps) {
             <X size={20} />
           </button>
         </div>
+      </div>
+
+      {/* Rest duration presets & custom duration */}
+      <div className="space-y-2 pt-1 border-t border-[#F1F3F5]">
+        <div
+          role="group"
+          aria-label="Rest timer presets"
+          className="flex flex-wrap items-center gap-1.5 min-w-0"
+        >
+          {REST_TIMER_PRESETS.map((preset) => {
+            const active = defaultSeconds === preset;
+            return (
+              <button
+                key={preset}
+                type="button"
+                data-testid={`rest-preset-${preset}`}
+                aria-pressed={active}
+                onClick={() => {
+                  setCustomError(null);
+                  setShowCustom(false);
+                  selectDuration(preset);
+                }}
+                className={`min-h-[44px] min-w-[56px] rounded-xl border px-3 py-1.5 text-xs font-bold tabular-nums transition ${
+                  active
+                    ? "bg-cyan-600 border-cyan-600 text-white shadow-sm"
+                    : "bg-[#F7F8FA] border-[#E5E7EB] text-[#374151] hover:bg-[#F1F3F5]"
+                }`}
+              >
+                {preset}s
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            data-testid="rest-preset-custom-toggle"
+            aria-expanded={showCustom}
+            onClick={() => {
+              setCustomInput(String(defaultSeconds));
+              setCustomError(null);
+              setShowCustom((prev) => !prev);
+            }}
+            className={`min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+              !isPresetSelected || showCustom
+                ? "bg-cyan-50 border-cyan-300 text-cyan-900"
+                : "bg-[#F7F8FA] border-[#E5E7EB] text-[#374151] hover:bg-[#F1F3F5]"
+            }`}
+          >
+            {!isPresetSelected ? `Custom (${defaultSeconds}s)` : "Custom"}
+          </button>
+        </div>
+
+        {showCustom && (
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="rest-custom-seconds" className="sr-only">
+                Custom rest seconds ({REST_TIMER_MIN_SECONDS} to {REST_TIMER_MAX_SECONDS})
+              </label>
+              <input
+                id="rest-custom-seconds"
+                data-testid="rest-custom-seconds-input"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                placeholder={`${REST_TIMER_MIN_SECONDS}–${REST_TIMER_MAX_SECONDS}s`}
+                value={customInput}
+                aria-invalid={customError ? true : undefined}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "" || /^\d+$/.test(val)) {
+                    setCustomInput(val);
+                    setCustomError(null);
+                  }
+                }}
+                className="w-28 min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-center text-sm font-bold text-[#111827] outline-none focus:bg-white focus:ring-2 focus:ring-cyan-500"
+              />
+              <span className="text-xs font-medium text-[#6B7280]">sec</span>
+              <button
+                type="button"
+                data-testid="rest-custom-seconds-apply"
+                onClick={handleApplyCustom}
+                className="min-h-[44px] rounded-xl bg-cyan-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-cyan-700 transition"
+              >
+                Set
+              </button>
+            </div>
+            {customError && (
+              <p
+                data-testid="rest-custom-seconds-error"
+                className="text-[11px] font-semibold text-red-600 break-words"
+              >
+                {customError}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {showPromptEnable && (

@@ -4,6 +4,16 @@ import { getAppPlatform, isAndroidNative, isNativePlatform } from "../utils/plat
 export const REST_TIMER_STORAGE_PREFIX = "bodyforge:rest-timer:v1:";
 export const REST_TIMER_STATE_VERSION = 1;
 export const REST_TIMER_DEFAULT_SECONDS = 90;
+export const REST_TIMER_PRESETS = [60, 90, 120] as const;
+export const REST_TIMER_MIN_SECONDS = 10;
+export const REST_TIMER_MAX_SECONDS = 600;
+
+export function clampRestTimerDuration(seconds: number): number {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return REST_TIMER_DEFAULT_SECONDS;
+  }
+  return Math.min(REST_TIMER_MAX_SECONDS, Math.max(REST_TIMER_MIN_SECONDS, Math.round(seconds)));
+}
 
 export const REST_TIMER_NOTIFICATION_CHANNEL_ID = "workout-rest-timer";
 export const REST_TIMER_NOTIFICATION_ID = 910001;

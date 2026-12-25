@@ -357,3 +357,23 @@ The same React + TypeScript + Vite SPA powers both the deployed browser PWA and 
 5. **Known Limitations & Deferred On-Device Validation:**
    - Notifications are not guaranteed under Android force-stop, vendor battery optimizations, or strict Doze windows.
    - Automated verification covers unit/hook/service logic, ESLint, `tsc -b`, Vite native builds, `cap sync android`, and Playwright Chromium flows. Physical Android device / AVD verification remains required for hardware back gestures, exact-alarm settings flows, heads-up notification rendering/sound, Doze/background delivery, and display wake-lock behavior. No APK is built in this milestone.
+
+---
+
+## 13. Frictionless Workout Logging Architecture (M4.1 — Data Boundaries & Efficiency)
+
+1. **Exercise Matching & Reused Read Paths (`server/src/services/progression.service.ts`, `server/src/repositories/workoutSession.repository.ts`, `client/src/utils/workoutSession.ts`):**
+   - `Workout` and `WorkoutSession` documents currently persist `exerciseName` without a catalog `exerciseId`, so both frontend and backend matching helpers (`exercisesMatch`, `normalizeExerciseName`) prefer exact `exerciseId` comparison when both sides supply one (never falling back to name when explicit IDs conflict) and otherwise require exact equality on whitespace-collapsed, lowercased, alphanumeric-validated names (no substring/fuzzy matching).
+   - `workoutSessionRepository.findCompletedSessionsByExercise()` uses a whitespace-tolerant anchored regex (`^\s*...\s*$`) without altering existing sort order, Mongoose schemas, Zod `.strict()` contracts, or API endpoints.
+   - No new backend endpoint or per-set request is introduced: `WorkoutSessionPage` reads `exercise.progressionInsight.previousSets` first and falls back to verified `latestPerformance.sets` emitted by `ProgressionTargetPreview`'s already-cached `GET /api/progression/:exerciseName` React Query response (deduped in `useEffect` via ref, using `localSessionRef.current ?? localSession` to handle child-before-parent mount effects).
+2. **Three Distinct Concepts & Safe Prefill (`computePrefillFromPrevious`):**
+   - Cards visually separate **Today's Progression Target**, **Previous session** (`previous-session-bar-*`), and **Actual logged performance** inputs.
+   - **Use previous** matches sets strictly by `setNumber`, handles differing set counts without adding unrequested sets, displays bodyweight as `Bodyweight` / `BW` rather than `0 kg`, skips completed/drafted/manually edited sets (`modifiedSetKeysRef`), omits previous RIR (which remains visible as read-only reference), never sets `completed: true`, never assigns `executionOrder`, and never triggers an automatic `PATCH`.
+3. **Copy Previous Set (`copyPreviousSetValues`):**
+   - Available on sets `2+`, copying the preceding set's weight and effective reps (including a valid pending reps draft) without copying `completed` or `rir`, clearing any stale target draft, refusing empty/invalid source drafts, marking the target set modified so a later prefill cannot clobber it, and leaving `executionOrder` unassigned on unstarted exercises.
+4. **Rest Timer Presets & Customization (`restTimer.service.ts`, `useRestTimer.ts`, `RestTimerCard.tsx`):**
+   - Extends the single M3 timer with `REST_TIMER_PRESETS = [60, 90, 120]` and custom durations clamped to `10–600s` (`clampRestTimerDuration`).
+   - `selectDuration()` persists the chosen `defaultSeconds` in `bodyforge:rest-timer:v1:<sessionId>`, and `reset()` / post-set `autoStartTrigger` now honor that persisted user choice instead of the fixed prop default. When a timer is running, `selectDuration()` immediately replaces `endAt` and reschedules native notification ID `910001` via the existing permission/exact-alarm fallback path.
+5. **Known Boundaries:**
+   - Because persisted workouts and sessions do not yet store catalog `exerciseId`, normalized-name matching is the live runtime path until workouts carry optional `exerciseId`.
+   - Physical-device Android testing remains required for live native notification rescheduling when switching presets mid-rest, exact-alarm timing, and OEM battery/Doze behavior. No APK is built in this milestone.

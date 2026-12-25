@@ -3,6 +3,7 @@ import {
   REST_TIMER_DEFAULT_SECONDS,
   cancelRestTimerNotification,
   checkNotificationCapabilities,
+  clampRestTimerDuration,
   computeRemainingSeconds,
   createIdleRestTimerState,
   getUnavailableCapabilities,
@@ -38,6 +39,7 @@ export interface UseRestTimerResult {
   toggle: () => void;
   reset: () => void;
   dismiss: () => void;
+  selectDuration: (seconds: number) => void;
   enableNotifications: () => Promise<void>;
   openExactAlarmSettings: () => Promise<void>;
 }
@@ -178,13 +180,44 @@ export function useRestTimer({
 
   const reset = () => {
     const now = Date.now();
-    const nextState = createIdleRestTimerState(sessionId, defaultSeconds, now);
+    const nextState = createIdleRestTimerState(
+      sessionId,
+      timerStateRef.current.defaultSeconds,
+      now
+    );
     commitState(nextState);
     void cancelRestTimerNotification();
   };
 
   const dismiss = () => {
     reset();
+  };
+
+  const selectDuration = (seconds: number) => {
+    const safeSeconds = clampRestTimerDuration(seconds);
+    const now = Date.now();
+    const current = timerStateRef.current;
+
+    if (current.status === "running") {
+      const nextState: PersistedRestTimerState = {
+        ...current,
+        sessionId,
+        status: "running",
+        defaultSeconds: safeSeconds,
+        endAt: now + safeSeconds * 1000,
+        remainingSeconds: safeSeconds,
+        updatedAt: now,
+        notificationScheduled: false,
+        notificationMode: "none",
+      };
+      commitState(nextState);
+      syncNotificationForRunningState(nextState, true);
+      return;
+    }
+
+    const nextState = createIdleRestTimerState(sessionId, safeSeconds, now);
+    commitState(nextState);
+    void cancelRestTimerNotification();
   };
 
   const enableNotifications = async () => {
@@ -254,10 +287,10 @@ export function useRestTimer({
   useEffect(() => {
     if (autoStartTrigger > lastAutoTriggerRef.current) {
       lastAutoTriggerRef.current = autoStartTrigger;
-      start(defaultSeconds, true);
+      start(timerStateRef.current.defaultSeconds, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoStartTrigger, defaultSeconds]);
+  }, [autoStartTrigger]);
 
   // Active foreground countdown tick + absolute-timestamp reconciliation on resume
   useEffect(() => {
@@ -343,6 +376,7 @@ export function useRestTimer({
     toggle,
     reset,
     dismiss,
+    selectDuration,
     enableNotifications,
     openExactAlarmSettings,
   };

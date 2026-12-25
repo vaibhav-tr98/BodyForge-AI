@@ -286,4 +286,63 @@ describe("useRestTimer", () => {
 
     hook.unmount();
   });
+
+  it("switches presets while idle and running, persists defaultSeconds, and reschedules native notification", async () => {
+    let trigger = 0;
+    const hook = mountHook<UseRestTimerResult>(() =>
+      useRestTimer({ sessionId: "s-presets", defaultSeconds: 90, autoStartTrigger: trigger })
+    );
+
+    let timer = hook.render();
+    await flushPromises();
+    expect(timer.defaultSeconds).toBe(90);
+    expect(timer.timeLeft).toBe(90);
+
+    // Select 120s preset while idle -> updates persisted defaultSeconds without starting or scheduling
+    timer.selectDuration(120);
+    await flushPromises();
+    timer = hook.render();
+    expect(timer.status).toBe("idle");
+    expect(timer.defaultSeconds).toBe(120);
+    expect(timer.timeLeft).toBe(120);
+    expect(scheduleMock).not.toHaveBeenCalled();
+    expect(loadRestTimerState("s-presets", 90).state.defaultSeconds).toBe(120);
+
+    // Auto-start after completing a set honors the persisted 120s preset
+    trigger = 1;
+    hook.render();
+    await flushPromises();
+    timer = hook.render();
+    expect(timer.status).toBe("running");
+    expect(timer.timeLeft).toBe(120);
+    expect(scheduleMock).toHaveBeenCalledTimes(1);
+    const firstScheduledAt = scheduleMock.mock.calls[0][0].at.getTime();
+    expect(firstScheduledAt).toBe(Date.now() + 120_000);
+
+    // Switching to 60s while running updates endAt & reschedules native notification with reserved ID
+    jest.advanceTimersByTime(15_000);
+    timer.selectDuration(60);
+    await flushPromises();
+    timer = hook.render();
+    expect(timer.status).toBe("running");
+    expect(timer.defaultSeconds).toBe(60);
+    expect(timer.timeLeft).toBe(60);
+    expect(cancelMock).toHaveBeenCalledWith(REST_TIMER_NOTIFICATION_ID);
+    expect(scheduleMock).toHaveBeenCalledTimes(2);
+    const secondScheduledAt = scheduleMock.mock.calls[1][0].at.getTime();
+    expect(secondScheduledAt).toBe(Date.now() + 60_000);
+    expect(scheduleMock.mock.calls[1][0].id).toBe(REST_TIMER_NOTIFICATION_ID);
+
+    // Custom duration (150s) persists across reset
+    timer.selectDuration(150);
+    await flushPromises();
+    timer.reset();
+    await flushPromises();
+    timer = hook.render();
+    expect(timer.status).toBe("idle");
+    expect(timer.defaultSeconds).toBe(150);
+    expect(timer.timeLeft).toBe(150);
+
+    hook.unmount();
+  });
 });

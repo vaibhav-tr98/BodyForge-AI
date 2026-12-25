@@ -1377,4 +1377,167 @@ describe("WorkoutSessionPage — Flexible Workspace, Progression, Reps Editing &
       );
     });
   });
+
+  describe("M4.1 — Previous Session Prefill & Copy Previous Set", () => {
+    it("renders Previous session bar distinct from ProgressionTargetPreview, formats bodyweight without 0 kg, and hides bar when history is missing", () => {
+      mockSessionData = buildSessionFixture({
+        exercises: [
+          {
+            exerciseName: "Bench Press",
+            plannedSets: 3,
+            plannedReps: 10,
+            plannedWeight: 60,
+            progressionInsight: {
+              reason: "Increase load",
+              previousSets: [
+                { setNumber: 1, weight: 57.5, reps: 10, rir: 2 },
+                { setNumber: 2, weight: 57.5, reps: 9 },
+              ],
+            },
+            sets: [],
+          },
+          {
+            exerciseName: "Pull Up",
+            plannedSets: 2,
+            plannedReps: 10,
+            plannedWeight: 0,
+            progressionInsight: {
+              reason: "Add reps",
+              previousSets: [
+                { setNumber: 1, weight: 0, reps: 12 },
+                { setNumber: 2, weight: 0, reps: 10 },
+              ],
+            },
+            sets: [],
+          },
+          {
+            exerciseName: "Cable Lateral Raise",
+            plannedSets: 3,
+            plannedReps: 15,
+            plannedWeight: 5,
+            sets: [],
+          },
+        ],
+      });
+
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      // Weighted exercise shows mismatch note (2 previous vs 3 planned)
+      expect(getElementText(harness.getByTestId("previous-session-summary-0").props.children)).toBe(
+        "57.5 kg · 2 sets (10, 9 reps)"
+      );
+      expect(getElementText(harness.getByTestId("previous-session-mismatch-0").props.children)).toBe(
+        "Matches 2 of 3 planned sets."
+      );
+      expect(harness.getByTestId("prefill-previous-0")).toBeDefined();
+
+      // Bodyweight exercise never shows "0 kg"
+      const bwSummary = getElementText(harness.getByTestId("previous-session-summary-1").props.children);
+      expect(bwSummary).toBe("Bodyweight · 2 sets (12, 10 reps)");
+      expect(bwSummary).not.toContain("0 kg");
+
+      // Missing history omits the Previous session bar and Use previous button
+      expect(harness.getByTestId("previous-session-bar-2")).toBeUndefined();
+      expect(harness.getByTestId("prefill-previous-2")).toBeUndefined();
+    });
+
+    it("prefills editable weight and reps without completing sets, copying RIR, assigning executionOrder, or clobbering manual edits", () => {
+      mockSessionData = buildSessionFixture({
+        exercises: [
+          {
+            exerciseName: "Incline Dumbbell Press",
+            plannedSets: 3,
+            plannedReps: 10,
+            plannedWeight: 20,
+            progressionInsight: {
+              reason: "Maintain",
+              previousSets: [
+                { setNumber: 1, weight: 25, reps: 12, rir: 2 },
+                { setNumber: 2, weight: 25, reps: 10, rir: 1 },
+                { setNumber: 3, weight: 22.5, reps: 11, rir: 0 },
+              ],
+            },
+            sets: [],
+          },
+        ],
+      });
+
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      // One-tap prefill populates editable drafts without saving, completing, or assigning executionOrder
+      harness.getByTestId("prefill-previous-0").props.onClick?.();
+      harness.render();
+
+      expect(capturedUpdateMutate).not.toHaveBeenCalled();
+      expect(getElementText(harness.getByTestId("exercise-order-0").props.children)).toBe("Planned #1");
+      expect(getElementText(harness.getByTestId("exercise-status-0").props.children)).toBe("Not Started");
+      expect(harness.getWeightInput(1, 0).props.value).toBe(25);
+      expect(harness.getRepsInput(1, 0).props.value).toBe("12");
+      expect(harness.getWeightInput(2, 0).props.value).toBe(25);
+      expect(harness.getRepsInput(2, 0).props.value).toBe("10");
+      expect(harness.getWeightInput(3, 0).props.value).toBe(22.5);
+      expect(harness.getRepsInput(3, 0).props.value).toBe("11");
+
+      // RIR was NOT copied from previous session
+      harness.getRirToggle(1, 0).props.onClick?.();
+      harness.render();
+      expect(harness.getRirInput(1, 0).props.value).toBe("");
+
+      // User edits Set 1 manually -> assigns executionOrder #1
+      harness.getWeightInput(1, 0).props.onChange?.({ target: { value: "27.5" } });
+      harness.getRepsInput(1, 0).props.onChange?.({ target: { value: "8" } });
+      harness.render();
+      expect(getElementText(harness.getByTestId("exercise-order-0").props.children)).toBe(
+        "Planned #1 · Performed #1"
+      );
+
+      // Re-clicking Use previous must preserve manually edited Set 1
+      harness.getByTestId("prefill-previous-0").props.onClick?.();
+      harness.render();
+      expect(harness.getWeightInput(1, 0).props.value).toBe(27.5);
+      expect(harness.getRepsInput(1, 0).props.value).toBe("8");
+    });
+
+    it("copies previous set weight and effective reps (including pending draft) without copying completed/RIR or assigning executionOrder on unstarted exercises", () => {
+      mockSessionData = buildSessionFixture({
+        exercises: [
+          {
+            exerciseName: "Shoulder Press",
+            plannedSets: 3,
+            plannedReps: 10,
+            plannedWeight: 40,
+            sets: [
+              { setNumber: 1, weight: 42.5, reps: 10, completed: false, rir: 2 },
+              { setNumber: 2, weight: 40, reps: 10, completed: false },
+              { setNumber: 3, weight: 40, reps: 10, completed: false },
+            ],
+          },
+        ],
+      });
+
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      // Copy Set 1 into Set 2 on an unstarted exercise -> copies weight/reps, preserves unstarted status & blank RIR
+      expect(harness.getByTestId("copy-prev-set-0-1")).toBeUndefined();
+      harness.getByTestId("copy-prev-set-0-2").props.onClick?.();
+      harness.render();
+
+      expect(harness.getWeightInput(2, 0).props.value).toBe(42.5);
+      expect(harness.getRepsInput(2, 0).props.value).toBe("10");
+      expect(getElementText(harness.getByTestId("exercise-order-0").props.children)).toBe("Planned #1");
+      harness.getRirToggle(2, 0).props.onClick?.();
+      harness.render();
+      expect(harness.getRirInput(2, 0).props.value).toBe("");
+
+      // Clear Set 1 -> trying to Copy Set 1 into Set 2 shows error and preserves Set 2
+      harness.getClearRepsButton(1, 0).props.onClick?.();
+      harness.render();
+      harness.getByTestId("copy-prev-set-0-2").props.onClick?.();
+      expect(toast.error).toHaveBeenCalled();
+      expect(harness.getRepsInput(2, 0).props.value).toBe("10");
+    });
+  });
 });

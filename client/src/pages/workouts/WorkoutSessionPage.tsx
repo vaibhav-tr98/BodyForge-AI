@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, X, Loader2, AlertTriangle, Clock, Trophy, CheckCircle, Dumbbell } from "lucide-react";
+import { Check, ChevronLeft, Copy, History, X, Loader2, AlertTriangle, Clock, Trophy, CheckCircle, Dumbbell } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { getWorkoutSession, updateWorkoutSession, completeWorkoutSession } from "../../services/workoutSession.service";
 import { useSessionSyncState, discardLocal } from "../../lib/syncQueue";
@@ -16,10 +16,14 @@ import { clearRestTimerForSession } from "../../services/restTimer.service";
 import RestTimerCard from "../../components/workouts/RestTimerCard";
 import Loader from "../../components/ui/Loader";
 import ProgressionTargetPreview from "./components/ProgressionTargetPreview";
-import type { SessionSet, WorkoutSession } from "../../types";
+import type { LatestPerformance, ProgressionResponse, SessionSet, WorkoutSession } from "../../types";
 import {
+  computePrefillFromPrevious,
+  copyPreviousSetValues,
   detectSetPerformanceAnomalies,
   ensureExerciseExecutionOrder,
+  exercisesMatch,
+  formatPreviousSessionSummary,
   getCurrentTimestampMs,
   getDisplayedRepsValue,
   getDisplayedRirValue,
@@ -33,6 +37,7 @@ import {
   getPreviousSetDisplay,
   getPreviousSetSnapshot,
   getRepsDraftKey,
+  getResolvedPreviousSets,
   getSetActionKey,
   hasValidExecutionOrder,
   isAllowedRepsInput,
@@ -123,10 +128,12 @@ export default function WorkoutSessionPage() {
   const [timerTrigger, setTimerTrigger] = useState(0);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [updatingSetKey, setUpdatingSetKey] = useState<string | null>(null);
+  const [fallbackLatestByKey, setFallbackLatestByKey] = useState<Record<string, LatestPerformance>>({});
   const isTogglingRef = useRef(false);
   const localSessionRef = useRef<WorkoutSession | null>(null);
   const repsDraftsRef = useRef<Record<string, string>>({});
   const rirDraftsRef = useRef<Record<string, string>>({});
+  const modifiedSetKeysRef = useRef<Set<string>>(new Set());
   const lastCompletedRef = useRef<{ exerciseIndex: number; atMs: number } | null>(null);
   const prevSessionIdRef = useRef<string | undefined>(id);
   const confirmedAnomalySignaturesRef = useRef<Record<string, string>>({});
@@ -213,6 +220,7 @@ export default function WorkoutSessionPage() {
       prevSessionIdRef.current = id;
       lastCompletedRef.current = null;
       confirmedAnomalySignaturesRef.current = {};
+      modifiedSetKeysRef.current = new Set();
     }
   }, [id]);
 
@@ -409,6 +417,104 @@ export default function WorkoutSessionPage() {
     card?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
 
+  const markSetModified = (sessionId: string, exerciseIndex: number, setNumber: number) => {
+    modifiedSetKeysRef.current.add(getRepsDraftKey(sessionId, exerciseIndex, setNumber));
+  };
+
+  const handleProgressionLoaded = (exerciseIndex: number, response: ProgressionResponse) => {
+    const currentSession = localSessionRef.current ?? localSession;
+    if (!currentSession || !response.latestPerformance?.sets?.length) return;
+    const exercise = currentSession.exercises[exerciseIndex];
+    if (!exercise) return;
+    if (!exercisesMatch(exercise, { exerciseName: response.exerciseName })) return;
+
+    const fallbackKey = `${currentSession.id}:${exerciseIndex}`;
+    const incoming = response.latestPerformance;
+    setFallbackLatestByKey((prev) => {
+      const existing = prev[fallbackKey];
+      if (
+        existing &&
+        JSON.stringify(existing.sets ?? []) === JSON.stringify(incoming.sets ?? [])
+      ) {
+        return prev;
+      }
+      return { ...prev, [fallbackKey]: incoming };
+    });
+  };
+
+  const handlePrefillPrevious = (exerciseIndex: number) => {
+    const currentSession = getLatestSession();
+    const fallbackLatest = fallbackLatestByKey[`${currentSession.id}:${exerciseIndex}`] ?? null;
+    const result = computePrefillFromPrevious(currentSession, exerciseIndex, {
+      fallbackLatestPerformance: fallbackLatest,
+      modifiedSetKeys: modifiedSetKeysRef.current,
+      repsDrafts: repsDraftsRef.current,
+      rirDrafts: rirDraftsRef.current,
+    });
+
+    if (result.totalPreviousSets === 0) {
+      return;
+    }
+
+    if (result.appliedCount === 0) {
+      toast("Manual or completed values kept — no sets to prefill.", { id: "prefill-skipped" });
+      return;
+    }
+
+    commitLocalSession(() => result.session);
+
+    const setWord = result.appliedCount === 1 ? "set" : "sets";
+    if (result.skippedCount > 0) {
+      toast.success(
+        `Prefilled ${result.appliedCount} ${setWord} (kept ${result.skippedCount} edited)`,
+        { id: `prefill-${exerciseIndex}`, duration: 2500 }
+      );
+    } else if (result.appliedCount < result.totalCurrentSets) {
+      toast.success(
+        `Prefilled ${result.appliedCount} of ${result.totalCurrentSets} sets from previous session`,
+        { id: `prefill-${exerciseIndex}`, duration: 2500 }
+      );
+    } else {
+      toast.success(`Prefilled ${result.appliedCount} ${setWord} from previous session`, {
+        id: `prefill-${exerciseIndex}`,
+        duration: 2500,
+      });
+    }
+  };
+
+  const handleCopyPreviousSet = (exerciseIndex: number, targetSetIdx: number) => {
+    const currentSession = getLatestSession();
+    const result = copyPreviousSetValues(
+      currentSession,
+      exerciseIndex,
+      targetSetIdx,
+      repsDraftsRef.current
+    );
+
+    if (!result.copied) {
+      if (result.reason === "invalid_source") {
+        toast.error(`Enter valid reps for Set ${targetSetIdx} before copying.`, {
+          id: "copy-invalid-source",
+        });
+      }
+      return;
+    }
+
+    const targetSet = result.session.exercises[exerciseIndex]?.sets[targetSetIdx];
+    if (targetSet) {
+      const targetKey = getRepsDraftKey(currentSession.id, exerciseIndex, targetSet.setNumber);
+      if (Object.prototype.hasOwnProperty.call(repsDraftsRef.current, targetKey)) {
+        const nextDrafts = { ...repsDraftsRef.current };
+        delete nextDrafts[targetKey];
+        repsDraftsRef.current = nextDrafts;
+        setRepsDrafts(nextDrafts);
+      }
+      markSetModified(currentSession.id, exerciseIndex, targetSet.setNumber);
+    }
+
+    commitLocalSession(() => result.session);
+  };
+
   const handleUpdateSet = (
     exerciseIndex: number,
     setIdx: number,
@@ -423,6 +529,13 @@ export default function WorkoutSessionPage() {
         finalValue = Math.max(1, Number.isFinite(value) ? Math.trunc(value) : 1);
       }
     }
+
+    const currentSession = getLatestSession();
+    const targetExercise = currentSession.exercises[exerciseIndex];
+    const targetSetNumber = targetExercise
+      ? getExerciseSets(targetExercise)[setIdx]?.setNumber ?? setIdx + 1
+      : setIdx + 1;
+    markSetModified(currentSession.id, exerciseIndex, targetSetNumber);
 
     commitLocalSession((prev) =>
       cloneWithUpdatedExerciseSets(
@@ -443,6 +556,7 @@ export default function WorkoutSessionPage() {
     if (!isAllowedRepsInput(rawValue)) return;
 
     const currentSession = getLatestSession();
+    markSetModified(currentSession.id, exerciseIndex, setNumber);
     const draftKey = getRepsDraftKey(currentSession.id, exerciseIndex, setNumber);
     const nextDrafts = { ...repsDraftsRef.current, [draftKey]: rawValue };
     repsDraftsRef.current = nextDrafts;
@@ -518,6 +632,9 @@ export default function WorkoutSessionPage() {
     if (parsed.valid) {
       const existingRir = currentSession.exercises[exerciseIndex]?.sets[setIdx]?.rir;
       const isMeaningfulEdit = parsed.rir !== undefined || existingRir !== undefined;
+      if (isMeaningfulEdit) {
+        markSetModified(currentSession.id, exerciseIndex, setNumber);
+      }
       commitLocalSession((prev) =>
         cloneWithUpdatedExerciseSets(
           prev,
@@ -570,6 +687,12 @@ export default function WorkoutSessionPage() {
   ) => {
     isTogglingRef.current = true;
     commitValidatedDrafts(validatedSession);
+
+    const targetExercise = validatedSession.exercises[exerciseIndex];
+    const targetSetNumber = targetExercise
+      ? getExerciseSets(targetExercise)[setIdx]?.setNumber ?? setIdx + 1
+      : setIdx + 1;
+    markSetModified(validatedSession.id, exerciseIndex, targetSetNumber);
 
     if (isNowCompleted) {
       lastCompletedRef.current = { exerciseIndex, atMs: getCurrentTimestampMs() };
@@ -939,6 +1062,15 @@ export default function WorkoutSessionPage() {
               const performedOrder = hasValidExecutionOrder(exercise)
                 ? exercise.executionOrder
                 : null;
+              const fallbackLatest =
+                fallbackLatestByKey[`${localSession.id}:${exerciseIndex}`] ?? null;
+              const resolvedPreviousSets = getResolvedPreviousSets(exercise, fallbackLatest);
+              const previousSessionSummary = formatPreviousSessionSummary(resolvedPreviousSets);
+              const matchedPreviousSets = exerciseSets.filter((s) =>
+                resolvedPreviousSets.some((prev) => prev.setNumber === s.setNumber)
+              );
+              const allMatchedSetsCompleted =
+                matchedPreviousSets.length > 0 && matchedPreviousSets.every((s) => s.completed);
               const legacyPreviousSummary = getLegacyPreviousSummary(exercise);
               const headingId = `exercise-heading-${exerciseIndex}`;
 
@@ -988,10 +1120,58 @@ export default function WorkoutSessionPage() {
                     plannedSets={exercise.plannedSets}
                     plannedReps={exercise.plannedReps}
                     variant="embedded"
+                    onDataLoaded={(response) => handleProgressionLoaded(exerciseIndex, response)}
                   />
 
+                  {/* Previous Completed Session Performance & One-Tap Prefill */}
+                  {resolvedPreviousSets.length > 0 && (
+                    <div
+                      data-testid={`previous-session-bar-${exerciseIndex}`}
+                      className="px-3 sm:px-4 py-2.5 bg-[#F7F8FA] border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2.5 min-w-0"
+                    >
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <History size={15} className="text-[#6B7280] shrink-0 mt-0.5" aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
+                            Previous session
+                          </p>
+                          <p
+                            data-testid={`previous-session-summary-${exerciseIndex}`}
+                            className="text-xs font-medium text-[#374151] break-words [overflow-wrap:anywhere] leading-snug"
+                          >
+                            {previousSessionSummary}
+                          </p>
+                          {resolvedPreviousSets.length !== exerciseSets.length && (
+                            <p
+                              data-testid={`previous-session-mismatch-${exerciseIndex}`}
+                              className="text-[11px] font-medium text-[#6B7280] break-words leading-snug mt-0.5"
+                            >
+                              {matchedPreviousSets.length === 0
+                                ? "No matching set positions."
+                                : resolvedPreviousSets.length > exerciseSets.length
+                                  ? `Matches ${matchedPreviousSets.length} of ${resolvedPreviousSets.length} previous sets.`
+                                  : `Matches ${matchedPreviousSets.length} of ${exerciseSets.length} planned sets.`}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      {matchedPreviousSets.length > 0 && (
+                        <button
+                          type="button"
+                          data-testid={`prefill-previous-${exerciseIndex}`}
+                          disabled={allMatchedSetsCompleted}
+                          aria-label={`Prefill ${exercise.exerciseName} sets from previous session`}
+                          onClick={() => handlePrefillPrevious(exerciseIndex)}
+                          className="min-h-[44px] shrink-0 rounded-xl border border-[#D1D5DB] bg-white px-3 py-1.5 text-xs font-bold text-[#111827] hover:bg-[#F1F3F5] active:bg-[#E5E7EB] transition disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                          Use previous
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {/* Legacy aggregate previous summary (only for older sessions without previousSets) */}
-                  {legacyPreviousSummary && (
+                  {resolvedPreviousSets.length === 0 && legacyPreviousSummary && (
                     <div className="px-3 sm:px-4 py-2.5 bg-cyan-50/70 border-b border-cyan-100 flex items-start gap-2.5">
                       <Trophy size={15} className="text-cyan-600 shrink-0 mt-0.5" aria-hidden="true" />
                       <p
@@ -1016,8 +1196,17 @@ export default function WorkoutSessionPage() {
 
                     <div className="flex flex-col divide-y divide-[#E5E7EB]">
                       {exerciseSets.map((set, idx) => {
-                        const previousSnapshot = getPreviousSetSnapshot(exercise, set.setNumber);
-                        const previousText = getPreviousSetDisplay(exercise, set.setNumber);
+                        const previousSnapshot = getPreviousSetSnapshot(
+                          exercise,
+                          set.setNumber,
+                          fallbackLatest
+                        );
+                        const previousText = getPreviousSetDisplay(
+                          exercise,
+                          set.setNumber,
+                          fallbackLatest
+                        );
+                        const previousRowSet = idx > 0 ? exerciseSets[idx - 1] : undefined;
                         const isCompleted = set.completed;
                         const draftKey = getRepsDraftKey(localSession.id, exerciseIndex, set.setNumber);
                         const setActionKey = getSetActionKey(exerciseIndex, idx);
@@ -1180,23 +1369,38 @@ export default function WorkoutSessionPage() {
                                   <span className="text-[10px] opacity-70">{isRirExpanded ? "Hide" : "Edit"}</span>
                                 </button>
 
-                                <button
-                                  type="button"
-                                  data-testid={`clear-reps-${exerciseIndex}-${set.setNumber}`}
-                                  aria-label={`Clear reps for ${exercise.exerciseName} set ${idx + 1}`}
-                                  disabled={isCompleted}
-                                  onPointerDown={(e) => {
-                                    e.preventDefault();
-                                  }}
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                  }}
-                                  onClick={() => handleClearRepsDraft(exerciseIndex, set.setNumber, idx)}
-                                  className="inline-flex min-h-[44px] @[34rem]:min-h-[36px] flex-wrap items-center justify-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[11px] font-semibold text-[#374151] hover:bg-[#F1F3F5] hover:text-[#111827] active:bg-[#E5E7EB] transition disabled:opacity-40 disabled:cursor-not-allowed"
-                                >
-                                  <X size={13} className="shrink-0" aria-hidden="true" />
-                                  <span>Clear set {idx + 1}</span>
-                                </button>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {previousRowSet && (
+                                    <button
+                                      type="button"
+                                      data-testid={`copy-prev-set-${exerciseIndex}-${set.setNumber}`}
+                                      aria-label={`Copy weight and reps from ${exercise.exerciseName} set ${previousRowSet.setNumber} to set ${set.setNumber}`}
+                                      disabled={isCompleted}
+                                      onClick={() => handleCopyPreviousSet(exerciseIndex, idx)}
+                                      className="inline-flex min-h-[44px] @[34rem]:min-h-[36px] flex-wrap items-center justify-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[11px] font-semibold text-[#374151] hover:bg-[#F1F3F5] hover:text-[#111827] active:bg-[#E5E7EB] transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                    >
+                                      <Copy size={13} className="shrink-0" aria-hidden="true" />
+                                      <span>Copy set {previousRowSet.setNumber}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    data-testid={`clear-reps-${exerciseIndex}-${set.setNumber}`}
+                                    aria-label={`Clear reps for ${exercise.exerciseName} set ${idx + 1}`}
+                                    disabled={isCompleted}
+                                    onPointerDown={(e) => {
+                                      e.preventDefault();
+                                    }}
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                    }}
+                                    onClick={() => handleClearRepsDraft(exerciseIndex, set.setNumber, idx)}
+                                    className="inline-flex min-h-[44px] @[34rem]:min-h-[36px] flex-wrap items-center justify-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 py-1.5 text-[11px] font-semibold text-[#374151] hover:bg-[#F1F3F5] hover:text-[#111827] active:bg-[#E5E7EB] transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    <X size={13} className="shrink-0" aria-hidden="true" />
+                                    <span>Clear set {idx + 1}</span>
+                                  </button>
+                                </div>
                               </div>
 
                               {isRirExpanded && (

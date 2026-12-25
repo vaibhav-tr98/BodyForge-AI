@@ -1708,7 +1708,23 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
       startedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
       updatedAt: "2026-12-24T08:00:00.000Z",
       exercises: [
-        { exerciseName: "Bench Press", plannedSets: 2, plannedReps: 18, plannedWeight: 60, sets: [] as Array<{ setNumber: number; weight: number; reps: number; completed: boolean; rir?: number }> },
+        {
+          exerciseName: "Bench Press",
+          plannedSets: 2,
+          plannedReps: 18,
+          plannedWeight: 60,
+          progressionInsight: {
+            reason: "Progress gradually.",
+            previousWeight: 57.5,
+            previousReps: 20,
+            previousTotalReps: 20,
+            previousSets: [
+              { setNumber: 1, weight: 57.5, reps: 10, rir: 2 },
+              { setNumber: 2, weight: 57.5, reps: 10, rir: 1 },
+            ],
+          },
+          sets: [] as Array<{ setNumber: number; weight: number; reps: number; completed: boolean; rir?: number }>,
+        },
         { exerciseName: "Incline Dumbbell Press", plannedSets: 2, plannedReps: 10, plannedWeight: 25, sets: [] },
         { exerciseName: "Cable Fly", plannedSets: 2, plannedReps: 15, plannedWeight: 12.5, sets: [] },
         { exerciseName: "Shoulder Press", plannedSets: 2, plannedReps: 12, plannedWeight: 40, sets: [] },
@@ -1772,10 +1788,22 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
     expect(patchRequests).toBe(0);
     await expect(page.getByTestId("exercise-order-3")).toHaveText("Planned #4");
 
-    // Start Exercise 1 (Planned #1 · Performed #1) and verify Clear reps 18 -> Clear -> 8
+    // Previous session prefill populates editable drafts without assigning executionOrder or calling PATCH
     await page.getByTestId("mobile-overview-nav-0").click();
+    await expect(page.getByTestId("previous-session-bar-0")).toContainText("Previous session");
+    await expect(page.getByTestId("previous-session-summary-0")).toContainText("57.5 kg");
+    await page.getByTestId("prefill-previous-0").click();
+    expect(patchRequests).toBe(0);
+    await expect(page.getByTestId("exercise-order-0")).toHaveText("Planned #1");
+    await expect(page.getByTestId("weight-input-0-1")).toHaveValue("57.5");
+    await expect(page.getByTestId("reps-input-0-1")).toHaveValue("10");
+
+    // Start Exercise 1 (Planned #1 · Performed #1) and verify Clear reps -> 8, then Copy set 1 -> Set 2
     await page.getByTestId("clear-reps-0-1").click();
     await page.getByTestId("reps-input-0-1").type("8");
+    await page.getByTestId("copy-prev-set-0-2").click();
+    await expect(page.getByTestId("reps-input-0-2")).toHaveValue("8");
+    await expect(page.getByTestId("weight-input-0-2")).toHaveValue("57.5");
     await page.getByTestId("complete-set-0-1").click();
     await expect(page.getByTestId("exercise-order-0")).toContainText("Planned #1 · Performed #1");
 
@@ -1818,8 +1846,16 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
     await expect(page.getByTestId("leave-workout-dialog")).toBeHidden();
     await expect(page.getByTestId("reps-input-0-1")).toHaveValue("8");
 
-    // Rest timer card remains rendered cleanly and supports reset/toggle controls
+    // Rest timer card remains rendered cleanly and supports 60/90/120/Custom presets
     await expect(page.getByTestId("rest-timer")).toBeVisible();
+    await page.getByTestId("rest-preset-60").click();
+    await expect(page.getByTestId("rest-timer-display")).toHaveText("01:00");
+    await page.getByTestId("rest-preset-120").click();
+    await expect(page.getByTestId("rest-timer-display")).toHaveText("02:00");
+    await page.getByTestId("rest-preset-custom-toggle").click();
+    await page.getByTestId("rest-custom-seconds-input").fill("150");
+    await page.getByTestId("rest-custom-seconds-apply").click();
+    await expect(page.getByTestId("rest-timer-display")).toHaveText("02:30");
 
     // Verify clean wrapping and zero horizontal overflow across 320px, 360px, 393px, and 412px (plus 200% font scale)
     for (const width of [320, 360, 393, 412]) {
