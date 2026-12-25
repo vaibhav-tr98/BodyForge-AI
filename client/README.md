@@ -51,6 +51,14 @@ If you are developing a production application, we recommend updating the config
 - **Copy previous set:** Sets `2+` expose **Copy set N** (`copy-prev-set-*`, `44px` minimum mobile touch target), copying the preceding set's weight and effective reps (including a valid pending reps draft) without copying `completed` or `rir`, blocking invalid/empty source drafts, and leaving `executionOrder` unassigned on unstarted exercises. Clear reps (`18 → Clear → 8`), RIR, anomaly checks, rapid-completion checks, and offline queuing remain intact.
 - **Rest timer shortcuts & customization:** Extends the single M3 timer (`useRestTimer` + `RestTimerCard`) with `60s`, `90s`, and `120s` presets plus an inline **Custom** duration (`10–600s`). Selected durations persist in session-scoped `defaultSeconds` and apply to future resets and post-set auto-starts. Changing a preset while running recalculates `endAt` and reschedules the native notification (reserved ID `910001`), preserving permission checks and exact-alarm fallback.
 
+## Nutrition Meal Templates & Quick Logging (M4.2)
+
+- **Saved meals & favorites:** Users can save multi-item meals (with name, category, and canonical `Food` references) from the catalog, a recent meal, or an existing logged entry. Favorite state lives directly on `MealTemplate.isFavorite` (owner-scoped toggle + Favorites filter; no separate favorites collection).
+- **Recent meals:** Derived directly from real `NutritionEntry` logs via `GET /api/nutrition/recent-meals`, grouping multi-item quick logs by `mealGroupId` and deduplicating repeated meal signatures without duplicating history storage or inventing nutrition values.
+- **Preview, scaling & deterministic quick-log:** `MealQuickLogModal` previews every item, supports `0.5×`–`2×` portion scaling (warning instead of producing fractional count units), recalculates totals deterministically using `computeCandidateMacroPreview`, and submits through `POST /api/nutrition/quick-log` with a per-modal `clientRequestId` (`IdempotencyRecord` dedupe) so repeated taps never duplicate log entries.
+- **Offline behavior:** `src/lib/syncQueue.ts` remains strictly workout-session-only. Template management and quick-logging display an explicit non-blocking online requirement when offline instead of silently failing or creating a second offline queue.
+- **Historical immutability:** Quick-logging always creates new `NutritionEntry` snapshots with fresh `mealGroupId`. Editing or deleting templates or updating catalog foods never alters past nutrition logs; unavailable foods display explicit unknown states instead of `0`.
+
 ```js
 export default defineConfig([
   globalIgnores(['dist']),

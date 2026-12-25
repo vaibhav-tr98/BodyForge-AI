@@ -377,3 +377,20 @@ The same React + TypeScript + Vite SPA powers both the deployed browser PWA and 
 5. **Known Boundaries:**
    - Because persisted workouts and sessions do not yet store catalog `exerciseId`, normalized-name matching is the live runtime path until workouts carry optional `exerciseId`.
    - Physical-device Android testing remains required for live native notification rescheduling when switching presets mid-rest, exact-alarm timing, and OEM battery/Doze behavior. No APK is built in this milestone.
+
+---
+
+## 14. Nutrition Meal Templates & Quick Logging Architecture (M4.2)
+
+1. **Ownership & Persistence (`server/src/models/MealTemplate.ts`, `server/src/models/NutritionEntry.ts`):**
+   - `MealTemplate` stores owner-scoped reusable meal definitions (`user`, `name`, `category`, `isFavorite` boolean, strict `items[]` with `foodId`, `foodNameSnapshot`, `quantity`, `unit`; max 30 items). Redundant calculated macro totals are intentionally **not** persisted on templates.
+   - `NutritionEntry` adds optional, backwards-compatible `foodId`, `mealGroupId`, and `mealCategory` fields so quick-logged meals group cleanly and verify live food availability while preserving legacy records and immutable macro snapshots untouched.
+2. **Deterministic Nutrition Calculation & Unknown Values:**
+   - `FoodService.calculateMacrosForFood()` is the single backend calculation path reused by `calculateMacros()`, template reads, and `quickLogMeal()`.
+   - Missing/deleted foods or incompatible units return explicit availability flags (`unavailable_food` / `incompatible_unit`) with `preview: null` and template `totals: null` (never silently `0`). Quick-log refuses to persist incomplete/unavailable items (`404`/`400`) before any insert occurs. No LLM is ever called for saved or recent meals.
+3. **Recent Meals Derivation & Historical Immutability:**
+   - `GET /api/nutrition/recent-meals` scans a bounded slice of real `NutritionEntry` rows, groups multi-item entries by `(date, mealGroupId)` (keeping legacy single entries distinct), deduplicates by normalized item signature, returns immutable logged totals, and attaches live catalog availability metadata for scaling previews.
+   - Editing or deleting a `MealTemplate` or changing a `Food` document never modifies existing `NutritionEntry` documents.
+4. **Idempotent Quick-Log & Offline Boundary:**
+   - `POST /api/nutrition/quick-log` validates all items strictly, inserts all new entries via `insertMany`, downgrades confirmed-complete days via `downgradeCompleteToPartial()`, and deduplicates repeated taps/retries via `IdempotencyRecord` (`meal-log:<clientRequestId>`, atomic lease reclaim, `409 IDEMPOTENCY_KEY_REUSE` on payload mismatch).
+   - `client/src/lib/syncQueue.ts` remains workout-session-only; the UI displays an explicit non-blocking online requirement for template management and quick-logging when offline rather than introducing a second queue.

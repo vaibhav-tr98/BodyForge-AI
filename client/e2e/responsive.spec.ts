@@ -330,6 +330,12 @@ async function installMockApi(page: Page) {
         },
       ]);
     }
+    if (pathname === "/api/nutrition/meal-templates") {
+      return ok({ templates: [], total: 0, page: 1, limit: 50, totalPages: 1 });
+    }
+    if (pathname === "/api/nutrition/recent-meals") {
+      return ok([]);
+    }
 
     if (pathname === "/api/progress/summary") {
       return ok({
@@ -1867,5 +1873,298 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
       document.documentElement.style.fontSize = "32px";
     });
     await assertNoHorizontalOverflow(page, "Flexible workspace @ 320px (200%)");
+  });
+
+  test("Nutrition meal templates support save, favorites filter, recent meals, portion scaling quick-log, and zero overflow across 320/360/393px", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    const chickenFood = {
+      _id: "507f1f77bcf86cd799439011",
+      name: "Chicken Breast, raw",
+      aliases: ["chicken breast"],
+      category: "meat",
+      baseQuantity: 100,
+      baseUnit: "g",
+      calories: 165,
+      protein: 31,
+      carbs: 0,
+      fat: 3.6,
+      servings: [],
+    };
+    const riceFood = {
+      _id: "507f1f77bcf86cd799439012",
+      name: "White Rice, cooked",
+      aliases: ["rice"],
+      category: "grain",
+      baseQuantity: 100,
+      baseUnit: "g",
+      calories: 130,
+      protein: 2.7,
+      carbs: 28,
+      fat: 0.3,
+      servings: [],
+    };
+
+    const templates: Array<Record<string, unknown>> = [];
+    const loggedEntries: Array<Record<string, unknown>> = [];
+    const seenRequestIds = new Set<string>();
+
+    await page.route("**/api/nutrition/foods/search**", async (route) => {
+      const url = new URL(route.request().url());
+      const q = (url.searchParams.get("q") || "").toLowerCase();
+      const results = [chickenFood, riceFood].filter((f) =>
+        f.name.toLowerCase().includes(q)
+      );
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: results }),
+      });
+    });
+
+    await page.route("**/api/nutrition/meal-templates**", async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      const method = req.method();
+
+      if (method === "GET") {
+        const favOnly = url.searchParams.get("favoritesOnly") === "true";
+        const filtered = favOnly ? templates.filter((t) => t.isFavorite) : templates;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: true,
+            data: { templates: filtered, total: filtered.length, page: 1, limit: 50, totalPages: 1 },
+          }),
+        });
+      }
+
+      if (method === "POST") {
+        const body = req.postDataJSON() as {
+          name: string;
+          category: string;
+          isFavorite: boolean;
+          items: Array<{ foodId: string; quantity: number; unit: string }>;
+        };
+        const resolvedItems = body.items.map((item) => {
+          const food = [chickenFood, riceFood].find((f) => f._id === item.foodId)!;
+          const mult = item.quantity / food.baseQuantity;
+          return {
+            foodId: food._id,
+            foodName: food.name,
+            quantity: item.quantity,
+            unit: item.unit,
+            availability: "available",
+            unavailableReason: null,
+            food: {
+              ...food,
+              perBaseNutrition: {
+                calories: food.calories,
+                protein: food.protein,
+                carbs: food.carbs,
+                fat: food.fat,
+              },
+            },
+            preview: {
+              calories: Math.round(food.calories * mult),
+              protein: Math.round(food.protein * mult),
+              carbs: Math.round(food.carbs * mult),
+              fat: Math.round(food.fat * mult),
+            },
+          };
+        });
+        const totals = resolvedItems.reduce(
+          (acc, it) => ({
+            calories: acc.calories + it.preview.calories,
+            protein: acc.protein + it.preview.protein,
+            carbs: acc.carbs + it.preview.carbs,
+            fat: acc.fat + it.preview.fat,
+          }),
+          { calories: 0, protein: 0, carbs: 0, fat: 0 }
+        );
+        const created = {
+          id: "tpl-e2e-1",
+          name: body.name,
+          category: body.category,
+          isFavorite: body.isFavorite,
+          items: resolvedItems,
+          totals,
+          knownTotals: totals,
+          unavailableCount: 0,
+          createdAt: "2026-12-25T10:00:00.000Z",
+          updatedAt: "2026-12-25T10:00:00.000Z",
+        };
+        templates.push(created);
+        return route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: created }),
+        });
+      }
+
+      if (method === "PATCH" && url.pathname.endsWith("/favorite")) {
+        const body = req.postDataJSON() as { isFavorite: boolean };
+        templates[0].isFavorite = body.isFavorite;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: templates[0] }),
+        });
+      }
+
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: null }),
+      });
+    });
+
+    await page.route("**/api/nutrition/recent-meals**", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: [
+            {
+              id: "2026-12-24::group::rg1",
+              date: "2026-12-24",
+              mealGroupId: "rg1",
+              mealCategory: "lunch",
+              label: "Chicken Breast, raw",
+              items: [
+                {
+                  foodId: chickenFood._id,
+                  foodName: chickenFood.name,
+                  quantity: 150,
+                  unit: "g",
+                  availability: "available",
+                  unavailableReason: null,
+                  food: {
+                    ...chickenFood,
+                    perBaseNutrition: {
+                      calories: chickenFood.calories,
+                      protein: chickenFood.protein,
+                      carbs: chickenFood.carbs,
+                      fat: chickenFood.fat,
+                    },
+                  },
+                  preview: { calories: 248, protein: 47, carbs: 0, fat: 5 },
+                  loggedMacros: { calories: 248, protein: 47, carbs: 0, fat: 5 },
+                },
+              ],
+              loggedTotals: { calories: 248, protein: 47, carbs: 0, fat: 5 },
+              unavailableCount: 0,
+              lastLoggedAt: "2026-12-24T12:00:00.000Z",
+            },
+          ],
+        }),
+      })
+    );
+
+    await page.route("**/api/nutrition/quick-log", async (route) => {
+      const body = route.request().postDataJSON() as {
+        date: string;
+        mealCategory?: string;
+        clientRequestId?: string;
+        items: Array<{ foodId: string; quantity: number; unit: string }>;
+      };
+      if (body.clientRequestId && seenRequestIds.has(body.clientRequestId)) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: true,
+            data: {
+              mealGroupId: "mg-1",
+              date: body.date,
+              mealCategory: body.mealCategory ?? null,
+              entries: loggedEntries,
+              totals: { calories: 443, protein: 51, carbs: 42, fat: 6 },
+            },
+          }),
+        });
+      }
+      if (body.clientRequestId) seenRequestIds.add(body.clientRequestId);
+      const created = body.items.map((item, idx) => {
+        const food = [chickenFood, riceFood].find((f) => f._id === item.foodId)!;
+        const mult = item.quantity / food.baseQuantity;
+        return {
+          _id: `ql-${idx + 1}`,
+          date: body.date,
+          foodName: food.name,
+          quantity: item.quantity,
+          unit: item.unit,
+          calories: Math.round(food.calories * mult),
+          protein: Math.round(food.protein * mult),
+          carbs: Math.round(food.carbs * mult),
+          fat: Math.round(food.fat * mult),
+        };
+      });
+      loggedEntries.push(...created);
+      const totals = created.reduce(
+        (acc, e) => ({
+          calories: acc.calories + e.calories,
+          protein: acc.protein + e.protein,
+          carbs: acc.carbs + e.carbs,
+          fat: acc.fat + e.fat,
+        }),
+        { calories: 0, protein: 0, carbs: 0, fat: 0 }
+      );
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: { mealGroupId: "mg-1", date: body.date, mealCategory: body.mealCategory ?? null, entries: created, totals },
+        }),
+      });
+    });
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/nutrition", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    // Recent meals visible
+    await expect(page.getByTestId("recent-meals-section")).toContainText("Chicken Breast, raw");
+    await expect(page.getByTestId("recent-meals-section")).toContainText("248 kcal");
+
+    // Create Post-workout meal template with 2 catalog foods
+    await page.getByTestId("create-meal-template-button").click();
+    await expect(page.getByTestId("meal-template-editor")).toBeVisible();
+    await page.getByTestId("meal-template-name-input").fill("Post-workout meal");
+    await page.getByTestId("meal-template-category-select").selectOption("post_workout");
+    await page.getByTestId("meal-template-food-search").fill("chicken");
+    await page.getByTestId("template-add-food-0").click();
+    await page.getByTestId("meal-template-food-search").fill("rice");
+    await page.getByTestId("template-add-food-0").click();
+    await page.getByTestId("save-meal-template-submit").click();
+    await expect(page.getByTestId("meal-template-editor")).toBeHidden();
+    await expect(page.getByTestId("meal-template-card-tpl-e2e-1")).toContainText("Post-workout meal");
+
+    // Toggle favorite and filter Favorites
+    await page.getByTestId("favorite-template-tpl-e2e-1").click();
+    await page.getByTestId("templates-filter-favorites").click();
+    await expect(page.getByTestId("meal-template-card-tpl-e2e-1")).toBeVisible();
+
+    // Quick log with 1.5x portion scaling and verify recalculated deterministic total
+    await page.getByTestId("quick-log-template-tpl-e2e-1").click();
+    await expect(page.getByTestId("meal-quick-log-modal")).toBeVisible();
+    await expect(page.getByTestId("quick-log-totals")).toContainText("295 kcal");
+    await page.getByTestId("quick-log-scale-1.5").click();
+    await expect(page.getByTestId("quick-log-totals")).toContainText("443 kcal");
+    await page.getByTestId("confirm-quick-log-button").click();
+    await expect(page.getByTestId("meal-quick-log-modal")).toBeHidden();
+    expect(loggedEntries).toHaveLength(2);
+
+    // Zero horizontal overflow across 320px, 360px, and 393px
+    for (const width of [320, 360, 393]) {
+      await page.setViewportSize({ width, height: 800 });
+      await assertNoHorizontalOverflow(page, `Nutrition templates @ ${width}px`);
+    }
   });
 });

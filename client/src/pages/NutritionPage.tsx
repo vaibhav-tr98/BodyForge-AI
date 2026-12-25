@@ -1,7 +1,7 @@
 import React, { useState, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import { ChevronLeft, ChevronRight, PieChart, Search, Edit2, Trash2, Plus, Info, AlertTriangle, Target, Activity, CheckCircle2, Clock } from "lucide-react";
+import { ChevronLeft, ChevronRight, PieChart, Search, Edit2, Trash2, Plus, Info, AlertTriangle, Target, Activity, CheckCircle2, Clock, BookmarkPlus } from "lucide-react";
 import {
   getNutritionEntries,
   getTodayOverview,
@@ -14,11 +14,27 @@ import {
 import { getErrorMessage } from "../services/api";
 import { getLocalDateString, shiftDateString, formatFriendlyDateLabel } from "../utils/date";
 import { syncNutritionCachesAfterEntryMutation } from "../utils/nutritionCache";
+import {
+  buildEditableItemsFromRecentMeal,
+  buildEditableItemsFromTemplate,
+  buildEditorInitialFromEntry,
+  buildEditorInitialFromRecentMeal,
+  buildEditorInitialFromTemplate,
+} from "../utils/mealTemplates";
 import NaturalLanguageLogger from "../components/nutrition/NaturalLanguageLogger";
 import MealImageLogger from "../components/nutrition/MealImageLogger";
 import NutritionTrendsChart from "../components/nutrition/NutritionTrendsChart";
+import SavedMealTemplatesSection from "../components/nutrition/SavedMealTemplatesSection";
+import RecentMealsSection from "../components/nutrition/RecentMealsSection";
+import MealTemplateEditor from "../components/nutrition/MealTemplateEditor";
+import MealQuickLogModal from "../components/nutrition/MealQuickLogModal";
 import { NutritionAnalysisSection } from "../components/dashboard/NutritionAnalysisSection";
 import type { NutritionEntry, NutritionFood, NutritionTrackingStatus, UpdateNutritionEntryRequest } from "../types";
+import type {
+  EditableMealItem,
+  MealCategory,
+  MealTemplateEditorInitial,
+} from "../types/mealTemplate.types";
 
 function MacroBar({ label, consumed, target, color }: { label: string, consumed: number, target?: number, color: string }) {
   const percentage = target && target > 0 ? Math.min(100, Math.round((consumed / target) * 100)) : 0;
@@ -46,6 +62,13 @@ export default function NutritionPage() {
   const [date, setDate] = useState(() => getLocalDateString());
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<NutritionEntry | null>(null);
+  const [templateEditorInitial, setTemplateEditorInitial] =
+    useState<MealTemplateEditorInitial | null>(null);
+  const [quickLogTarget, setQuickLogTarget] = useState<{
+    title: string;
+    mealCategory?: MealCategory | null;
+    items: EditableMealItem[];
+  } | null>(null);
 
   const foodNameId = useId();
   const quantityId = useId();
@@ -409,6 +432,42 @@ export default function NutritionPage() {
             </div>
           )}
 
+          {/* Saved Meal Templates & Recent Meals */}
+          <SavedMealTemplatesSection
+            onCreateNew={() =>
+              setTemplateEditorInitial({
+                mode: "create",
+                name: "",
+                category: "other",
+                isFavorite: false,
+                items: [],
+              })
+            }
+            onEditTemplate={(template) =>
+              setTemplateEditorInitial(buildEditorInitialFromTemplate(template))
+            }
+            onQuickLogTemplate={(template) =>
+              setQuickLogTarget({
+                title: template.name,
+                mealCategory: template.category,
+                items: buildEditableItemsFromTemplate(template),
+              })
+            }
+          />
+
+          <RecentMealsSection
+            onReuseMeal={(meal) =>
+              setQuickLogTarget({
+                title: meal.label,
+                mealCategory: meal.mealCategory,
+                items: buildEditableItemsFromRecentMeal(meal),
+              })
+            }
+            onSaveAsTemplate={(meal) =>
+              setTemplateEditorInitial(buildEditorInitialFromRecentMeal(meal))
+            }
+          />
+
           {/* Meals Section */}
           <div>
             <div className="flex items-center justify-between mb-4">
@@ -571,6 +630,16 @@ export default function NutritionPage() {
                         <p className="text-[#6B7280] text-sm mt-1 font-medium break-words">{entry.quantity} {entry.unit}</p>
                       </div>
                       <div className="flex flex-wrap gap-2 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`Save ${entry.foodName} as template`}
+                          onClick={() =>
+                            setTemplateEditorInitial(buildEditorInitialFromEntry(entry))
+                          }
+                          className="p-2 text-[#6B7280] hover:text-cyan-600 transition bg-[#F1F3F5] hover:bg-[#E5E7EB] rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
+                        >
+                          <BookmarkPlus size={18} />
+                        </button>
                         <button aria-label="Edit entry" onClick={() => handleEdit(entry)} className="p-2 text-[#6B7280] hover:text-cyan-600 transition bg-[#F1F3F5] hover:bg-[#E5E7EB] rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center">
                           <Edit2 size={18} />
                         </button>
@@ -640,6 +709,23 @@ export default function NutritionPage() {
           <NutritionAnalysisSection date={analysisDateObj} />
         </div>
       </div>
+
+      {templateEditorInitial && (
+        <MealTemplateEditor
+          initial={templateEditorInitial}
+          onClose={() => setTemplateEditorInitial(null)}
+        />
+      )}
+
+      {quickLogTarget && (
+        <MealQuickLogModal
+          title={quickLogTarget.title}
+          date={date}
+          mealCategory={quickLogTarget.mealCategory}
+          initialItems={quickLogTarget.items}
+          onClose={() => setQuickLogTarget(null)}
+        />
+      )}
     </div>
   );
 }

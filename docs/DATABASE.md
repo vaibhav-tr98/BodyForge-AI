@@ -149,3 +149,13 @@ Stores authenticated non-strength cardio, mobility, and conditioning sessions se
   - `{ userId: 1, activitySlug: 1, startedAt: -1 }` — per-activity user history (`walking`, `sprint-intervals`, etc.).
   - `{ userId: 1, activityType: 1, startedAt: -1 }` — modality-filtered user history (`cardio`, `mobility`, `conditioning`).
   Each index diverges cleanly on its second field (`startedAt` vs `status` vs `activitySlug` vs `activityType`), avoiding left-prefix redundancy.
+
+### 6. `mealtemplates` (`MealTemplate` Model — `server/src/models/MealTemplate.ts`)
+
+Stores user-owned reusable meal templates without duplicating `Food` catalog items or storing redundant calculated macro totals.
+
+- **Key Fields:** `user` (`ObjectId` ref `User`), `name` (`1`–`100` chars), `category` (`breakfast` | `lunch` | `dinner` | `snack` | `pre_workout` | `post_workout` | `other`), `isFavorite` (`boolean`, default `false` — no separate favorites collection), `items[]` (`1`–`30` strict subdocuments: `foodId` ref `Food`, `foodNameSnapshot` display fallback, positive finite `quantity` `<= 10000`, `unit` `1`–`20` chars), `timestamps: true`.
+- **Indexes:**
+  - `{ user: 1, isFavorite: -1, updatedAt: -1 }` — default template listing and Favorites filter/sort.
+  - `{ user: 1, category: 1, updatedAt: -1 }` — category-filtered user templates.
+- **NutritionEntry Backward-Compatible Extensions:** `NutritionEntry` adds optional `foodId` (ref `Food`), `mealGroupId` (`<= 64` chars), and `mealCategory` so quick-logged meals group cleanly for `recent-meals` while leaving historical documents valid and immutable.

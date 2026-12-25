@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Food, { IFood } from "../models/Food";
 import { escapeRegex } from "../utils/regex";
 
@@ -172,6 +173,37 @@ class FoodRepository {
     return food;
   }
   
+  async findById(id: string): Promise<any | null> {
+    if (!id || !mongoose.isObjectIdOrHexString(id)) return null;
+    return await Food.findById(id).lean();
+  }
+
+  async findByIds(ids: string[]): Promise<any[]> {
+    const validIds = Array.from(
+      new Set(ids.filter((id) => typeof id === "string" && mongoose.isObjectIdOrHexString(id)))
+    );
+    if (validIds.length === 0) return [];
+    return await Food.find({ _id: { $in: validIds } }).lean();
+  }
+
+  async findExactByNames(names: string[]): Promise<any[]> {
+    const cleaned = Array.from(
+      new Set(
+        names
+          .map((n) => (typeof n === "string" ? n.trim() : ""))
+          .filter(Boolean)
+      )
+    );
+    if (cleaned.length === 0) return [];
+    const regexes = cleaned.map((name) => new RegExp(`^${escapeRegex(name)}$`, "i"));
+    return await Food.find({
+      $or: [
+        { name: { $in: regexes } },
+        { aliases: { $in: regexes } },
+      ],
+    }).lean();
+  }
+
   async createOrUpdateFood(foodData: Partial<IFood>): Promise<IFood> {
     return await Food.findOneAndUpdate(
       { name: foodData.name },

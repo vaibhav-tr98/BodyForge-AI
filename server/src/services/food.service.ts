@@ -83,22 +83,42 @@ class FoodService {
     return await foodRepository.getFoodByName(name);
   }
 
-  public async calculateMacros(foodName: string, quantity: number, unit: string) {
+  public async getFoodById(id: string): Promise<IFood | null> {
+    return await foodRepository.findById(id);
+  }
+
+  public async getFoodsByIds(ids: string[]): Promise<IFood[]> {
+    return await foodRepository.findByIds(ids);
+  }
+
+  public async getFoodsExactByNames(names: string[]): Promise<IFood[]> {
+    return await foodRepository.findExactByNames(names);
+  }
+
+  public calculateMacrosForFood(food: IFood, quantity: number, unit: string) {
     if (typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0) {
       throw new AppError("Quantity must be a positive finite number", 400);
     }
 
-    const food = await this.getFoodByName(foodName);
-    if (!food) {
-      if ((await catalogReadinessService.isFoodCatalogAvailable()) === false) {
-        throw new AppError(
-          "Nutrition food catalog is unavailable because the food database has not been seeded yet.",
-          503,
-          true,
-          "FOOD_CATALOG_UNAVAILABLE"
-        );
-      }
-      throw new AppError(`Food "${foodName}" not found in the database.`, 404);
+    if (
+      typeof food.baseQuantity !== "number" ||
+      !Number.isFinite(food.baseQuantity) ||
+      food.baseQuantity <= 0 ||
+      typeof food.calories !== "number" ||
+      !Number.isFinite(food.calories) ||
+      typeof food.protein !== "number" ||
+      !Number.isFinite(food.protein) ||
+      typeof food.carbs !== "number" ||
+      !Number.isFinite(food.carbs) ||
+      typeof food.fat !== "number" ||
+      !Number.isFinite(food.fat)
+    ) {
+      throw new AppError(
+        `Nutrition values for "${food.name}" are unavailable.`,
+        422,
+        true,
+        "FOOD_NUTRITION_UNAVAILABLE"
+      );
     }
 
     const normalizedUnit = unit.toLowerCase().trim();
@@ -196,6 +216,27 @@ class FoodService {
       carbs: Math.max(0, Math.round(food.carbs * multiplier)),
       fat: Math.max(0, Math.round(food.fat * multiplier)),
     };
+  }
+
+  public async calculateMacros(foodName: string, quantity: number, unit: string) {
+    if (typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0) {
+      throw new AppError("Quantity must be a positive finite number", 400);
+    }
+
+    const food = await this.getFoodByName(foodName);
+    if (!food) {
+      if ((await catalogReadinessService.isFoodCatalogAvailable()) === false) {
+        throw new AppError(
+          "Nutrition food catalog is unavailable because the food database has not been seeded yet.",
+          503,
+          true,
+          "FOOD_CATALOG_UNAVAILABLE"
+        );
+      }
+      throw new AppError(`Food "${foodName}" not found in the database.`, 404);
+    }
+
+    return this.calculateMacrosForFood(food, quantity, unit);
   }
 }
 
