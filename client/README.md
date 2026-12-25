@@ -30,6 +30,20 @@ If you are developing a production application, we recommend updating the config
 - **Deterministic progression targets:** Each card displays `ProgressionTargetPreview` directly below its header using the deterministic `GET /api/progression/:exerciseName` React Query cache (`staleTime: 5m`, `refetchOnMount: false`, `refetchOnWindowFocus: false`). Bodyweight exercises render `Bodyweight` instead of `0 kg`, missing history renders baseline guidance without fabricating weights, and API errors degrade gracefully without blocking set logging.
 - **Offline persistence:** Updates reuse the existing IndexedDB mutation queue (`src/lib/syncQueue.ts`) scoped to the authenticated user and session, preserving `executionOrder` across queuing, coalescing, and replay.
 
+## Native Android Gym Experience (M3)
+
+- **Plugins (Capacitor 8-compatible, pinned exact):** `@capacitor/app@8.1.3`, `@capacitor/local-notifications@8.3.2`, and `@capacitor-community/keep-awake@8.0.1` alongside `@capacitor/*@8.7.1`.
+- **Context-aware hardware back button:** `NativeAppBridge` mounts a single centralized listener (`src/services/nativeApp.service.ts`) with strict priority: dismiss open soft keyboard → dismiss topmost registered overlay/dialog (`useBackOverlay`) → protect active workouts with the Leave Workout confirmation dialog (`Stay in workout` / `Leave workout`, preserving saved & queued sets) → navigate back / fallback parent on nested routes → `App.minimizeApp()` on root routes (never calls `App.exitApp()`).
+- **Persistent rest timer & native local notifications:** `useRestTimer` + `src/services/restTimer.service.ts` store versioned session-scoped state (`bodyforge:rest-timer:v1:<sessionId>`) using an absolute `endAt` epoch timestamp as the source of truth. On Android, notifications use channel `workout-rest-timer`, reserved ID `910001`, and monochrome small icon `res/drawable/ic_stat_rest_timer.xml` (`iconColor: "#0891B2"` in `capacitor.config.ts`). Notifications are cancelled on pause, reset, dismiss, completion, and workout completion.
+- **Android permissions & exact-alarm behavior:**
+  - `POST_NOTIFICATIONS` (Android 13+) and `SCHEDULE_EXACT_ALARM` (Android 12+) are contributed by `@capacitor/local-notifications`'s manifest merger. `USE_EXACT_ALARM` is intentionally **not** added.
+  - Notification permission is never requested at app startup; it is only requested after user interaction (starting/auto-starting a timer or tapping **Enable alerts**).
+  - Before scheduling, `checkExactNotificationSetting()` is checked. If exact alarms are not granted, scheduling passes `isExactNotification: false` to fall back gracefully to inexact alarms without silently opening Android settings. Users may open system settings explicitly via the **Allow exact timing** button.
+  - `allowWhileIdle` is intentionally omitted because Android throttles idle wakeups (~1 per 9 minutes per app), which conflicts with repeated short gym rest intervals.
+  - Delivery is **not** guaranteed under force-stop, aggressive OEM battery killers, or Doze maintenance windows; degraded notification states are surfaced transparently without blocking workout logging.
+- **Keep screen awake:** `useKeepAwake` activates `@capacitor-community/keep-awake` strictly while an active workout session is foregrounded, independent of the rest timer. It releases idempotently on backgrounding (`pause` / `appStateChange`), route exit, workout completion, and StrictMode unmount races.
+- **Web/PWA fallback & testing notes:** Native APIs are feature-gated via `isNativePlatform()` so browser/PWA builds stay clean. Automated Jest and Playwright tests verify state recovery, coordinator precedence, permission fallbacks, and responsive layout; physical Android device/AVD verification is still required for real hardware back gestures, OEM Doze/exact-alarm delivery, notification sound/icon appearance, and screen-timeout wake lock behavior.
+
 ```js
 export default defineConfig([
   globalIgnores(['dist']),

@@ -1,11 +1,14 @@
 import { useState, useRef, useEffect } from "react";
 import { useSyncStatus, retryFailedMutations } from "../../lib/syncQueue";
+import { useBackOverlay } from "../../hooks/useBackOverlay";
 import { CloudOff, RefreshCw, AlertTriangle, CloudRain } from "lucide-react";
 
 export default function SyncIndicator() {
   const status = useSyncStatus();
   const [isOpen, setIsOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
+
+  useBackOverlay(isOpen, () => setIsOpen(false), { id: "sync-indicator-dialog" });
 
   // Close popover when clicking outside or pressing Escape
   useEffect(() => {

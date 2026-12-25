@@ -476,12 +476,39 @@ describe("WorkoutSessionPage — Flexible Workspace, Progression, Reps Editing &
         "Triceps Pushdown",
       ]);
 
-      // Verify single RestTimer instance
+      // Verify single RestTimerCard instance
       const restTimers = findElements(
         tree,
-        (el) => typeof el.type === "function" && el.type.name === "RestTimer"
+        (el) => typeof el.type === "function" && el.type.name === "RestTimerCard"
       );
       expect(restTimers).toHaveLength(1);
+    });
+
+    it("prompts Leave workout confirmation when tapping Go back on an active workout without completing or discarding it", () => {
+      mockSessionData = buildSixExerciseSession();
+      const harness = createSessionPageHarness();
+      harness.render();
+
+      harness.getButtonByAriaLabel("Go back").props.onClick?.();
+      harness.render();
+
+      const leaveDialog = harness.getByTestId("leave-workout-dialog");
+      expect(leaveDialog).toBeDefined();
+      expect(getElementText(leaveDialog.props.children)).toContain("Leave active workout?");
+      expect(capturedCompleteMutate).not.toHaveBeenCalled();
+
+      // Stay in workout dismisses the dialog without navigating away
+      harness.getByTestId("stay-in-workout-button").props.onClick?.();
+      harness.render();
+      expect(harness.getByTestId("leave-workout-dialog")).toBeUndefined();
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      // Confirming Leave workout navigates away without completing the session
+      harness.getButtonByAriaLabel("Go back").props.onClick?.();
+      harness.render();
+      harness.getByTestId("leave-workout-confirm").props.onClick?.();
+      expect(capturedCompleteMutate).not.toHaveBeenCalled();
+      expect(mockNavigate).toHaveBeenCalledWith("/workouts");
     });
 
     it("supports out-of-order execution (1 -> 4 -> return to 1 -> 3), preserves executionOrder, keeps planned array order, and never auto-advances", () => {

@@ -12,6 +12,7 @@ import {
   validateAndBuildActivitySessionPayload,
 } from "../../types/activity";
 import { ActivityMetricsFields } from "./ActivityMetricsFields";
+import { useBackOverlay } from "../../hooks/useBackOverlay";
 
 interface ManualActivityLogModalProps {
   activities: ActivityDefinition[];
@@ -41,6 +42,11 @@ export function ManualActivityLogModal({
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const createManualMutation = useCreateManualActivitySession();
+
+  useBackOverlay(true, onClose, {
+    id: "manual-activity-log-modal",
+    canDismiss: () => !createManualMutation.isPending,
+  });
 
   useEffect(() => {
     const previousFocus =

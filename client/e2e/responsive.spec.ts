@@ -1810,6 +1810,17 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
     await expect(page.getByTestId("reps-input-3-1")).toHaveValue("10");
     await expect(page.getByTestId("reps-input-5-1")).toHaveValue("12");
 
+    // Active workout protects against accidental back navigation without completing the workout
+    await page.getByRole("button", { name: "Go back" }).click();
+    await expect(page.getByTestId("leave-workout-dialog")).toBeVisible();
+    await expect(page.getByTestId("leave-workout-dialog")).toContainText("Leave active workout?");
+    await page.getByTestId("stay-in-workout-button").click();
+    await expect(page.getByTestId("leave-workout-dialog")).toBeHidden();
+    await expect(page.getByTestId("reps-input-0-1")).toHaveValue("8");
+
+    // Rest timer card remains rendered cleanly and supports reset/toggle controls
+    await expect(page.getByTestId("rest-timer")).toBeVisible();
+
     // Verify clean wrapping and zero horizontal overflow across 320px, 360px, 393px, and 412px (plus 200% font scale)
     for (const width of [320, 360, 393, 412]) {
       await page.setViewportSize({ width, height: 800 });

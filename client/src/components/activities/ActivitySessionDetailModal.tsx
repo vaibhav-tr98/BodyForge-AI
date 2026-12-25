@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { AlertCircle, RefreshCw, X } from "lucide-react";
 import { useActivitySessionDetail } from "../../hooks/useActivities";
+import { useBackOverlay } from "../../hooks/useBackOverlay";
 import { getErrorMessage } from "../../services/api";
 import {
   ACTIVITY_TYPE_LABELS,
@@ -29,6 +30,8 @@ export function ActivitySessionDetailModal({
     useActivitySessionDetail(sessionId);
 
   const session = data ?? initialSession;
+
+  useBackOverlay(true, onClose, { id: `activity-detail-${sessionId}` });
 
   useEffect(() => {
     const previousFocus =

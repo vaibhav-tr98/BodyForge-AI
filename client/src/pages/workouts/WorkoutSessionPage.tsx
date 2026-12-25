@@ -1,13 +1,19 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, X, Play, Pause, RotateCcw, Loader2, AlertTriangle, Clock, Trophy, CheckCircle, Dumbbell } from "lucide-react";
+import { Check, ChevronLeft, X, Loader2, AlertTriangle, Clock, Trophy, CheckCircle, Dumbbell } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { getWorkoutSession, updateWorkoutSession, completeWorkoutSession } from "../../services/workoutSession.service";
 import { useSessionSyncState, discardLocal } from "../../lib/syncQueue";
 import { useAuth } from "../../context/AuthContext";
 import { getErrorMessage } from "../../services/api";
 import { useVisualViewportKeyboard } from "../../hooks/useVisualViewportKeyboard";
+import { useRestTimer } from "../../hooks/useRestTimer";
+import { useKeepAwake } from "../../hooks/useKeepAwake";
+import { useBackOverlay } from "../../hooks/useBackOverlay";
+import { backButtonCoordinator, getHistoryIndex } from "../../services/nativeApp.service";
+import { clearRestTimerForSession } from "../../services/restTimer.service";
+import RestTimerCard from "../../components/workouts/RestTimerCard";
 import Loader from "../../components/ui/Loader";
 import ProgressionTargetPreview from "./components/ProgressionTargetPreview";
 import type { SessionSet, WorkoutSession } from "../../types";
@@ -95,109 +101,6 @@ function WorkoutTimer({ startedAt }: { startedAt: string }) {
   return <>{m.toString().padStart(2, "0")}:{s.toString().padStart(2, "0")}</>;
 }
 
-function RestTimer({ defaultSeconds = 90, autoStart = false }: { defaultSeconds?: number; autoStart?: boolean }) {
-  const [endTime, setEndTime] = useState<number | null>(() =>
-    autoStart ? Date.now() + defaultSeconds * 1000 : null
-  );
-  const [timeLeft, setTimeLeft] = useState(defaultSeconds);
-  const [isActive, setIsActive] = useState(autoStart);
-
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval>;
-
-    const tick = () => {
-      if (!isActive || endTime === null) return;
-      const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-      setTimeLeft(remaining);
-
-      if (remaining <= 0) {
-        setIsActive(false);
-        setEndTime(null);
-        clearInterval(interval);
-      }
-    };
-
-    if (isActive && endTime !== null) {
-      tick();
-      interval = setInterval(tick, 1000);
-
-      const handleVisibilityChange = () => {
-        if (!document.hidden) tick();
-      };
-      document.addEventListener("visibilitychange", handleVisibilityChange);
-
-      return () => {
-        clearInterval(interval);
-        document.removeEventListener("visibilitychange", handleVisibilityChange);
-      };
-    }
-  }, [isActive, endTime]);
-
-  const toggleTimer = () => {
-    if (isActive) {
-      setIsActive(false);
-      setEndTime(null);
-    } else if (timeLeft > 0) {
-      setEndTime(Date.now() + timeLeft * 1000);
-      setIsActive(true);
-    }
-  };
-
-  const resetTimer = () => {
-    setIsActive(false);
-    setEndTime(null);
-    setTimeLeft(defaultSeconds);
-  };
-
-  const mins = Math.floor(timeLeft / 60);
-  const secs = timeLeft % 60;
-
-  return (
-    <div
-      data-testid="rest-timer"
-      className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 min-w-0"
-    >
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center justify-center h-[44px] w-[44px] shrink-0 rounded-full bg-cyan-50 text-cyan-600">
-          <Clock size={20} />
-        </div>
-        <div className="flex flex-col min-w-0">
-          <span className="text-[10px] font-bold text-[#6B7280] uppercase tracking-wider break-words">Rest Timer</span>
-          <span className={`text-xl sm:text-2xl font-bold tabular-nums leading-none mt-1 ${timeLeft === 0 ? "text-emerald-500" : "text-[#111827]"}`}>
-            {mins.toString().padStart(2, "0")}:{secs.toString().padStart(2, "0")}
-          </span>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2 min-w-0 max-w-full">
-        <button
-          type="button"
-          onClick={toggleTimer}
-          aria-label={isActive ? "Pause timer" : "Play timer"}
-          className="flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-[#F7F8FA] border border-[#E5E7EB] text-[#111827] hover:bg-[#F1F3F5] transition shadow-sm"
-        >
-          {isActive ? <Pause size={20} className="fill-current" /> : <Play size={20} className="fill-current ml-1" />}
-        </button>
-        <button
-          type="button"
-          onClick={resetTimer}
-          aria-label="Reset timer"
-          className="flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-[#F7F8FA] border border-[#E5E7EB] text-[#6B7280] hover:bg-[#F1F3F5] transition shadow-sm"
-        >
-          <RotateCcw size={18} />
-        </button>
-        <button
-          type="button"
-          onClick={() => { setIsActive(false); setEndTime(null); setTimeLeft(defaultSeconds); }}
-          aria-label="Dismiss timer"
-          className="flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-red-50 border border-red-100 text-red-500 hover:bg-red-100 transition shadow-sm"
-        >
-          <X size={20} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export default function WorkoutSessionPage() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
@@ -218,6 +121,7 @@ export default function WorkoutSessionPage() {
     validatedSession: WorkoutSession;
   } | null>(null);
   const [timerTrigger, setTimerTrigger] = useState(0);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [updatingSetKey, setUpdatingSetKey] = useState<string | null>(null);
   const isTogglingRef = useRef(false);
   const localSessionRef = useRef<WorkoutSession | null>(null);
@@ -251,6 +155,41 @@ export default function WorkoutSessionPage() {
     editedSession && (!session || editedSession.id === session.id)
       ? editedSession
       : (session ?? null);
+
+  const isWorkoutActive = Boolean(
+    localSession && localSession.status !== "completed" && localSession.exercises.length > 0
+  );
+
+  const restTimer = useRestTimer({
+    sessionId: id ?? "",
+    defaultSeconds: 90,
+    autoStartTrigger: timerTrigger,
+  });
+
+  useKeepAwake(isWorkoutActive);
+
+  useBackOverlay(
+    pendingConfirmation !== null,
+    () => setPendingConfirmation(null),
+    { id: "workout-set-confirmation-dialog" }
+  );
+
+  useBackOverlay(
+    showLeaveConfirm,
+    () => setShowLeaveConfirm(false),
+    { id: "workout-leave-confirmation-dialog" }
+  );
+
+  useEffect(() => {
+    if (!isWorkoutActive) return;
+    return backButtonCoordinator.registerProtectedRoute({
+      id: `active-workout-${id ?? "unknown"}`,
+      onBack: () => {
+        setShowLeaveConfirm(true);
+        return true;
+      },
+    });
+  }, [isWorkoutActive, id]);
 
   useEffect(() => {
     localSessionRef.current = localSession;
@@ -320,6 +259,9 @@ export default function WorkoutSessionPage() {
       return completeWorkoutSession(id!, undefined, latest?.updatedAt);
     },
     onSuccess: (data) => {
+      if (id) {
+        void clearRestTimerForSession(id);
+      }
       queryClient.invalidateQueries({ queryKey: ["workoutSessions"] });
       queryClient.invalidateQueries({ queryKey: ["activeWorkout"] });
       queryClient.invalidateQueries({ queryKey: ["workoutSession", id] });
@@ -354,6 +296,9 @@ export default function WorkoutSessionPage() {
 
       if (isNetworkError && latestSession && offlineUserId) {
         toast.success("Unable to reach server. Your workout is saved locally and will sync.", { duration: 3000 });
+        if (id) {
+          void clearRestTimerForSession(id);
+        }
         const { enqueueCompleteMutation } = await import("../../lib/syncQueue");
         await enqueueCompleteMutation(offlineUserId, id!, latestSession.updatedAt);
         navigate("/workouts/history");
@@ -845,7 +790,15 @@ export default function WorkoutSessionPage() {
       <header className="bg-[#FFFFFF] border-b border-[#E5E7EB] px-3 sm:px-4 py-2.5 sm:py-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] sticky top-0 z-50 flex flex-wrap items-center justify-between gap-2 shadow-sm">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={() => {
+            if (isWorkoutActive) {
+              setShowLeaveConfirm(true);
+            } else if ((getHistoryIndex() ?? 0) > 0) {
+              navigate(-1);
+            } else {
+              navigate("/workouts");
+            }
+          }}
           aria-label="Go back"
           className="text-[#6B7280] min-h-[44px] min-w-[44px] flex items-center justify-center p-2 hover:bg-[#F7F8FA] rounded-full transition shrink-0"
         >
@@ -975,7 +928,7 @@ export default function WorkoutSessionPage() {
             </nav>
 
             {/* Single shared Rest Timer */}
-            <RestTimer key={timerTrigger} autoStart={timerTrigger > 0} />
+            <RestTimerCard timer={restTimer} />
 
             {/* All Exercises Rendered Vertically in Planned Order */}
             {localSession.exercises.map((exercise, exerciseIndex) => {
@@ -1463,6 +1416,61 @@ export default function WorkoutSessionPage() {
                 {pendingConfirmation.kind === "anomaly"
                   ? "Yes, I completed this set"
                   : "Confirm completion"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showLeaveConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leave-workout-title"
+          data-testid="leave-workout-dialog"
+          className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-black/50 p-4"
+        >
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cyan-50 text-cyan-700">
+                <AlertTriangle size={20} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2
+                  id="leave-workout-title"
+                  className="text-base font-bold text-[#111827]"
+                >
+                  Leave active workout?
+                </h2>
+                <p className="mt-2 text-sm text-[#4B5563] break-words leading-relaxed">
+                  Leaving will not complete or discard this workout. Saved sets and offline queued updates stay preserved so you can resume anytime.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="leave-workout-confirm"
+                onClick={() => {
+                  setShowLeaveConfirm(false);
+                  if ((getHistoryIndex() ?? 0) > 0) {
+                    navigate(-1);
+                  } else {
+                    navigate("/workouts");
+                  }
+                }}
+                className="min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-4 py-2.5 text-sm font-bold text-[#374151] hover:bg-[#F1F3F5] transition"
+              >
+                Leave workout
+              </button>
+              <button
+                type="button"
+                data-testid="stay-in-workout-button"
+                onClick={() => setShowLeaveConfirm(false)}
+                className="min-h-[44px] rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-cyan-700 transition"
+              >
+                Stay in workout
               </button>
             </div>
           </div>

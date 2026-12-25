@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { ExerciseSelector } from "./ExerciseSelector";
+import { useBackOverlay } from "../../../hooks/useBackOverlay";
 
 
 // Note: we mirror the exact Zod schema used on the backend
@@ -54,6 +55,12 @@ export default function WorkoutForm({
   submitLabel,
 }: WorkoutFormProps) {
   const [selectingExerciseIndex, setSelectingExerciseIndex] = useState<number | null>(null);
+
+  useBackOverlay(
+    selectingExerciseIndex !== null,
+    () => setSelectingExerciseIndex(null),
+    { id: "exercise-selector-modal" }
+  );
 
   const {
     register,

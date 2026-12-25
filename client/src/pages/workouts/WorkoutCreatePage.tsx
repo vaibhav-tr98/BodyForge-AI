@@ -7,6 +7,7 @@ import { Sparkles, X, Loader as LoaderIcon } from "lucide-react";
 import { createWorkout } from "../../services/workout.service";
 import WorkoutForm from "./components/WorkoutForm";
 import { api, getErrorMessage } from "../../services/api";
+import { useBackOverlay } from "../../hooks/useBackOverlay";
 
 export default function WorkoutCreatePage() {
   const navigate = useNavigate();
@@ -37,6 +38,8 @@ export default function WorkoutCreatePage() {
     aiAbortControllerRef.current = null;
     setShowAiModal(false);
   };
+
+  useBackOverlay(showAiModal, closeAiModal, { id: "ai-workout-generator-modal" });
 
   const mutation = useMutation({
     mutationFn: createWorkout,
