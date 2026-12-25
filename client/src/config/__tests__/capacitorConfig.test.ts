@@ -12,6 +12,8 @@ describe("Capacitor & Vite Native Build Configuration", () => {
     expect(capacitorConfig.server?.allowNavigation).toBeUndefined();
     expect(capacitorConfig.server?.androidScheme).toBe("https");
     expect(capacitorConfig.server?.iosScheme).toBe("capacitor");
+    expect(capacitorConfig.plugins?.LocalNotifications?.smallIcon).toBe("ic_stat_rest_timer");
+    expect(capacitorConfig.plugins?.LocalNotifications?.iconColor).toBe("#0891B2");
   });
 
   it("disables VitePWA only in native mode while preserving PWA in standard builds", () => {
@@ -41,6 +43,9 @@ describe("Capacitor & Vite Native Build Configuration", () => {
     expect(pkg.dependencies["@capacitor/core"]).toMatch(/^8\./);
     expect(pkg.dependencies["@capacitor/android"]).toMatch(/^8\./);
     expect(pkg.dependencies["@capacitor/ios"]).toMatch(/^8\./);
+    expect(pkg.dependencies["@capacitor/app"]).toMatch(/^8\./);
+    expect(pkg.dependencies["@capacitor/local-notifications"]).toMatch(/^8\./);
+    expect(pkg.dependencies["@capacitor-community/keep-awake"]).toMatch(/^8\./);
     expect(pkg.devDependencies["@capacitor/cli"]).toMatch(/^8\./);
   });
 });

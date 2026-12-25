@@ -16,6 +16,7 @@ import {
 } from "../../types/activity";
 import { ActivityElapsedTimer } from "./ActivityElapsedTimer";
 import { ActivityMetricsFields } from "./ActivityMetricsFields";
+import { useBackOverlay } from "../../hooks/useBackOverlay";
 
 interface LiveActivityDialogProps {
   session: ActivitySession;
@@ -64,6 +65,11 @@ export function LiveActivityDialog({
   const completeMutation = useCompleteActivitySession();
   const abandonMutation = useAbandonActivitySession();
   const isPending = completeMutation.isPending || abandonMutation.isPending;
+
+  useBackOverlay(true, onClose, {
+    id: `live-activity-${session.id}`,
+    canDismiss: () => !isPending,
+  });
 
   useEffect(() => {
     const previousFocus =

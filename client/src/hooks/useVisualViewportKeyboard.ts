@@ -35,6 +35,31 @@ export interface VisualViewportKeyboardState {
   keyboardHeight: number;
 }
 
+let activeKeyboardOpenFlag = false;
+
+export function isSoftKeyboardCurrentlyOpen(): boolean {
+  return activeKeyboardOpenFlag && isKeyboardEditableElement(
+    typeof document !== "undefined" ? document.activeElement : null
+  );
+}
+
+/**
+ * Dismisses the soft keyboard by blurring the focused editable element when
+ * the visualViewport keyboard detector confirms the keyboard is open.
+ * Returns true if a keyboard dismissal was triggered.
+ */
+export function dismissSoftKeyboardIfOpen(): boolean {
+  if (typeof document === "undefined") return false;
+  if (!isSoftKeyboardCurrentlyOpen()) return false;
+  const el = document.activeElement;
+  if (isKeyboardEditableElement(el)) {
+    el.blur();
+    activeKeyboardOpenFlag = false;
+    return true;
+  }
+  return false;
+}
+
 /**
  * Detects soft-keyboard appearance cleanly using window.visualViewport + active
  * editable element tracking, and ensures focused inputs remain unobstructed by
@@ -78,6 +103,7 @@ export function useVisualViewportKeyboard(
         vv ? window.innerHeight - vv.height - vv.offsetTop : 0
       );
       const keyboardDetected = activeIsEditable && rawDelta > 110;
+      activeKeyboardOpenFlag = keyboardDetected;
 
       setState((prev) => {
         const nextHeight = keyboardDetected ? Math.round(rawDelta) : 0;
@@ -124,6 +150,7 @@ export function useVisualViewportKeyboard(
 
     return () => {
       if (scrollTimer) clearTimeout(scrollTimer);
+      activeKeyboardOpenFlag = false;
       vv?.removeEventListener("resize", evaluateViewport);
       vv?.removeEventListener("scroll", evaluateViewport);
       window.removeEventListener("resize", evaluateViewport);

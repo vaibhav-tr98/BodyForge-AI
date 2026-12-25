@@ -330,3 +330,30 @@ The same React + TypeScript + Vite SPA powers both the deployed browser PWA and 
    - Renders target weight (`Bodyweight` instead of `0 kg`), sets × rep range, confidence (`Low`/`Medium`/`High`), historical session count, human-readable rationale, and previous performance (per-set breakdown when available, explicit total reps otherwise). No-history responses provide baseline starting guidance without fabricated weights; loading uses a compact skeleton; API errors degrade to a non-blocking unavailable message so set logging continues uninterrupted.
 5. **Offline Queue & Concurrency Guarantees:**
    - Reuses the existing IndexedDB queue (`client/src/lib/syncQueue.ts`) scoped to `userId` and `sessionId`, preserving `executionOrder` across offline queuing, update coalescing (retaining the original `expectedUpdatedAt` and rotating `Idempotency-Key`), and replay. Concurrency conflicts (`409 ERR_CONCURRENCY_CONFLICT`) remain surfaced and recoverable. Progression fetches may require connectivity and never block offline logging.
+
+---
+
+## 12. Native Gym Experience Architecture (M3 — Frontend & Android)
+
+1. **Centralized Android Back-Button Coordination (`client/src/services/nativeApp.service.ts`, `client/src/components/native/NativeAppBridge.tsx`, `client/src/hooks/useBackOverlay.ts`):**
+   - `NativeAppBridge` registers a single lifecycle-safe `App.addListener("backButton", ...)` listener alongside `<RouterProvider />` in `App.tsx`, staying mounted across layouts and canceling late-resolving plugin handles safely under React StrictMode double mounts.
+   - Hardware back events execute in strict priority order:
+     1. Soft keyboard dismissal (`dismissSoftKeyboardIfOpen()` reusing `useVisualViewportKeyboard`'s editable-element & viewport-delta tracking).
+     2. Topmost LIFO overlay/dialog/drawer registered via `useBackOverlay()` (absorbing the event when `canDismiss()` returns `false` during in-flight modal mutations).
+     3. Active workout route protection (`registerProtectedRoute()` in `WorkoutSessionPage.tsx`) presenting the **Leave active workout?** dialog (`Stay in workout` / `Leave workout`) without completing, discarding, or deleting saved sets or queued offline updates.
+     4. Nested route navigation using React Router history state (`window.history.state.idx`) with safe parent fallback routes for deep links (avoiding naive `window.history.length` reliance).
+     5. `App.minimizeApp()` on root routes (`/`, `/dashboard`, `/login`, `/register`); `App.exitApp()` is never called.
+2. **Persistent Rest Timer & Local Notifications (`client/src/services/restTimer.service.ts`, `client/src/hooks/useRestTimer.ts`, `client/src/components/workouts/RestTimerCard.tsx`):**
+   - Stores versioned, session-scoped JSON under `bodyforge:rest-timer:v1:<sessionId>` with absolute `endAt` epoch milliseconds as the source of truth when running and `remainingSeconds` when paused.
+   - On mount, remount, or foreground resume, `reconcileRestTimerState()` recomputes remaining time against `Date.now()`, expires elapsed timers cleanly to `00:00` (`status: "completed"`) without restarting, and discards malformed/wrong-version/wrong-session payloads safely.
+   - Native scheduling uses `@capacitor/local-notifications@8.3.2` with Android channel `workout-rest-timer`, stable reserved ID `910001`, monochrome vector icon `res/drawable/ic_stat_rest_timer.xml` (`iconColor: "#0891B2"`), and `foreground: true`. Starts/reschedules replace any prior notification under the same ID; pause, reset, dismiss, expiry, and workout completion cancel it cleanly.
+   - **Permission & Exact-Alarm Discipline:** Never requests `POST_NOTIFICATIONS` at app startup and never passes default `isExactNotification: true` unless `checkExactNotificationSetting()` returns `"granted"` (preventing v8.3+'s automatic redirect to system "Alarms & reminders" settings). When exact access is unavailable, schedules explicitly with `isExactNotification: false` and offers a user-initiated **Allow exact timing** button. `USE_EXACT_ALARM` is not declared, and `allowWhileIdle` is omitted due to Android's ~1-per-9-minute Doze throttling.
+   - On web/PWA, native APIs are skipped via `isNativePlatform()` while full countdown persistence and recovery continue working without native dependencies blocking startup or logging.
+3. **Keep Screen Awake (`client/src/hooks/useKeepAwake.ts`):**
+   - Wraps `@capacitor-community/keep-awake@8.0.1` strictly on native platforms while an active workout session is foregrounded, decoupled completely from the rest timer.
+   - Uses a serialized acquire/release chain with `isSupported()` check, idempotency guard (`isHeld`), background release (`pause` / `appStateChange(false)`), foreground re-acquisition (`resume` / `appStateChange(true)` only if workout remains active), and StrictMode race-safe unmount release.
+4. **App Lifecycle Recovery (`subscribeToAppLifecycle`, `client/src/hooks/useNativeAppLifecycle.ts`):**
+   - Bridges Capacitor `appStateChange`, `pause`, and `resume` on native (with `document.visibilitychange` fallback on web) to keep timer state, pending notification reconciliation, permission state refresh, and keep-awake status synchronized without duplicate listeners or background Android services.
+5. **Known Limitations & Deferred On-Device Validation:**
+   - Notifications are not guaranteed under Android force-stop, vendor battery optimizations, or strict Doze windows.
+   - Automated verification covers unit/hook/service logic, ESLint, `tsc -b`, Vite native builds, `cap sync android`, and Playwright Chromium flows. Physical Android device / AVD verification remains required for hardware back gestures, exact-alarm settings flows, heads-up notification rendering/sound, Doze/background delivery, and display wake-lock behavior. No APK is built in this milestone.

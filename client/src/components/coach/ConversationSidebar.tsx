@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Plus, MessageSquare, Trash2, X, Check, AlertCircle } from "lucide-react";
 import type { Conversation } from "../../types/coach.types";
+import { useBackOverlay } from "../../hooks/useBackOverlay";
 
 export interface ConversationSidebarProps {
   conversations: Conversation[];
@@ -56,6 +57,10 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
   className = "",
 }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useBackOverlay(Boolean(isOpen && onClose), () => onClose?.(), {
+    id: "coach-conversations-drawer",
+  });
 
   // Close mobile drawer on Escape key for WCAG accessibility
   useEffect(() => {

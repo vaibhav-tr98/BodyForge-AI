@@ -19,6 +19,7 @@ import {
   resolveActiveNavId,
 } from "../../config/navigation";
 import { useVisualViewportKeyboard } from "../../hooks/useVisualViewportKeyboard";
+import { useBackOverlay } from "../../hooks/useBackOverlay";
 import FullScreenLoader from "../ui/FullScreenLoader";
 import SyncIndicator from "../ui/SyncIndicator";
 
@@ -36,6 +37,8 @@ export default function ProtectedLayout() {
   const [isTabletRailExpanded, setIsTabletRailExpanded] = useState(false);
   const closeMoreButtonRef = useRef<HTMLButtonElement | null>(null);
   const { isKeyboardOpen } = useVisualViewportKeyboard(isAuthenticated);
+
+  useBackOverlay(isMoreOpen, () => setIsMoreOpen(false), { id: "mobile-more-sheet" });
 
   if (prevPathname !== location.pathname) {
     setPrevPathname(location.pathname);
