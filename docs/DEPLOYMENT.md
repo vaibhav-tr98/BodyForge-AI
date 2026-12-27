@@ -6,25 +6,47 @@ This guide covers deploying BodyForge AI cleanly across **Render** (Backend API)
 
 ## 1. Backend Deployment (Render)
 
-Repository blueprint: [`render.yaml`](../render.yaml)
+BodyForge AI uses **separate Render services** for Production and Staging. The repository Blueprint [`render.yaml`](../render.yaml) defines **only the production service** intentionally — modifying it to include staging could cause Blueprint syncs to alter live staging settings (`plan`, `region`, `auto-deploy`, or environment variables) or risk unintended production changes.
 
-| Setting | Value |
-| :--- | :--- |
-| **Root Directory** | `server` |
-| **Runtime** | Node.js `>=20.9.0` (Node `22.14.0` configured in `render.yaml`) |
-| **Build Command** | `npm ci --include=dev && npm run build && npm prune --omit=dev` |
-| **Start Command** | `npm start` (`node dist/server.js`) |
-| **Health Check Path** | `/health` (liveness probe — stays `200` during initial catalog seeding) |
+| Setting | Production Blueprint (`render.yaml`) | Live Staging Service (Dashboard-Managed) |
+| :--- | :--- | :--- |
+| **Service Name** | `bodyforge-ai-api` | `bodyforge-ai-staging` |
+| **Service ID** | Managed via Blueprint | `srv-dcho3a5bedkc73fjr7gg` |
+| **Repository** | `vaibhav-tr98/BodyForge-AI` | `vaibhav-tr98/BodyForge-AI` |
+| **Branch** | Not pinned in `render.yaml` (verify in Render Dashboard) | `feat/staging-gemini-flash-lite` |
+| **Root Directory** | `server` | `server` |
+| **Runtime** | Node.js `>=20.9.0` (`22.14.0` in `render.yaml`) | Node.js `>=20.9.0` |
+| **Plan** | `starter` | `free` |
+| **Region** | Default/Dashboard-managed | `Singapore` |
+| **Auto-Deploy** | `true` (`autoDeploy: true`) | **Disabled** (manual deploy only) |
+| **Build Command** | `npm ci --include=dev && npm run build && npm prune --omit=dev` | `npm ci --include=dev && npm run build && npm prune --omit=dev` |
+| **Start Command** | `npm start` (`node dist/server.js`) | `npm start` (`node dist/server.js`) |
+| **Health Check Path** | `/health` | `/health` |
+| **`NODE_ENV`** | `production` | `staging` *(user-confirmed on live service)* |
+
+### Blueprint vs. Live Staging Divergence (Intentional)
+- `render.yaml` remains **production-only** (`starter` plan, `autoDeploy: true`, `NODE_ENV: production`, default `AI_MODEL`/`AI_VISION_MODEL` = `gemini-3.6-flash`).
+- `bodyforge-ai-staging` is configured separately in the Render Dashboard (`free` plan, `Singapore` region, `auto-deploy` disabled, tracking `feat/staging-gemini-flash-lite`) so staging deploys stay manual, cost-zero, and isolated from Blueprint changes.
+- Because `parseNodeEnv()` in `server/src/config/env.ts` defaults unset/unknown `NODE_ENV` values to `"production"`, any staging service **must** explicitly set `NODE_ENV=staging` (which disables implicit trust of the production Vercel origin in `server/src/app.ts`).
+
+### Manual Staging Deployment Procedure
+Because auto-deploy is **disabled** on `bodyforge-ai-staging`, merges into `feat/staging-gemini-flash-lite` do **not** deploy automatically:
+1. Confirm GitHub Actions CI (`BodyForge AI CI` — `Backend Typecheck, Build & Tests` and `Frontend Tests & Production Build`) passed on the target commit on `feat/staging-gemini-flash-lite`.
+2. Complete the [Staging Pre-Deployment Checklist](#12-release-monitoring--rollback-runbook) (verify required env var names, confirm separate staging `MONGO_URI` replica set, and run pre-seed duplicate checks if reusing an existing DB).
+3. In the Render Dashboard for **`bodyforge-ai-staging`** (`srv-dcho3a5bedkc73fjr7gg`), trigger **Manual Deploy → Deploy latest commit** (or deploy a specific commit SHA from `feat/staging-gemini-flash-lite`).
+4. Confirm build/boot logs show no configuration errors and no automatic seeding executed on startup (`server/src/server.ts` only connects to MongoDB and starts listening).
+5. Verify `GET https://<staging-api-domain>/health` returns HTTP `200` and `GET https://<staging-api-domain>/ready` returns HTTP `200` with `"status": "ready"`. *(Note: Render `free` tier services spin down when idle, so the first request may experience cold-start latency.)*
 
 ### Why `--include=dev` then `npm prune --omit=dev`?
-When `NODE_ENV=production` is set in Render's environment, a plain `npm ci` skips TypeScript (`tsc`) and `@types/*` needed by `npm run build`. Including devDependencies for the build step and pruning afterwards keeps compilation reliable and runtime image size small. Notice `npm run build` (`tsc` with `resolveJsonModule: true`) also copies `dist/data/*.json` and compiles `dist/scripts/*.js`, so production seeding commands run with pure Node (`npm run seed:all:prod`) without requiring `ts-node`.
+When `NODE_ENV=production` or `NODE_ENV=staging` is set in Render's environment, a plain `npm ci` skips TypeScript (`tsc`) and `@types/*` needed by `npm run build`. Including devDependencies for the build step and pruning afterwards keeps compilation reliable and runtime image size small. Notice `npm run build` (`tsc` with `resolveJsonModule: true`) also copies `dist/data/*.json` and compiles `dist/scripts/*.js`, so production and staging seeding commands run with pure Node (`npm run seed:all:prod`) without requiring `ts-node`.
 
-### Backend Health vs Readiness
-- **`GET /health` (Liveness):** Lightweight (`200 { success: true, status: "ok" }`), zero DB calls.
-- **`GET /ready` (Readiness):** Checks MongoDB connectivity and cached reference catalog availability (`foods`, `exercises`). Returns:
-  - `200` (`status: "ready"`) when connected and both catalogs are populated.
-  - `503` (`status: "degraded"`) when MongoDB is connected but catalogs are empty (includes `missingCatalogs` and remediation command).
+### Backend Health (`/health`) vs. Readiness (`/ready`)
+- **`GET /health` (Liveness — `server/src/app.ts`):** Returns `200 { success: true, status: "ok" }` with **zero database calls**. Suitable as Render's `healthCheckPath` and Docker's `HEALTHCHECK` so the container remains alive while MongoDB warms up or catalogs are seeded explicitly.
+- **`GET /ready` (Readiness — `server/src/services/catalogReadiness.service.ts`):** Checks live MongoDB connectivity (`readyState === 1`) and cached reference catalog counts (`foods`, `exercises`; cached `60s` when ready, `5s` when degraded). Returns:
+  - `200` (`status: "ready"`) when MongoDB is connected and both `foods` and `exercises` catalogs are populated.
+  - `503` (`status: "degraded"`) when MongoDB is connected but `foods` or `exercises` is empty (includes `missingCatalogs` and remediation command).
   - `503` (`status: "unavailable"`) when MongoDB is disconnected.
+  - *(Note: `activitydefinitions` is not checked by `/ready`; `npm run seed:activities:prod` is managed separately.)*
 
 ---
 
@@ -152,7 +174,7 @@ curl -s http://localhost:5000/ready
 - [ ] If upgrading an existing database, run the read-only duplicate exercise aggregation check and confirm `db.exercises.getIndexes()` has `{ name: 1 }` with `unique: true`.
 - [ ] Reference catalogs seeded via `npm run seed:all:prod` and `/ready` returns `200 { status: "ready" }`.
 - [ ] Vercel `Root Directory = client`, `VITE_API_URL` configured for both Production and Preview targets, and SPA deep-link refresh verified.
-- [ ] GitHub Actions CI (`Backend Typecheck, Build & Tests` and `Frontend Tests & Production Build`) green on `main`.
+- [ ] GitHub Actions CI (`Backend Typecheck, Build & Tests` and `Frontend Tests & Production Build` in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) green on `main` (and on `feat/staging-gemini-flash-lite` for staging releases, enabled by PR #11).
 
 ---
 
@@ -171,12 +193,12 @@ Staging must mirror production topology while remaining **strictly isolated** fr
 | Layer | Staging Target | Isolation Requirements |
 | :--- | :--- | :--- |
 | **Frontend** | Vercel Preview / Staging project (`client/`) | `VITE_API_URL` must target **only** the staging Render backend URL; production Vite build (`tsc -b && vite build`); SPA rewrite via `client/vercel.json`; `/api/` excluded from Service Worker caching via `NetworkOnly` + `navigateFallbackDenylist`. |
-| **Backend** | Dedicated Render web service (`server/`, e.g. `bodyforge-ai-api-staging`) | Separate Render service from production; `NODE_ENV=staging`; Node `22.14.0` (`>=20.9.0`); build `npm ci --include=dev && npm run build && npm prune --omit=dev`; start `npm start` (`node dist/server.js`); `healthCheckPath: /health`. |
-| **Database** | Dedicated staging MongoDB Atlas cluster or staging database (e.g. `/bodyforge_staging`) | **Never** share production `MONGO_URI` or seed from production dumps; unique/text indexes created cleanly; seeded only after explicit approval via `npm run seed:all:prod`. |
+| **Backend** | Dedicated Render web service (`bodyforge-ai-staging`, ID `srv-dcho3a5bedkc73fjr7gg`, `rootDir: server`) | Separate from production Blueprint `render.yaml` (`bodyforge-ai-api`); tracks `feat/staging-gemini-flash-lite`; `free` plan; `Singapore` region; **auto-deploy disabled** (manual deploy only); `NODE_ENV=staging` (user-confirmed); Node `>=20.9.0`; build `npm ci --include=dev && npm run build && npm prune --omit=dev`; start `npm start` (`node dist/server.js`); `healthCheckPath: /health`. |
+| **Database** | Dedicated staging MongoDB Atlas cluster or staging database (e.g. `/bodyforge_staging`) | Separate staging database confirmed by operator; **never** share production `MONGO_URI` or seed from production dumps; must run as a **replica set** (e.g. MongoDB Atlas) because transactional nutrition routes (`POST /api/nutrition`, `POST /api/nutrition/quick-log`) use `session.withTransaction()`; seeded only explicitly via `npm run seed:all:prod`. |
 | **AI (Gemini)** | Separate Gemini API key in Render Staging Env Vars | Key stays strictly server-side (zero `VITE_` prefix); verify `AI_MODEL`, `AI_VISION_MODEL` (`gemini-3.6-flash`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite`), and `EMBEDDING_MODEL` (`text-embedding-004`) against staging key before traffic. |
 | **Media (Cloudinary)** | Isolated Cloudinary staging cloud/environment (or intentionally unset if upload testing is deferred) | Missing/partial `CLOUDINARY_*` fails safely with `503` on `/api/upload/*` without breaking core workout, nutrition log, or meal image analysis flows. |
 
-In `NODE_ENV=staging`, [env.ts](../server/src/config/env.ts) enforces the same strict fail-closed validation as `production` (non-placeholder `MONGO_URI`, exact HTTPS `CLIENT_URL` without localhost/loopback, paths, queries, credentials, or fragments, `GEMINI_API_KEY`, and `JWT_SECRET` `>= 32` chars). In [app.ts](../server/src/app.ts), `staging` blocks `http://localhost:*` and `https://localhost:<port>`, allows only explicit web origins (`CLIENT_URL` and validated BodyForge preview origins) plus exact Capacitor native origins (`https://localhost`, `capacitor://localhost`), and does **not** implicitly trust the production Vercel origin. Rejected origins receive no `Access-Control-Allow-Origin` header and never trigger `500` responses or stack leaks.
+In `NODE_ENV=staging`, [env.ts](../server/src/config/env.ts) enforces the same strict fail-closed validation as `production` (non-placeholder `MONGO_URI`, exact HTTPS `CLIENT_URL` without localhost/loopback, paths, queries, credentials, or fragments, `GEMINI_API_KEY`, and `JWT_SECRET` `>= 32` chars). In [app.ts](../server/src/app.ts), `staging` blocks `http://localhost:*` and `https://localhost:<port>`, allows only explicit web origins (`CLIENT_URL` and validated BodyForge preview origins — note `env.ts` supplies a default `VERCEL_PREVIEW_ORIGIN_PATTERN` anchored to BodyForge Vercel preview slugs even when unset) plus exact Capacitor native origins (`https://localhost`, `capacitor://localhost`), and does **not** implicitly trust the production Vercel origin (`https://body-forge-ai-eight.vercel.app`). Rejected origins receive no `Access-Control-Allow-Origin` header and never trigger `500` responses or stack leaks.
 
 ---
 
@@ -252,8 +274,22 @@ Execute controlled acceptance tests only against an authorized staging environme
 ## 12. Release, Monitoring & Rollback Runbook
 
 ### Pre-Release & Go/No-Go Gates
-- **Code & CI Gates:** `main` TypeScript checks (`server` + `client`), `server` `npm run build` + `npx jest --maxWorkers=2`, `client` `npx jest` + `npm run build` (`VITE_API_URL` non-localhost), and GitHub Actions workflows green.
-- **Staging Go/No-Go Criteria:** All required staging secrets set cleanly on Render/Vercel; `GET /health` = `200`; `GET /ready` = `200 { status: "ready" }`; staging smoke tests (auth isolation, workout/program lifecycle, offline workout queue replay, food search/nutrition logging, SPA deep-link reload, CORS preflight, and controlled AI/upload checks) pass without `500`s or leaked secrets in logs.
+- **Code & CI Gates:** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on both `push` and `pull_request` for `main` and `feat/staging-gemini-flash-lite` (PR #11), with PR-only concurrency cancellation (`cancel-in-progress: ${{ github.event_name == 'pull_request' }}`). Confirm `Backend Typecheck, Build & Tests` (Node `22`, `tsc --noEmit`, `npm run build`, compiled seed entrypoint checks, `npx jest --maxWorkers=2`) and `Frontend Tests & Production Build` (Node `22`, `npx jest`, Vite build) are green on the target commit before any manual deploy.
+
+### Staging Pre-Deployment Checklist (`bodyforge-ai-staging` / `srv-dcho3a5bedkc73fjr7gg`)
+*(Items requiring live Render, Atlas, or Vercel dashboard access are left unchecked until verified directly by the operator — do not assume unverified values.)*
+- [x] `NODE_ENV=staging` configured *(operator-confirmed)*.
+- [x] `MONGO_URI` points to a separate staging database *(operator-confirmed; never share production URI)*.
+- [ ] Confirm staging MongoDB runs as a **replica set** (required for `session.withTransaction()` in `POST /api/nutrition` and `POST /api/nutrition/quick-log`).
+- [ ] Confirm `bodyforge-ai-staging` tracks branch `feat/staging-gemini-flash-lite`, `rootDir` is `server`, auto-deploy remains disabled, build command is `npm ci --include=dev && npm run build && npm prune --omit=dev`, start command is `npm start`, and health check path is `/health`.
+- [ ] Confirm required staging env var **names** are present (no values logged): `JWT_SECRET` (`>= 32` chars, distinct from prod), `CLIENT_URL` (exact `https://` staging frontend origin), `GEMINI_API_KEY` (separate staging key); confirm `AI_MODEL` / `AI_VISION_MODEL` match the allowlist (`gemini-3.6-flash`, `gemini-3.8-flash`, or `gemini-3.5-flash-lite`).
+- [ ] Confirm optional env var posture: `VERCEL_PREVIEW_ORIGIN_PATTERN` (override default only if stricter preview matching is desired), `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` (optional for boot; all three required for `/api/upload/*` or endpoints return `503`).
+- [ ] Confirm GitHub Actions CI passed on the exact `feat/staging-gemini-flash-lite` commit SHA being deployed.
+- [ ] If reusing an existing staging database, run the read-only duplicate exercise aggregation and `db.exercises.getIndexes()` check in [`docs/DATABASE.md`](DATABASE.md#2-exercises-exercise-model--serversrcmodelsexercisets).
+- [ ] Trigger **Manual Deploy** in Render Dashboard for `bodyforge-ai-staging` (record prior healthy deploy ID/SHA for rollback).
+- [ ] Post-deploy checks: `GET /health` = `200`, `GET /ready` = `200 { status: "ready" }` (run `npm run seed:all:prod` explicitly only if catalogs are empty), CORS preflight accepts staging frontend origin and omits headers for production/localhost origins, and controlled auth/workout/nutrition/offline-sync/AI smoke tests pass.
+
+- **Staging Go/No-Go Criteria:** All required staging secrets set cleanly on Render/Vercel; `GET /health` = `200`; `GET /ready` = `200 { status: "ready" }`; staging smoke tests (auth isolation, workout/program lifecycle, offline workout & nutrition queue replay, food search/nutrition logging, SPA deep-link reload, CORS preflight, and controlled AI/upload checks) pass without `500`s or leaked secrets in logs.
 
 ### Monitoring & Alerting Requirements (Without Adding Paid Services)
 - Configure external uptime checks against **both** `GET /health` (instance availability) and `GET /ready` (alert on `503 degraded`/`unavailable`).
@@ -264,7 +300,7 @@ Execute controlled acceptance tests only against an authorized staging environme
 
 | Failure Scope | Trigger | Action |
 | :--- | :--- | :--- |
-| **Application Rollback — Backend (Render)** | Boot crash, `/health` failing, elevated `5xx` regression, or broken API contract | Trigger **Rollback to Last Healthy Deploy** in Render Dashboard; verify `/health` (`200`) and `/ready` (`200`); review Render logs before re-deploying. |
+| **Application Rollback — Backend (Render)** | Boot crash, `/health` failing, elevated `5xx` regression, or broken API contract | Trigger **Rollback to Last Healthy Deploy** in Render Dashboard (for staging, on `bodyforge-ai-staging` / `srv-dcho3a5bedkc73fjr7gg`, or manually redeploy the previous known-good commit SHA on `feat/staging-gemini-flash-lite` since auto-deploy is disabled); verify `/health` (`200`) and `/ready` (`200`); review Render logs before re-deploying. |
 | **Application Rollback — Frontend (Vercel)** | Broken UI route, auth/API mismatch, runtime crash, or bad `VITE_API_URL` build | Promote previous known-good deployment in Vercel Dashboard (**Instant Rollback**); confirm Workbox `autoUpdate` + `cleanupOutdatedCaches` serves updated bundle on reload. |
 | **Configuration Rollback** | Bad `CLIENT_URL`, `AI_MODEL`, `AI_VISION_MODEL`, or rate-limit env var causing startup failure or `4xx`/`5xx` | Revert the offending env var in Render or Vercel and trigger a restart / redeploy (Vercel bakes `VITE_API_URL` at build time, so changing it requires a redeploy). |
 | **Database / Index Rollback (MongoDB Atlas)** | `E11000` unique index build failure or failed catalog seed | **Never blindly drop collections or delete records.** Roll back backend deploy first if schema-incompatible; inspect `db.exercises.getIndexes()` and run the read-only duplicate aggregation in `mongosh`; manually reconcile duplicate references or drop only the newly added failing index (`db.<col>.dropIndex(...)`); for incomplete/failed catalog seeding, fix connectivity/duplicates and safely re-run idempotent `npm run seed:all:prod`, then check `npm run catalog:check:prod`. |
