@@ -8,6 +8,8 @@ BodyForge AI uses MongoDB via Mongoose for persistent storage across users, trai
 
 Reference catalogs must be populated explicitly by operators when provisioning a new environment. Automatic seeding is never executed during `npm start` or container boot.
 
+> **Environment Isolation & Replica-Set Requirement:** Staging (`bodyforge-ai-staging` / `NODE_ENV=staging`) and production must use strictly separate MongoDB databases/clusters (`MONGO_URI`); never run seed scripts, tests, or index migrations against production while operating on staging. Because transactional nutrition paths (`POST /api/nutrition` and `POST /api/nutrition/quick-log`) use `session.withTransaction()`, both staging and production MongoDB deployments must be replica-set-capable (such as MongoDB Atlas; standalone `mongod` does not support multi-document transactions).
+
 ### 1. `foods` (`Food` Model — `server/src/models/Food.ts`)
 
 Authoritative deterministic nutrition reference database seeded from `server/src/data/nutrition-dataset.json` and `server/src/data/indian-foods.json` via `server/src/scripts/seedFoods.ts`.
