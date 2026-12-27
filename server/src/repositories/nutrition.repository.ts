@@ -2,9 +2,12 @@ import NutritionEntry, { INutritionEntry } from "../models/NutritionEntry";
 import { ClientSession, FilterQuery, UpdateQuery } from "mongoose";
 
 class NutritionRepository {
-  async create(data: Partial<INutritionEntry>): Promise<INutritionEntry> {
+  async create(
+    data: Partial<INutritionEntry>,
+    options?: { session?: ClientSession }
+  ): Promise<INutritionEntry> {
     const entry = new NutritionEntry(data);
-    return await entry.save();
+    return await entry.save(options?.session ? { session: options.session } : undefined);
   }
 
   async createMany(

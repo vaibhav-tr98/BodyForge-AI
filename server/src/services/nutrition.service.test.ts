@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { nutritionService } from "./nutrition.service";
 import { nutritionRepository } from "../repositories/nutrition.repository";
 import { nutritionDayStatusRepository } from "../repositories/nutritionDayStatus.repository";
@@ -88,17 +89,35 @@ describe("NutritionService", () => {
   const mockDate = "2026-08-21";
 
   describe("addEntry", () => {
-    it("should create a nutrition entry", async () => {
+    it("should create a nutrition entry atomically within a MongoDB transaction session", async () => {
       const mockData = { foodName: "Chicken Breast", quantity: 100, unit: "g", date: mockDate };
       const mockCreated = { _id: mockEntryId, user: mockUserId, ...mockData };
-      
+      const mockSession = {
+        withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()),
+        endSession: jest.fn(async () => undefined),
+      };
+      const startSessionSpy = jest
+        .spyOn(mongoose, "startSession")
+        .mockResolvedValueOnce(mockSession as unknown as mongoose.ClientSession);
+
       (nutritionRepository.create as jest.Mock).mockResolvedValue(mockCreated);
-      
+
       const result = await nutritionService.addEntry(mockUserId, mockData);
-      
-      expect(nutritionRepository.create).toHaveBeenCalledWith(expect.objectContaining({ foodName: "Chicken Breast", user: mockUserId, calories: 165 }));
-      expect(nutritionDayStatusRepository.downgradeCompleteToPartial).toHaveBeenCalledWith(mockUserId, mockDate);
+
+      expect(startSessionSpy).toHaveBeenCalledTimes(1);
+      expect(mockSession.withTransaction).toHaveBeenCalledTimes(1);
+      expect(nutritionRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ foodName: "Chicken Breast", user: mockUserId, calories: 165 }),
+        { session: mockSession }
+      );
+      expect(nutritionDayStatusRepository.downgradeCompleteToPartial).toHaveBeenCalledWith(
+        mockUserId,
+        mockDate,
+        { session: mockSession }
+      );
+      expect(mockSession.endSession).toHaveBeenCalledTimes(1);
       expect(result).toEqual(mockCreated);
+      startSessionSpy.mockRestore();
     });
 
     it("should reject adding an entry with non-positive or non-finite quantity", async () => {

@@ -99,7 +99,7 @@ router.post(
   mealTemplateController.quickLogMeal
 );
 
-router.post("/", validateRequest(createNutritionEntrySchema), nutritionController.addEntry);
+router.post("/", apiMethodLimiter, validateRequest(createNutritionEntrySchema), nutritionController.addEntry);
 router.get("/today-overview", validateRequest(getNutritionByDateSchema), nutritionController.getTodayOverview);
 router.put("/day-status", validateRequest(updateDayTrackingStatusSchema), nutritionController.setDayTrackingStatus);
 router.get("/history", validateRequest(getNutritionHistorySchema), nutritionController.getHistory);

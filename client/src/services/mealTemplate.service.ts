@@ -1,4 +1,6 @@
 import { api } from "./api";
+import { MalformedSyncResponseError } from "./apiHelpers";
+import type { NutritionRequestOptions } from "./nutrition.service";
 import type { ApiResponse } from "../types";
 import type {
   CreateMealTemplateRequest,
@@ -95,14 +97,28 @@ export const getRecentMeals = async (limit: number = 10): Promise<RecentMeal[]> 
 };
 
 export const quickLogMeal = async (
-  payload: QuickLogMealRequest
+  payload: QuickLogMealRequest,
+  options?: NutritionRequestOptions
 ): Promise<QuickLogMealResponse> => {
   const response = await api.post<ApiResponse<QuickLogMealResponse>>(
     "/api/nutrition/quick-log",
-    payload
+    payload,
+    options
   );
-  if (!response.data.data) {
-    throw new Error(response.data.message || "Failed to log meal");
+  const data =
+    response?.data && typeof response.data === "object"
+      ? (response.data as ApiResponse<QuickLogMealResponse>).data
+      : undefined;
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !Array.isArray(data.entries) ||
+    data.entries.length === 0 ||
+    data.entries.some(
+      (entry) => !entry || typeof entry !== "object" || typeof entry._id !== "string" || !entry._id.trim()
+    )
+  ) {
+    throw new MalformedSyncResponseError("Server returned an invalid meal quick-log response.");
   }
-  return response.data.data;
+  return data;
 };

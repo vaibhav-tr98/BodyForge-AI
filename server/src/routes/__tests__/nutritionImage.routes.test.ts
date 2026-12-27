@@ -582,6 +582,14 @@ describe("POST /api/nutrition/analyze-meal-image Integration & Security Tests (M
     });
 
     it("persists longest seeded food via POST /api/nutrition and strips/recomputes any client-tampered macros", async () => {
+      const mockSession = {
+        withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()),
+        endSession: jest.fn(async () => undefined),
+      };
+      const startSessionSpy = jest
+        .spyOn(mongoose, "startSession")
+        .mockResolvedValueOnce(mockSession as unknown as mongoose.ClientSession);
+
       const longFoodRecord = {
         _id: new mongoose.Types.ObjectId().toString(),
         name: longestSeededName,
@@ -618,6 +626,9 @@ describe("POST /api/nutrition/analyze-meal-image Integration & Security Tests (M
         });
 
       expect(res.status).toBe(201);
+      expect(startSessionSpy).toHaveBeenCalledTimes(1);
+      expect(mockSession.withTransaction).toHaveBeenCalledTimes(1);
+      expect(mockSession.endSession).toHaveBeenCalledTimes(1);
       expect(nutritionRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({
           user: userIdA,
@@ -628,8 +639,10 @@ describe("POST /api/nutrition/analyze-meal-image Integration & Security Tests (M
           protein: 38,
           carbs: 0,
           fat: 22,
-        })
+        }),
+        { session: mockSession }
       );
+      startSessionSpy.mockRestore();
     });
   });
 

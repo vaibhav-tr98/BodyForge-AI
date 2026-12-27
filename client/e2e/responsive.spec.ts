@@ -2167,4 +2167,748 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
       await assertNoHorizontalOverflow(page, `Nutrition templates @ ${width}px`);
     }
   });
+
+  test("M4.3 offline-first nutrition: cached access, outbox persistence across reload, sync reconciliation, and conflict review", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    let apiOffline = false;
+    let firstChickenAttempt = true;
+    const seenSingleIds: string[] = [];
+    const loggedEntries: Array<{
+      _id: string;
+      user: string;
+      date: string;
+      foodName: string;
+      quantity: number;
+      unit: string;
+      calories: number;
+      protein: number;
+      carbs: number;
+      fat: number;
+      createdAt: string;
+      updatedAt: string;
+    }> = [];
+
+    const chickenFood = {
+      _id: "f-off-chicken",
+      name: "Chicken Breast, raw",
+      aliases: ["chicken"],
+      category: "meat",
+      baseQuantity: 100,
+      baseUnit: "g",
+      calories: 165,
+      protein: 31,
+      carbs: 0,
+      fat: 3.6,
+      servings: [],
+    };
+    const riceFood = {
+      _id: "f-off-rice",
+      name: "White Rice, cooked",
+      aliases: ["rice"],
+      category: "grain",
+      baseQuantity: 100,
+      baseUnit: "g",
+      calories: 130,
+      protein: 2.7,
+      carbs: 28,
+      fat: 0.3,
+      servings: [],
+    };
+
+    const cachedTemplate = {
+      id: "tpl-off-1",
+      name: "Post-workout meal",
+      category: "post_workout",
+      isFavorite: true,
+      items: [chickenFood, riceFood].map((food) => ({
+        foodId: food._id,
+        foodName: food.name,
+        quantity: 100,
+        unit: "g",
+        availability: "available",
+        unavailableReason: null,
+        food: {
+          ...food,
+          perBaseNutrition: {
+            calories: food.calories,
+            protein: food.protein,
+            carbs: food.carbs,
+            fat: food.fat,
+          },
+        },
+        preview: {
+          calories: food.calories,
+          protein: Math.round(food.protein),
+          carbs: Math.round(food.carbs),
+          fat: Math.round(food.fat),
+        },
+      })),
+      totals: { calories: 295, protein: 34, carbs: 28, fat: 4 },
+      knownTotals: { calories: 295, protein: 34, carbs: 28, fat: 4 },
+      unavailableCount: 0,
+      createdAt: "2026-12-25T10:00:00.000Z",
+      updatedAt: "2026-12-25T10:00:00.000Z",
+    };
+
+    await page.addInitScript(() => {
+      const flag = window.sessionStorage.getItem("__e2e_offline__") === "1";
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        get: () => !flag,
+      });
+    });
+
+    await page.route("**/api/users/me/profile", async (route) => {
+      if (apiOffline) return route.abort("failed");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: { user: { id: "user-e2e-1", name: "Test User", email: "test@example.com" } },
+        }),
+      });
+    });
+
+    await page.route("**/api/nutrition/foods/search**", async (route) => {
+      if (apiOffline) return route.abort("failed");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: [chickenFood, riceFood] }),
+      });
+    });
+
+    await page.route("**/api/nutrition/meal-templates**", async (route) => {
+      if (apiOffline) return route.abort("failed");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: { templates: [cachedTemplate], total: 1, page: 1, limit: 50, totalPages: 1 },
+        }),
+      });
+    });
+
+    await page.route("**/api/nutrition/recent-meals**", async (route) => {
+      if (apiOffline) return route.abort("failed");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: [] }),
+      });
+    });
+
+    await page.route("**/api/nutrition/today-overview**", async (route) => {
+      if (apiOffline) return route.abort("failed");
+      const totals = loggedEntries.reduce(
+        (acc, e) => ({
+          calories: acc.calories + e.calories,
+          protein: acc.protein + e.protein,
+          carbs: acc.carbs + e.carbs,
+          fat: acc.fat + e.fat,
+        }),
+        { calories: 0, protein: 0, carbs: 0, fat: 0 }
+      );
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            date: "2026-12-25",
+            nutrition: totals,
+            entryCount: loggedEntries.length,
+            trackingStatus: "unknown",
+            isDayComplete: false,
+            valuesAreEstimates: true,
+            targetsAreEstimates: true,
+            targets: { calories: 2200, protein: 160 },
+            progress: { caloriesPercent: 10, proteinPercent: 15 },
+            workout: { hasWorkout: false },
+            status: { calories: "below_target", protein: "below_target" },
+          },
+        }),
+      });
+    });
+
+    await page.route("**/api/nutrition/quick-log", async (route) => {
+      if (apiOffline) return route.abort("failed");
+      const body = route.request().postDataJSON() as { date: string; items: Array<{ foodId: string; quantity: number; unit: string }> };
+      const created = body.items.map((item, idx) => {
+        const food = [chickenFood, riceFood].find((f) => f._id === item.foodId)!;
+        return {
+          _id: `ql-sync-${idx + 1}`,
+          user: "user-e2e-1",
+          date: body.date,
+          foodName: food.name,
+          quantity: item.quantity,
+          unit: item.unit,
+          calories: food.calories,
+          protein: Math.round(food.protein),
+          carbs: Math.round(food.carbs),
+          fat: Math.round(food.fat),
+          createdAt: "2026-12-25T10:00:00.000Z",
+          updatedAt: "2026-12-25T10:00:00.000Z",
+        };
+      });
+      loggedEntries.push(...created);
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            mealGroupId: "mg-sync-1",
+            date: body.date,
+            mealCategory: "post_workout",
+            entries: created,
+            totals: { calories: 295, protein: 34, carbs: 28, fat: 4 },
+          },
+        }),
+      });
+    });
+
+    await page.route(/\/api\/nutrition(\?.*)?$/, async (route) => {
+      if (apiOffline) return route.abort("failed");
+      const req = route.request();
+      if (req.method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: loggedEntries }),
+        });
+      }
+      if (req.method() === "POST") {
+        const body = req.postDataJSON() as {
+          date: string;
+          foodName: string;
+          quantity: number;
+          unit: string;
+          clientRequestId?: string;
+        };
+        if (body.clientRequestId) seenSingleIds.push(body.clientRequestId);
+        if (firstChickenAttempt) {
+          firstChickenAttempt = false;
+          return route.fulfill({
+            status: 409,
+            contentType: "application/json",
+            body: JSON.stringify({
+              success: false,
+              code: "FOOD_CATALOG_CHANGED",
+              message: "Catalog nutrition changed for Chicken Breast, raw.",
+              details: {
+                conflicts: [
+                  {
+                    itemIndex: 0,
+                    foodId: chickenFood._id,
+                    foodName: chickenFood.name,
+                    reason: "catalog_changed",
+                    message: "Catalog nutrition updated from 165 to 180 kcal.",
+                    expectedSnapshot: {
+                      fingerprint: "v1|100|g|165|31|0|3.6|",
+                      foodName: chickenFood.name,
+                      baseQuantity: 100,
+                      baseUnit: "g",
+                      calories: 165,
+                      protein: 31,
+                      carbs: 0,
+                      fat: 3.6,
+                      servings: [],
+                    },
+                    currentFood: {
+                      ...chickenFood,
+                      perBaseNutrition: { calories: 180, protein: 32, carbs: 0, fat: 4 },
+                      fingerprint: "v1|100|g|180|32|0|4|",
+                    },
+                  },
+                ],
+              },
+            }),
+          });
+        }
+        const entry = {
+          _id: "single-sync-1",
+          user: "user-e2e-1",
+          date: body.date,
+          foodName: body.foodName,
+          quantity: body.quantity,
+          unit: body.unit,
+          calories: 180,
+          protein: 32,
+          carbs: 0,
+          fat: 4,
+          createdAt: "2026-12-25T10:05:00.000Z",
+          updatedAt: "2026-12-25T10:05:00.000Z",
+        };
+        loggedEntries.push(entry);
+        return route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: entry }),
+        });
+      }
+      return route.continue();
+    });
+
+    // 1. Initial online load caches template and foods
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/nutrition", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    await expect(page.getByTestId("meal-template-card-tpl-off-1")).toBeVisible();
+    await page.waitForFunction(async () => {
+      return await new Promise<boolean>((resolve) => {
+        const req = indexedDB.open("keyval-store");
+        req.onerror = () => resolve(false);
+        req.onsuccess = () => {
+          const db = req.result;
+          try {
+            const tx = db.transaction("keyval", "readonly");
+            const getReq = tx.objectStore("keyval").get("bodyforge:nutrition-cache:v1:user-e2e-1");
+            getReq.onsuccess = () => {
+              const cached = getReq.result as { templates?: Array<{ id?: string }> } | undefined;
+              db.close();
+              resolve(Boolean(cached?.templates?.some((t) => t.id === "tpl-off-1")));
+            };
+            getReq.onerror = () => {
+              db.close();
+              resolve(false);
+            };
+          } catch {
+            db.close();
+            resolve(false);
+          }
+        };
+      });
+    });
+
+    // 2. Switch offline
+    apiOffline = true;
+    await page.evaluate(() => {
+      window.sessionStorage.setItem("__e2e_offline__", "1");
+      Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
+      window.dispatchEvent(new Event("offline"));
+    });
+    await expect(page.getByTestId("nutrition-offline-banner")).toBeVisible();
+
+    // 3. Log individual food from cached foods while offline
+    await page.getByRole("button", { name: "Log Manually" }).click();
+    await page.getByLabel("Food Name").fill("chicken");
+    await page.getByRole("button", { name: /Chicken Breast, raw/i }).click();
+    await page.getByRole("button", { name: "Save Entry" }).click();
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Saved locally — waiting for network");
+
+    // 4. Quick-log cached meal template while offline (must appear as ONE grouped meal card)
+    await page.getByTestId("quick-log-template-tpl-off-1").click();
+    await expect(page.getByTestId("meal-quick-log-modal")).toBeVisible();
+    await page.getByTestId("confirm-quick-log-button").click();
+    await expect(page.getByTestId("meal-quick-log-modal")).toBeHidden();
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Meal Group · 2 items");
+
+    // 5. Reload while offline — both pending entries survive and hydrate from IndexedDB
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Chicken Breast, raw");
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Meal Group · 2 items");
+
+    // 6. Reconnect online — template auto-syncs cleanly, single entry hits 409 conflict
+    apiOffline = false;
+    await page.evaluate(() => {
+      window.sessionStorage.removeItem("__e2e_offline__");
+      Object.defineProperty(navigator, "onLine", { configurable: true, get: () => true });
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Needs your attention");
+    await expect(page.getByTestId("nutrition-outbox-panel")).not.toContainText("Meal Group · 2 items");
+
+    // 7. Resolve conflict in modal -> confirms updated values -> resubmits with fresh clientRequestId
+    await page.getByRole("button", { name: "Review & Fix" }).click();
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeVisible();
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toContainText("165 kcal");
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toContainText("180 kcal");
+    await page.getByTestId("confirm-updated-values-item-0").click();
+    await page.getByTestId("conflict-resubmit-button").click();
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeHidden();
+    await expect(page.getByTestId("nutrition-outbox-panel")).toBeHidden();
+
+    expect(seenSingleIds).toHaveLength(2);
+    expect(seenSingleIds[1]).not.toBe(seenSingleIds[0]);
+    expect(loggedEntries).toHaveLength(3);
+
+    // 8. Responsive overflow check across 320px, 360px, and 393px
+    for (const width of [320, 360, 393]) {
+      await page.setViewportSize({ width, height: 800 });
+      await assertNoHorizontalOverflow(page, `Offline nutrition @ ${width}px`);
+    }
+  });
+
+  test("M4.3 integration: manual entry rotates idempotency key after edit and falls back offline on network abort", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    const requestLog: Array<{ clientRequestId?: string; quantity: number }> = [];
+    let attempt = 0;
+
+    await page.route("**/api/users/me/profile", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: { user: { id: "user-e2e-rot", name: "Rot User", email: "rot@example.com" } },
+        }),
+      })
+    );
+
+    await page.route("**/api/nutrition/foods/search**", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: [
+            {
+              _id: "f-rot-rice",
+              name: "White Rice, cooked",
+              aliases: ["rice"],
+              category: "grain",
+              baseQuantity: 100,
+              baseUnit: "g",
+              calories: 130,
+              protein: 2.7,
+              carbs: 28,
+              fat: 0.3,
+              servings: [],
+            },
+          ],
+        }),
+      })
+    );
+
+    await page.route(/\/api\/nutrition(\?.*)?$/, async (route) => {
+      const req = route.request();
+      if (req.method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: [] }),
+        });
+      }
+      if (req.method() === "POST") {
+        attempt += 1;
+        const body = req.postDataJSON() as {
+          date: string;
+          foodName: string;
+          quantity: number;
+          unit: string;
+          clientRequestId?: string;
+        };
+        requestLog.push({ clientRequestId: body.clientRequestId, quantity: body.quantity });
+
+        if (attempt === 1) {
+          return route.fulfill({
+            status: 409,
+            contentType: "application/json",
+            body: JSON.stringify({
+              success: false,
+              code: "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+              message: "Request still processing",
+            }),
+          });
+        }
+        if (attempt === 2) {
+          return route.fulfill({
+            status: 409,
+            contentType: "application/json",
+            body: JSON.stringify({
+              success: false,
+              code: "IDEMPOTENCY_KEY_REUSE",
+              message: "Please edit and retry",
+            }),
+          });
+        }
+        return route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: true,
+            data: {
+              _id: "rot-saved-1",
+              user: "user-e2e-rot",
+              date: body.date,
+              foodName: body.foodName,
+              quantity: body.quantity,
+              unit: body.unit,
+              calories: 260,
+              protein: 5.4,
+              carbs: 56,
+              fat: 0.6,
+              createdAt: "2026-12-25T10:00:00.000Z",
+              updatedAt: "2026-12-25T10:00:00.000Z",
+            },
+          }),
+        });
+      }
+      return route.continue();
+    });
+
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto("/nutrition", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    await page.getByRole("button", { name: "Log Manually" }).click();
+    await page.getByLabel("Food Name").fill("rice");
+    await page.getByRole("button", { name: /White Rice, cooked/i }).click();
+    await page.getByLabel("Quantity").fill("100");
+    await page.getByRole("button", { name: "Save Entry" }).click();
+    await expect.poll(() => requestLog.length).toBe(1);
+
+    // Retrying exact same payload reuses the same clientRequestId.
+    await page.getByRole("button", { name: "Save Entry" }).click();
+    await expect.poll(() => requestLog.length).toBe(2);
+    expect(requestLog[1].clientRequestId).toBe(requestLog[0].clientRequestId);
+
+    // Editing quantity rotates to a fresh clientRequestId and succeeds cleanly.
+    await page.getByLabel("Quantity").fill("200");
+    await page.getByRole("button", { name: "Save Entry" }).click();
+    await expect.poll(() => requestLog.length).toBe(3);
+    expect(requestLog[2].quantity).toBe(200);
+    expect(requestLog[2].clientRequestId).not.toBe(requestLog[0].clientRequestId);
+
+    // Online transient network abort falls back cleanly into durable outbox.
+    await page.route(/\/api\/nutrition(\?.*)?$/, async (route) => {
+      if (route.request().method() === "POST") {
+        return route.abort("failed");
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: [] }),
+      });
+    });
+
+    await page.getByRole("button", { name: "Log Manually" }).click();
+    await page.getByLabel("Food Name").fill("rice");
+    await page.getByRole("button", { name: /White Rice, cooked/i }).click();
+    await page.getByRole("button", { name: "Save Entry" }).click();
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("White Rice, cooked");
+  });
+
+  test("M4.3 remediation: Retry-After deferral, malformed 200 handling, 401 auth banner, and active-lease discard feedback", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    let postCount = 0;
+    let postMode: "429" | "malformed" | "401" = "429";
+
+    await page.route("**/api/users/me/profile", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: { user: { id: "user-e2e-rem", name: "Rem User", email: "rem@example.com" } },
+        }),
+      })
+    );
+
+    await page.route("**/api/nutrition/foods/search**", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: [
+            {
+              _id: "f-rem-rice",
+              name: "White Rice, cooked",
+              aliases: ["rice"],
+              category: "grain",
+              baseQuantity: 100,
+              baseUnit: "g",
+              calories: 130,
+              protein: 2.7,
+              carbs: 28,
+              fat: 0.3,
+              servings: [],
+            },
+          ],
+        }),
+      })
+    );
+
+    await page.route(/\/api\/nutrition(\?.*)?$/, async (route) => {
+      const req = route.request();
+      if (req.method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: [] }),
+        });
+      }
+      if (req.method() === "POST") {
+        postCount += 1;
+        if (postMode === "429") {
+          return route.fulfill({
+            status: 429,
+            headers: { "Retry-After": "60" },
+            contentType: "application/json",
+            body: JSON.stringify({ success: false, message: "Rate limit exceeded" }),
+          });
+        }
+        if (postMode === "malformed") {
+          return route.fulfill({
+            status: 200,
+            contentType: "text/html",
+            body: "<!doctype html><html><body>proxy error</body></html>",
+          });
+        }
+        return route.fulfill({
+          status: 401,
+          contentType: "application/json",
+          body: JSON.stringify({ success: false, message: "Token expired" }),
+        });
+      }
+      return route.continue();
+    });
+
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto("/nutrition", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    // 1. Online 429 Retry-After: 60 enqueues into retry_wait with disabled cooldown controls and NO burst POST.
+    await page.getByRole("button", { name: "Log Manually" }).click();
+    await page.getByLabel("Food Name").fill("rice");
+    await page.getByRole("button", { name: /White Rice, cooked/i }).click();
+    await page.getByRole("button", { name: "Save Entry" }).click();
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Retry scheduled");
+    const retryBtn = page.locator('[data-testid^="outbox-retry-"]');
+    await expect(retryBtn).toBeDisabled();
+    await expect(retryBtn).toContainText(/Retry in \d+/);
+    await expect(page.getByTestId("outbox-sync-now-button")).toBeDisabled();
+    await page.waitForTimeout(300);
+    expect(postCount).toBe(1);
+
+    // 2. After cooldown deadline expires, Retry re-enables; malformed 200 HTML transitions cleanly to needs_review
+    //    with an error/attention toast (NOT "Saved locally — waiting for network").
+    const mutateOutboxInIdb = async (fn: (record: Record<string, unknown>) => void) => {
+      await page.evaluate(async (source) => {
+        const updater = new Function("record", source) as (record: Record<string, unknown>) => void;
+        await new Promise<void>((resolve, reject) => {
+          const req = indexedDB.open("keyval-store");
+          req.onerror = () => reject(req.error ?? new Error("Failed to open IDB"));
+          req.onblocked = () => reject(new Error("IDB open blocked"));
+          req.onsuccess = () => {
+            const db = req.result;
+            try {
+              const tx = db.transaction("keyval", "readwrite");
+              const store = tx.objectStore("keyval");
+              const getReq = store.get("bodyforge:nutrition-outbox:v1:user-e2e-rem");
+              getReq.onerror = () => reject(getReq.error ?? new Error("IDB get failed"));
+              getReq.onsuccess = () => {
+                try {
+                  const val = getReq.result as
+                    | { version: number; userId: string; records: Array<Record<string, unknown>> }
+                    | undefined;
+                  if (!val?.records?.length) {
+                    reject(new Error("Outbox record missing in IDB"));
+                    return;
+                  }
+                  updater(val.records[0]);
+                  store.put(val, "bodyforge:nutrition-outbox:v1:user-e2e-rem");
+                } catch (err) {
+                  reject(err);
+                }
+              };
+              tx.oncomplete = () => {
+                db.close();
+                resolve();
+              };
+              tx.onerror = () => {
+                db.close();
+                reject(tx.error ?? new Error("IDB tx failed"));
+              };
+              tx.onabort = () => {
+                db.close();
+                reject(tx.error ?? new Error("IDB tx aborted"));
+              };
+            } catch (err) {
+              db.close();
+              reject(err);
+            }
+          };
+        });
+      }, `return (${fn.toString()})(record);`);
+    };
+
+    postMode = "malformed";
+    await mutateOutboxInIdb((rec) => {
+      rec.nextRetryAt = Date.now() - 1000;
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Needs your attention");
+    await expect(page.getByTestId("nutrition-outbox-panel")).not.toContainText("proxy error");
+    expect(postCount).toBe(2);
+
+    // 2b. Online malformed 200 HTML response shows invalid-response error toast (never waiting-for-network success).
+    await page.getByRole("button", { name: "Log Manually" }).click();
+    await page.getByLabel("Food Name").fill("rice");
+    await page.getByRole("button", { name: /White Rice, cooked/i }).click();
+    await page.getByRole("button", { name: "Save Entry" }).click();
+    await expect(
+      page.getByText("Server returned an invalid response. Please review this entry before retrying.")
+    ).toBeVisible();
+    await expect(page.getByText("Saved locally — waiting for network")).toHaveCount(0);
+    expect(postCount).toBe(3);
+
+    // 3. Discard AND Resubmit inside conflict modal blocked by an active syncing lease keep modal open with honest error.
+    await page.getByRole("button", { name: "Review & Fix" }).first().click();
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeVisible();
+    await mutateOutboxInIdb((rec) => {
+      rec.status = "syncing";
+      rec.leaseOwner = "other-tab";
+      rec.leaseExpiresAt = Date.now() + 60_000;
+    });
+    await page.getByTestId("conflict-resubmit-button").click();
+    await expect(page.getByText(/currently syncing/i).first()).toBeVisible();
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeVisible();
+
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByTestId("nutrition-conflict-review-modal").getByRole("button", { name: "Discard" }).click();
+    await expect(page.getByText(/currently syncing/i).first()).toBeVisible();
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeVisible();
+
+    // 4. Outbox sync receiving 401 opts out of hard redirect, shows auth banner with accessible Sign In Again link,
+    //    navigates to /login?reauth=1 WITHOUT bouncing to /dashboard, and preserves pending outbox entries.
+    postMode = "401";
+    await mutateOutboxInIdb((rec) => {
+      rec.status = "queued";
+      rec.leaseOwner = null;
+      rec.leaseToken = null;
+      rec.leaseExpiresAt = null;
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    await expect(page.getByTestId("outbox-auth-required-banner")).toBeVisible();
+    expect(page.url()).toContain("/nutrition");
+    expect(postCount).toBe(4);
+
+    const reauthLink = page.getByTestId("outbox-reauth-button");
+    await expect(reauthLink).toBeVisible();
+    await expect(reauthLink).toHaveAttribute("href", "/login?reauth=1");
+    await reauthLink.click();
+    await expect(page).toHaveURL(/\/login\?reauth=1$/);
+    await expect(page.locator("#login-form")).toBeVisible();
+  });
 });

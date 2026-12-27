@@ -1,6 +1,9 @@
+import fs from "fs";
+import path from "path";
 import request from "supertest";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 import app from "../../app";
 import { env } from "../../config/env";
 import Food from "../../models/Food";
@@ -8,6 +11,29 @@ import NutritionEntry from "../../models/NutritionEntry";
 import NutritionDayStatus from "../../models/NutritionDayStatus";
 import User from "../../models/User";
 import { nutritionDayStatusRepository } from "../../repositories/nutritionDayStatus.repository";
+
+function getSystemMongodBinary(): string | undefined {
+  if (process.env.MONGOMS_SYSTEM_BINARY) {
+    return process.env.MONGOMS_SYSTEM_BINARY;
+  }
+  if (process.platform === "win32") {
+    const baseDir = path.join(
+      process.env.ProgramFiles ?? "C:\\Program Files",
+      "MongoDB",
+      "Server"
+    );
+    if (fs.existsSync(baseDir)) {
+      const versions = fs.readdirSync(baseDir).sort().reverse();
+      for (const version of versions) {
+        const candidate = path.join(baseDir, version, "bin", "mongod.exe");
+        if (fs.existsSync(candidate)) {
+          return candidate;
+        }
+      }
+    }
+  }
+  return undefined;
+}
 
 describe("Nutrition Day Status Mutation Invalidation Integration Tests", () => {
   const userIdA = new mongoose.Types.ObjectId().toString();
@@ -22,18 +48,21 @@ describe("Nutrition Day Status Mutation Invalidation Integration Tests", () => {
 
   const targetDate = "2026-12-10";
   const otherDate = "2026-12-11";
+  let replSet: MongoMemoryReplSet;
 
   beforeAll(async () => {
-    const mongoUri = "mongodb://127.0.0.1:27017/bodyforge_test_nutrition_status";
-    if (mongoose.connection.readyState === 0) {
-      await mongoose.connect(mongoUri);
-    }
-
+    const systemBinary = getSystemMongodBinary();
+    replSet = await MongoMemoryReplSet.create({
+      ...(systemBinary ? { binary: { systemBinary } } : {}),
+      replSet: { count: 1, storageEngine: "wiredTiger" },
+    });
+    const mongoUri = replSet.getUri("bodyforge_test_nutrition_status");
+    await mongoose.connect(mongoUri);
     await Promise.all([
-      User.deleteMany({}),
-      Food.deleteMany({}),
-      NutritionEntry.deleteMany({}),
-      NutritionDayStatus.deleteMany({}),
+      User.init(),
+      Food.init(),
+      NutritionEntry.init(),
+      NutritionDayStatus.init(),
     ]);
 
     await User.create([
@@ -73,20 +102,16 @@ describe("Nutrition Day Status Mutation Invalidation Integration Tests", () => {
       NutritionEntry.deleteMany({}),
       NutritionDayStatus.deleteMany({}),
     ]);
-  });
+  }, 60_000);
 
   afterAll(async () => {
-    await Promise.all([
-      User.deleteMany({}),
-      Food.deleteMany({}),
-      NutritionEntry.deleteMany({}),
-      NutritionDayStatus.deleteMany({}),
-    ]);
     if (mongoose.connection.readyState !== 0) {
-      await mongoose.connection.dropDatabase();
       await mongoose.disconnect();
     }
-  });
+    if (replSet) {
+      await replSet.stop();
+    }
+  }, 30_000);
 
   it("downgrades a complete day to partial after adding an entry, preserves macros, and isolates user/date", async () => {
     // Mark userA targetDate and otherDate complete, and userB targetDate complete

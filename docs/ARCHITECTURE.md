@@ -394,3 +394,45 @@ The same React + TypeScript + Vite SPA powers both the deployed browser PWA and 
 4. **Idempotent Quick-Log & Offline Boundary:**
    - `POST /api/nutrition/quick-log` validates all items strictly, inserts all new entries via `insertMany`, downgrades confirmed-complete days via `downgradeCompleteToPartial()`, and deduplicates repeated taps/retries via `IdempotencyRecord` (`meal-log:<clientRequestId>`, atomic lease reclaim, `409 IDEMPOTENCY_KEY_REUSE` on payload mismatch).
    - `client/src/lib/syncQueue.ts` remains workout-session-only; the UI displays an explicit non-blocking online requirement for template management and quick-logging when offline rather than introducing a second queue.
+
+---
+
+## 15. Offline-First Nutrition Logging & Synchronization Architecture (M4.3)
+
+1. **Dual-Store Per-User IndexedDB Isolation:**
+   - **Outbox (`bodyforge:nutrition-outbox:v1:<userId>`):** Durable schema-v1 queue managed by [`nutritionOutbox.ts`](../client/src/lib/nutritionOutbox.ts) storing typed `create_entry` and `quick_log_meal` mutations with stable `clientRequestId`, intended `date` (`YYYY-MM-DD`), `timezone`, non-authoritative `catalogSnapshot` (carrying deterministic `v1|...` fingerprint), lease fields (`leaseOwner`, `leaseExpiresAt`), retry metadata (`attemptCount`, `nextRetryAt`), and machine-readable `conflicts[]`. Zero JWTs or passwords are stored.
+   - **Offline Read Cache (`bodyforge:nutrition-cache:v1:<userId>`):** Managed by [`nutritionOfflineCache.ts`](../client/src/lib/nutritionOfflineCache.ts) with bounded caps (`100` foods, `50` templates, `20` recent meals, `7` days) and per-user write serialization (`withCacheWriteLock`) preventing concurrent read-modify-write clobbering. Offline-capable queries opt into `networkMode: "always"` so TanStack Query runs cache fallbacks even when `navigator.onLine` is `false`.
+   - [`syncQueue.ts`](../client/src/lib/syncQueue.ts) remains strictly workout-session-only.
+2. **Account Isolation & Offline Restart Recovery:**
+   - `AuthContext` persists only the non-secret `bodyforge:last-verified-user-id` while online-verified and clears it on logout or `401`/`403`/`404`.
+   - Logout calls `setNutritionSyncUserId(null, { canSync: false })` — clearing in-memory state and pausing sync while **preserving** the original user's IndexedDB outbox so re-login recovers pending entries and switching accounts never leaks or cross-submits entries.
+   - On offline cold start (`getProfile()` fails transiently), `AuthContext` hydrates `lastVerifiedUserId` in read-only/queued mode (`canSync: false`), allowing cached access and offline queueing without sending sync traffic until verified online.
+   - Switching accounts while an earlier user's flush is exiting tracks `inFlightFlush.epoch` so the new account awaits exit and starts a clean flush rather than coalescing onto the superseded promise.
+3. **Retry State Machine & Lifecycle Coordination:**
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued : Persist to IDB
+    queued --> syncing : Lease acquired (30s)
+    syncing --> synced : HTTP 200/201 (canonical records)
+    syncing --> retry_wait : Network / 408 / 429 / 5xx / lease busy
+    syncing --> queued : HTTP 401 (authRequired pause) or stale lease recovered
+    syncing --> needs_review : 404 missing / 409 catalog changed / 400 / 422 / 409 key reuse
+    retry_wait --> syncing : Backoff/Retry-After elapsed or manual retry
+    needs_review --> queued : User resolves (fresh clientRequestId)
+    synced --> [*] : Pruned after 24h or >50 completed
+```
+
+   - Single-flight FIFO processor coordinated by [`NutritionSyncBridge.tsx`](../client/src/components/nutrition/NutritionSyncBridge.tsx), reusing M3's `subscribeToAppLifecycle()` (`appStateChange`/`resume` on native, `visibilitychange` on web), `online`/`offline` events, Web Locks (`bodyforge-nutrition-sync-lock`), per-user IndexedDB write serialization (`withOutboxWriteLock` + atomic `claimNextOutboxRecord`), exponential backoff (`2s` base, `5m` cap, `[0.8, 1.2]` jitter), and `Retry-After` parsing (`1s`–`15m`).
+   - Continues processing independent valid items after a `needs_review` failure.
+4. **Cross-Runtime Catalog Fingerprinting, Idempotency Fencing & Atomic Transactions:**
+   - [`buildFoodCatalogFingerprint()`](../server/src/services/food.service.ts) and [`foodCatalogFingerprint.ts`](../client/src/utils/foodCatalogFingerprint.ts) emit an identical deterministic string `v1|<baseQuantity>|<baseUnit>|<cal>|<p>|<c>|<f>|<sortedServings>` without schema migrations.
+   - Shared [`server/src/utils/idempotency.ts`](../server/src/utils/idempotency.ts) wraps `IdempotencyRecord` for both `POST /api/nutrition` (`nutrition-entry:<id>`) and `POST /api/nutrition/quick-log` (`meal-log:<id>`), enforcing cryptographically random `ownerToken` fencing, pre-reclaim `requestHash` validation, 3-attempt CAS lease reclamation, 30s leases, 7-day retention, `200` replay, `409 IDEMPOTENCY_KEY_REUSE`, `409 IDEMPOTENCY_LEASE_LOST`, and `UnknownTransactionCommitResult` lease retention.
+   - Both single-entry creation and multi-item quick-log keep food resolution, fingerprint verification, and server-side macro calculation (`FoodService.calculateMacrosForFood()`) **outside** the transaction, and run entry insertion, `downgradeCompleteToPartial()`, and fenced idempotency completion inside a single MongoDB `session.withTransaction()` (also transactional when `clientRequestId` is omitted). Client-submitted macros and user IDs are strictly ignored.
+   - Quick-log validates **all** items and collects every catalog conflict (`unavailable_food`, `catalog_changed`, `incompatible_unit`) **before** any DB insert so partial meal groups can never occur, releasing the fenced idempotency lease on error.
+5. **Optimistic UI Reconciliation, Retention & Limitations:**
+   - [`NutritionOutboxPanel.tsx`](../client/src/components/nutrition/NutritionOutboxPanel.tsx) displays pending mutations separately with explicit statuses (`Saved locally — waiting for network`, `Syncing`, `Retry scheduled`, `Needs your attention`) and renders `quick_log_meal` as one grouped card. Upon `200`/`201`, records transition to `synced` and trigger `syncNutritionCachesAfterEntryMutation()`, preventing duplicate entries.
+   - `NutritionPage.tsx` and `MealQuickLogModal.tsx` use `resolveSubmissionClientRequestId()` so identical retries reuse the same key while edited resubmissions rotate to a fresh `clientRequestId`.
+   - [`NutritionConflictReviewModal.tsx`](../client/src/components/nutrition/NutritionConflictReviewModal.tsx) lets users inspect old vs. current catalog values, confirm updated values, replace deleted foods (online or from cache), adjust quantities/units, or discard. Resubmissions always generate a fresh `clientRequestId`.
+   - Synced records are pruned after `24h` or beyond `50` completed items; active/pending/`needs_review` records are never auto-deleted.
+   - Offline editing/deleting of existing logged nutrition entries, template CRUD, and AI meal image recognition remain online-only. Physical Android device validation of offline background/resume delivery and OS process kills remains required outside browser/Jest/Playwright tests.

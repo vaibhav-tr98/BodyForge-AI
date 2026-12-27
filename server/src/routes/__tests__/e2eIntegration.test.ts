@@ -1,6 +1,9 @@
+import fs from "fs";
+import path from "path";
 import request from "supertest";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 import app from "../../app";
 import User from "../../models/User";
 import Workout from "../../models/Workout";
@@ -18,38 +21,64 @@ import { catalogReadinessService } from "../../services/catalogReadiness.service
 import { AppError } from "../../errors/AppError";
 import { env } from "../../config/env";
 
+function getSystemMongodBinary(): string | undefined {
+  if (process.env.MONGOMS_SYSTEM_BINARY) {
+    return process.env.MONGOMS_SYSTEM_BINARY;
+  }
+  if (process.platform === "win32") {
+    const baseDir = path.join(
+      process.env.ProgramFiles ?? "C:\\Program Files",
+      "MongoDB",
+      "Server"
+    );
+    if (fs.existsSync(baseDir)) {
+      const versions = fs.readdirSync(baseDir).sort().reverse();
+      for (const version of versions) {
+        const candidate = path.join(baseDir, version, "bin", "mongod.exe");
+        if (fs.existsSync(candidate)) {
+          return candidate;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
 describe("BodyForge AI — End-to-End Integration Suite", () => {
-  const baseMongoUri =
-    process.env.MONGO_URI && process.env.MONGO_URI.startsWith("mongodb")
-      ? process.env.MONGO_URI.replace(/\/[^/?]+(\?|$)/, "/bodyforge_test_e2e_integration$1")
-      : "mongodb://127.0.0.1:27017/bodyforge_test_e2e_integration";
+  let replSet: MongoMemoryReplSet;
 
   beforeAll(async () => {
-    if (mongoose.connection.readyState === 0) {
-      await mongoose.connect(baseMongoUri);
-    }
+    const systemBinary = getSystemMongodBinary();
+    replSet = await MongoMemoryReplSet.create({
+      ...(systemBinary ? { binary: { systemBinary } } : {}),
+      replSet: { count: 1, storageEngine: "wiredTiger" },
+    });
+    const mongoUri = replSet.getUri("bodyforge_test_e2e_integration");
+    await mongoose.connect(mongoUri);
     await Promise.all([
-      User.deleteMany({}),
-      Workout.deleteMany({}),
-      WorkoutSession.deleteMany({}),
-      Program.deleteMany({}),
-      Food.deleteMany({}),
-      Exercise.deleteMany({}),
-      NutritionEntry.deleteMany({}),
-      ProgressEntry.deleteMany({}),
-      Conversation.deleteMany({}),
-      Message.deleteMany({}),
-      IdempotencyRecord.deleteMany({}),
+      User.init(),
+      Workout.init(),
+      WorkoutSession.init(),
+      Program.init(),
+      Food.init(),
+      Exercise.init(),
+      NutritionEntry.init(),
+      ProgressEntry.init(),
+      Conversation.init(),
+      Message.init(),
+      IdempotencyRecord.init(),
     ]);
     catalogReadinessService.invalidateCache();
-  });
+  }, 60_000);
 
   afterAll(async () => {
     if (mongoose.connection.readyState !== 0) {
-      await mongoose.connection.dropDatabase();
       await mongoose.disconnect();
     }
-  });
+    if (replSet) {
+      await replSet.stop();
+    }
+  }, 30_000);
 
   afterEach(() => {
     jest.restoreAllMocks();

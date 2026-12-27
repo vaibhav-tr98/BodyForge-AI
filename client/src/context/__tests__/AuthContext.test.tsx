@@ -6,6 +6,10 @@ import { getProfile } from "../../services/user.service";
 import { queryClient } from "../../lib/queryClient";
 import { clearBodyForgeCache } from "../../lib/queryPersister";
 import { clearUserQueue, setSyncUserId } from "../../lib/syncQueue";
+import {
+  prepareNutritionOutboxAccountTransition,
+  setNutritionSyncUserId,
+} from "../../lib/nutritionOutbox";
 
 let registeredUnauthorizedHandler: (() => Promise<void> | void) | null = null;
 
@@ -37,6 +41,16 @@ jest.mock("../../lib/queryPersister", () => ({
 jest.mock("../../lib/syncQueue", () => ({
   clearUserQueue: jest.fn(async () => undefined),
   setSyncUserId: jest.fn(),
+}));
+
+jest.mock("../../lib/nutritionOutbox", () => ({
+  getNutritionOutboxSnapshot: jest.fn(() => ({
+    userId: null,
+    canSync: false,
+    authRequired: false,
+  })),
+  prepareNutritionOutboxAccountTransition: jest.fn(async () => undefined),
+  setNutritionSyncUserId: jest.fn(async () => undefined),
 }));
 
 interface AuthContextSnapshot {
@@ -216,6 +230,8 @@ describe("AuthContext — Session & Persisted Cache Isolation", () => {
     expect(afterLogin.isAuthenticated).toBe(true);
     expect(afterLogin.user?.id).toBe("user-2");
     expect(setSyncUserId).toHaveBeenCalledWith("user-2");
+    expect(prepareNutritionOutboxAccountTransition).toHaveBeenCalled();
+    expect(setNutritionSyncUserId).toHaveBeenCalledWith("user-2", { canSync: true });
     harness.unmount();
   });
 

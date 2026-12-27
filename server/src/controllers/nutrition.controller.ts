@@ -4,6 +4,7 @@ import { AppError } from "../errors/AppError";
 import { foodService } from "../services/food.service";
 import { createRequestAbortContext } from "../utils/requestAbort";
 import { getOrCreateUploadRequestId } from "../middleware/upload.middleware";
+import { idempotencyKeySchema } from "../validation/nutrition.validation";
 import logger from "../utils/logger";
 
 const getAuthenticatedUserId = (req: Request, res: Response): string | undefined => {
@@ -40,10 +41,40 @@ class NutritionController {
     try {
       const userId = getAuthenticatedUserId(req, res);
       if (!userId) return;
-      
-      const entry = await nutritionService.addEntry(userId, req.body);
-      
-      res.status(201).json({
+
+      const rawIdempotencyHeader = req.headers["idempotency-key"];
+      let headerIdempotencyKey: string | undefined;
+      if (rawIdempotencyHeader !== undefined) {
+        if (typeof rawIdempotencyHeader !== "string") {
+          throw new AppError(
+            "Idempotency-Key header must be a single string",
+            400,
+            true,
+            "INVALID_IDEMPOTENCY_KEY"
+          );
+        }
+        const trimmedHeader = rawIdempotencyHeader.trim();
+        if (trimmedHeader.length > 0) {
+          const parsedHeader = idempotencyKeySchema.safeParse(trimmedHeader);
+          if (!parsedHeader.success) {
+            throw new AppError(
+              parsedHeader.error.issues[0]?.message || "Invalid Idempotency-Key header",
+              400,
+              true,
+              "INVALID_IDEMPOTENCY_KEY"
+            );
+          }
+          headerIdempotencyKey = parsedHeader.data;
+        }
+      }
+
+      const { entry, replayed } = await nutritionService.addEntryWithIdempotency(
+        userId,
+        req.body,
+        headerIdempotencyKey
+      );
+
+      res.status(replayed ? 200 : 201).json({
         success: true,
         data: entry,
       });
