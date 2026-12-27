@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
+import axios from "axios";
 import { get, set } from "idb-keyval";
+import { MalformedSyncResponseError } from "../services/apiHelpers";
 import { createNutritionEntry } from "../services/nutrition.service";
 import { quickLogMeal } from "../services/mealTemplate.service";
 import { subscribeToAppLifecycle } from "../services/nativeApp.service";
@@ -47,6 +49,7 @@ let authRequired = false;
 let records: NutritionOutboxRecord[] = [];
 let sessionEpoch = 0;
 let inFlightFlush: { epoch: number; promise: Promise<void> } | null = null;
+let activeFlushAbortController: AbortController | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let onSyncedCallback: ((dates: string[]) => void) | null = null;
 let randomFn: () => number = () => Math.random();
@@ -393,11 +396,28 @@ function buildFallbackConflicts(
   }));
 }
 
+function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (axios.isCancel(error)) return true;
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { code?: unknown; name?: unknown };
+  return candidate.code === "ERR_CANCELED" || candidate.name === "AbortError";
+}
+
 function classifySyncError(
   error: unknown,
   record: NutritionOutboxRecord,
   nextAttemptCount: number
 ): FailureClassification {
+  if (error instanceof MalformedSyncResponseError) {
+    return {
+      kind: "needs_review",
+      code: error.code,
+      message: error.message,
+      conflicts: buildFallbackConflicts(record, error.code, error.message),
+    };
+  }
+
   const err = (error ?? {}) as HttpErrorLike;
   const status = err.response?.status;
   const data = err.response?.data;
@@ -481,15 +501,47 @@ export function setOnNutritionSyncedCallback(cb: ((dates: string[]) => void) | n
   onSyncedCallback = cb;
 }
 
+/**
+ * Synchronously invalidates the active sync epoch, pauses dispatch, aborts any
+ * in-flight outbox HTTP request, clears in-memory state (preserving durable IDB
+ * queues), and awaits settlement so callers can safely swap JWT credentials.
+ */
+export async function prepareNutritionOutboxAccountTransition(): Promise<void> {
+  sessionEpoch += 1;
+  clearRetryTimer();
+  const abortToCancel = activeFlushAbortController;
+  activeFlushAbortController = null;
+  const pendingFlush = inFlightFlush?.promise ?? null;
+
+  currentUserId = null;
+  canSync = false;
+  isSyncing = false;
+  authRequired = false;
+  records = [];
+  notify();
+
+  abortToCancel?.abort();
+  if (pendingFlush) {
+    await pendingFlush.catch(() => undefined);
+  }
+}
+
 export async function setNutritionSyncUserId(
   userId: string | null,
   options: { canSync?: boolean } = {}
 ): Promise<void> {
   const nextCanSync = Boolean(userId && (options.canSync ?? true));
+  const sameUser = currentUserId === userId;
   sessionEpoch += 1;
   const epoch = sessionEpoch;
 
   clearRetryTimer();
+
+  if (!userId || !sameUser || !nextCanSync) {
+    const abortToCancel = activeFlushAbortController;
+    activeFlushAbortController = null;
+    abortToCancel?.abort();
+  }
 
   if (!userId) {
     // Pause and clear in-memory view only; NEVER delete the user's durable IDB outbox.
@@ -502,7 +554,6 @@ export async function setNutritionSyncUserId(
     return;
   }
 
-  const sameUser = currentUserId === userId;
   currentUserId = userId;
   canSync = nextCanSync;
   if (nextCanSync) {
@@ -597,12 +648,83 @@ async function claimNextOutboxRecord(params: {
   });
 }
 
+function applyInitialRetryScheduling(
+  baseRecord: NutritionOutboxRecord,
+  options: { initialError?: unknown; deferUntil?: number }
+): { record: NutritionOutboxRecord; requiresAuthPause: boolean } {
+  const now = Date.now();
+  if (
+    options.deferUntil !== undefined &&
+    Number.isFinite(options.deferUntil) &&
+    options.deferUntil > now
+  ) {
+    return {
+      record: {
+        ...baseRecord,
+        status: "retry_wait",
+        attemptCount: 1,
+        lastAttemptAt: now,
+        nextRetryAt: options.deferUntil,
+        lastErrorCode: "RETRY_DEFERRED",
+        lastErrorMessage: "Retry scheduled automatically.",
+      },
+      requiresAuthPause: false,
+    };
+  }
+
+  if (options.initialError !== undefined) {
+    const classification = classifySyncError(options.initialError, baseRecord, 1);
+    if (classification.kind === "auth_required") {
+      return {
+        record: {
+          ...baseRecord,
+          status: "queued",
+          lastErrorCode: "AUTH_REQUIRED",
+          lastErrorMessage: "Sign in again to sync pending nutrition entries.",
+        },
+        requiresAuthPause: true,
+      };
+    }
+    if (classification.kind === "retry") {
+      return {
+        record: {
+          ...baseRecord,
+          status: "retry_wait",
+          attemptCount: 1,
+          lastAttemptAt: now,
+          nextRetryAt: now + classification.delayMs,
+          lastErrorCode: classification.code,
+          lastErrorMessage: classification.message,
+        },
+        requiresAuthPause: false,
+      };
+    }
+    return {
+      record: {
+        ...baseRecord,
+        status: "needs_review",
+        attemptCount: 1,
+        lastAttemptAt: now,
+        nextRetryAt: null,
+        lastErrorCode: classification.code,
+        lastErrorMessage: classification.message,
+        conflicts: classification.conflicts,
+      },
+      requiresAuthPause: false,
+    };
+  }
+
+  return { record: baseRecord, requiresAuthPause: false };
+}
+
 export async function enqueueCreateNutritionEntry(input: {
   userId?: string;
   date: string;
   item: CreateEntryOutboxItem;
   clientRequestId?: string;
   timezone?: string;
+  initialError?: unknown;
+  deferUntil?: number;
 }): Promise<NutritionOutboxRecord> {
   const targetUserId = input.userId ?? currentUserId;
   if (!targetUserId) {
@@ -612,7 +734,7 @@ export async function enqueueCreateNutritionEntry(input: {
     throw new Error("Cannot enqueue nutrition entry for a different account.");
   }
 
-  const record: NutritionOutboxRecord = {
+  const baseRecord: NutritionOutboxRecord = {
     id: generateClientRequestId(),
     userId: targetUserId,
     schemaVersion: NUTRITION_OUTBOX_SCHEMA_VERSION,
@@ -638,11 +760,24 @@ export async function enqueueCreateNutritionEntry(input: {
     },
   };
 
+  const { record, requiresAuthPause } = applyInitialRetryScheduling(baseRecord, input);
+
   // Durably persist to IndexedDB BEFORE returning success to the caller.
   await persistRecordMutation(targetUserId, (current) => [...current, record]);
 
-  if (currentUserId === targetUserId && canSync && !authRequired && isNavigatorOnline()) {
+  if (requiresAuthPause && currentUserId === targetUserId) {
+    authRequired = true;
+    notify();
+  } else if (
+    record.status === "queued" &&
+    currentUserId === targetUserId &&
+    canSync &&
+    !authRequired &&
+    isNavigatorOnline()
+  ) {
     void flushNutritionOutbox();
+  } else if (record.status === "retry_wait" && currentUserId === targetUserId) {
+    scheduleNextRetryTimer();
   }
 
   return record;
@@ -657,6 +792,8 @@ export async function enqueueQuickLogMeal(input: {
   previewTotals?: NutritionOutboxQuickLogPayload["previewTotals"];
   clientRequestId?: string;
   timezone?: string;
+  initialError?: unknown;
+  deferUntil?: number;
 }): Promise<NutritionOutboxRecord> {
   const targetUserId = input.userId ?? currentUserId;
   if (!targetUserId) {
@@ -666,7 +803,7 @@ export async function enqueueQuickLogMeal(input: {
     throw new Error("Cannot enqueue meal entry for a different account.");
   }
 
-  const record: NutritionOutboxRecord = {
+  const baseRecord: NutritionOutboxRecord = {
     id: generateClientRequestId(),
     userId: targetUserId,
     schemaVersion: NUTRITION_OUTBOX_SCHEMA_VERSION,
@@ -695,10 +832,23 @@ export async function enqueueQuickLogMeal(input: {
     },
   };
 
+  const { record, requiresAuthPause } = applyInitialRetryScheduling(baseRecord, input);
+
   await persistRecordMutation(targetUserId, (current) => [...current, record]);
 
-  if (currentUserId === targetUserId && canSync && !authRequired && isNavigatorOnline()) {
+  if (requiresAuthPause && currentUserId === targetUserId) {
+    authRequired = true;
+    notify();
+  } else if (
+    record.status === "queued" &&
+    currentUserId === targetUserId &&
+    canSync &&
+    !authRequired &&
+    isNavigatorOnline()
+  ) {
     void flushNutritionOutbox();
+  } else if (record.status === "retry_wait" && currentUserId === targetUserId) {
+    scheduleNextRetryTimer();
   }
 
   return record;
@@ -732,46 +882,106 @@ async function withOptionalWebLock(fn: () => Promise<void>): Promise<void> {
   });
 }
 
-async function dispatchOutboxRecord(record: NutritionOutboxRecord): Promise<{
+async function dispatchOutboxRecord(
+  record: NutritionOutboxRecord,
+  context: { epoch: number; targetUserId: string; signal: AbortSignal }
+): Promise<{
   serverMealGroupId: string | null;
   serverEntryIds: string[];
   syncedDate: string;
 }> {
+  if (
+    context.signal.aborted ||
+    context.epoch !== sessionEpoch ||
+    currentUserId !== context.targetUserId ||
+    !canSync ||
+    authRequired
+  ) {
+    throw Object.assign(new Error("Sync cancelled by session change"), {
+      code: "ERR_CANCELED",
+      name: "AbortError",
+    });
+  }
+
+  let authTokenOverride: string | undefined;
+  if (typeof localStorage !== "undefined") {
+    const storedToken = localStorage.getItem("token");
+    if (!storedToken) {
+      throw {
+        response: {
+          status: 401,
+          data: {
+            code: "AUTH_REQUIRED",
+            message: "Sign in again to sync pending nutrition entries.",
+          },
+        },
+      };
+    }
+    authTokenOverride = storedToken;
+  }
+
+  const requestOptions = {
+    ...(authTokenOverride !== undefined ? { authTokenOverride } : {}),
+    skipUnauthorizedRedirect: true,
+    signal: context.signal,
+  };
+
   if (record.operation === "create_entry") {
     const item = record.payload.item;
-    const entry = await createNutritionEntry({
-      date: record.date,
-      ...(item.foodId ? { foodId: item.foodId } : {}),
-      foodName: item.foodName,
-      quantity: item.quantity,
-      unit: item.unit.trim(),
-      ...(item.mealCategory ? { mealCategory: item.mealCategory } : {}),
-      clientRequestId: record.clientRequestId,
-      ...(item.catalogSnapshot ? { catalogSnapshot: item.catalogSnapshot } : {}),
-    });
+    const entry = await createNutritionEntry(
+      {
+        date: record.date,
+        ...(item.foodId ? { foodId: item.foodId } : {}),
+        foodName: item.foodName,
+        quantity: item.quantity,
+        unit: item.unit.trim(),
+        ...(item.mealCategory ? { mealCategory: item.mealCategory } : {}),
+        clientRequestId: record.clientRequestId,
+        ...(item.catalogSnapshot ? { catalogSnapshot: item.catalogSnapshot } : {}),
+      },
+      requestOptions
+    );
+    if (!entry || typeof entry !== "object" || typeof entry._id !== "string" || !entry._id.trim()) {
+      throw new MalformedSyncResponseError("Server returned an invalid nutrition entry response.");
+    }
     return {
-      serverMealGroupId: entry.mealGroupId ?? null,
-      serverEntryIds: entry._id ? [entry._id] : [],
-      syncedDate: entry.date || record.date,
+      serverMealGroupId: typeof entry.mealGroupId === "string" ? entry.mealGroupId : null,
+      serverEntryIds: [entry._id],
+      syncedDate: typeof entry.date === "string" && entry.date ? entry.date : record.date,
     };
   }
 
-  const res = await quickLogMeal({
-    date: record.date,
-    ...(record.payload.mealCategory ? { mealCategory: record.payload.mealCategory } : {}),
-    clientRequestId: record.clientRequestId,
-    items: record.payload.items.map((item) => ({
-      ...(item.foodId ? { foodId: item.foodId } : { foodName: item.foodName }),
-      quantity: item.quantity,
-      unit: item.unit.trim(),
-      ...(item.catalogSnapshot ? { catalogSnapshot: item.catalogSnapshot } : {}),
-    })),
-  });
+  const res = await quickLogMeal(
+    {
+      date: record.date,
+      ...(record.payload.mealCategory ? { mealCategory: record.payload.mealCategory } : {}),
+      clientRequestId: record.clientRequestId,
+      items: record.payload.items.map((item) => ({
+        ...(item.foodId ? { foodId: item.foodId } : { foodName: item.foodName }),
+        quantity: item.quantity,
+        unit: item.unit.trim(),
+        ...(item.catalogSnapshot ? { catalogSnapshot: item.catalogSnapshot } : {}),
+      })),
+    },
+    requestOptions
+  );
+  if (
+    !res ||
+    typeof res !== "object" ||
+    !Array.isArray(res.entries) ||
+    res.entries.length === 0 ||
+    res.entries.some(
+      (entry) =>
+        !entry || typeof entry !== "object" || typeof entry._id !== "string" || !entry._id.trim()
+    )
+  ) {
+    throw new MalformedSyncResponseError("Server returned an invalid meal quick-log response.");
+  }
 
   return {
-    serverMealGroupId: res.mealGroupId ?? null,
-    serverEntryIds: res.entries.map((entry) => entry._id).filter(Boolean),
-    syncedDate: res.date || record.date,
+    serverMealGroupId: typeof res.mealGroupId === "string" ? res.mealGroupId : null,
+    serverEntryIds: res.entries.map((entry) => entry._id),
+    syncedDate: typeof res.date === "string" && res.date ? res.date : record.date,
   };
 }
 
@@ -799,6 +1009,9 @@ export async function flushNutritionOutbox(
     return;
   }
 
+  const flushAbort = new AbortController();
+  activeFlushAbortController = flushAbort;
+
   const run = async () => {
     await withOptionalWebLock(async () => {
       if (epoch !== sessionEpoch || currentUserId !== targetUserId || !canSync || authRequired) {
@@ -818,6 +1031,7 @@ export async function flushNutritionOutbox(
           currentUserId === targetUserId &&
           canSync &&
           !authRequired &&
+          !flushAbort.signal.aborted &&
           isNavigatorOnline()
         ) {
           const claimed = await claimNextOutboxRecord({
@@ -828,6 +1042,7 @@ export async function flushNutritionOutbox(
           if (!claimed.leased) {
             if (epoch === sessionEpoch && currentUserId === targetUserId) {
               records = claimed.snapshot;
+              notify();
             }
             break;
           }
@@ -836,7 +1051,11 @@ export async function flushNutritionOutbox(
           attemptedThisPass.add(leasedRecord.id);
 
           try {
-            const result = await dispatchOutboxRecord(leasedRecord);
+            const result = await dispatchOutboxRecord(leasedRecord, {
+              epoch,
+              targetUserId,
+              signal: flushAbort.signal,
+            });
             const completedAt = Date.now();
 
             // Write completion into the ORIGINAL owner's outbox even if the user switched accounts mid-flight.
@@ -864,6 +1083,24 @@ export async function flushNutritionOutbox(
             );
             syncedDates.add(result.syncedDate);
           } catch (error) {
+            if (isAbortError(error, flushAbort.signal) && epoch !== sessionEpoch) {
+              // Aborted due to account transition/logout: immediately release this tab's lease in the
+              // original owner's store without penalizing attemptCount or showing a failure state.
+              await persistRecordMutation(targetUserId, (list) =>
+                list.map((r) =>
+                  r.id === leasedRecord.id && r.leaseOwner === TAB_OWNER_ID
+                    ? {
+                        ...r,
+                        status: "queued" as const,
+                        leaseOwner: null,
+                        leaseExpiresAt: null,
+                      }
+                    : r
+                )
+              );
+              break;
+            }
+
             const nextAttemptCount = leasedRecord.attemptCount + 1;
             const classification = classifySyncError(error, leasedRecord, nextAttemptCount);
 
@@ -946,6 +1183,9 @@ export async function flushNutritionOutbox(
   };
 
   const flushPromise = run().finally(() => {
+    if (activeFlushAbortController === flushAbort) {
+      activeFlushAbortController = null;
+    }
     if (inFlightFlush?.promise === flushPromise) {
       inFlightFlush = null;
     }
@@ -1133,6 +1373,8 @@ export function resetNutritionOutboxForTesting(): void {
   authRequired = false;
   records = [];
   inFlightFlush = null;
+  activeFlushAbortController?.abort();
+  activeFlushAbortController = null;
   onSyncedCallback = null;
   outboxWriteChains.clear();
   randomFn = () => Math.random();

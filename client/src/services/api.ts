@@ -4,10 +4,21 @@ import { resolveApiBaseUrl } from "../config/apiConfig";
 import {
   applyAuthAndFormDataHeaders,
   getErrorMessage,
+  resolveAuthTokenForRequest,
+  shouldHandleGlobalUnauthorized,
   shouldRetryColdStartError,
 } from "./apiHelpers";
 import { queryClient } from "../lib/queryClient";
 import { clearBodyForgeCache } from "../lib/queryPersister";
+
+declare module "axios" {
+  export interface AxiosRequestConfig {
+    /** Pins the request to the JWT captured when the session initiated it. */
+    authTokenOverride?: string;
+    /** Opts background sync requests out of the global hard redirect on 401. */
+    skipUnauthorizedRedirect?: boolean;
+  }
+}
 
 export { getErrorMessage };
 
@@ -26,9 +37,10 @@ export function registerUnauthorizedHandler(handler: (() => Promise<void> | void
   unauthorizedHandler = handler;
 }
 
-// Attach JWT from localStorage on every request and let the browser generate multipart boundaries for FormData
+// Attach pinned session token (if provided) or current localStorage JWT, and handle FormData boundaries
 api.interceptors.request.use((config) => {
-  const token = typeof localStorage !== "undefined" ? localStorage.getItem("token") : null;
+  const storageToken = typeof localStorage !== "undefined" ? localStorage.getItem("token") : null;
+  const token = resolveAuthTokenForRequest(config, storageToken);
   return applyAuthAndFormDataHeaders(config, token);
 });
 
@@ -56,7 +68,7 @@ api.interceptors.response.use(
       }
     }
 
-    if (error?.response?.status === 401) {
+    if (shouldHandleGlobalUnauthorized(error)) {
       if (
         typeof window !== "undefined" &&
         window.location.pathname !== "/login" &&

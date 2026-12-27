@@ -2,6 +2,20 @@ import axios from "axios";
 
 const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/**
+ * Raised when an HTTP 2xx response omits required canonical fields (for example,
+ * a proxy HTML page or truncated JSON) so callers avoid infinite transient retries.
+ */
+export class MalformedSyncResponseError extends Error {
+  readonly code = "MALFORMED_SERVER_RESPONSE";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "MalformedSyncResponseError";
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
 export interface RequestConfigLike {
   data?: unknown;
   headers?: {
@@ -11,6 +25,35 @@ export interface RequestConfigLike {
     set?: (name: string, value: string) => void;
     [key: string]: unknown;
   };
+}
+
+/**
+ * Selects the pinned session token override when provided, falling back to the
+ * current storage JWT for normal foreground requests.
+ */
+export function resolveAuthTokenForRequest(
+  config: { authTokenOverride?: string } | undefined,
+  storageToken: string | null
+): string | null {
+  return config?.authTokenOverride !== undefined
+    ? config.authTokenOverride
+    : storageToken;
+}
+
+/**
+ * Determines whether a failed response should trigger the global 401 logout and
+ * login redirect. Background sync requests opt out via skipUnauthorizedRedirect.
+ */
+export function shouldHandleGlobalUnauthorized(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as {
+    response?: { status?: number };
+    config?: { skipUnauthorizedRedirect?: boolean };
+  };
+  return (
+    candidate.response?.status === 401 &&
+    !candidate.config?.skipUnauthorizedRedirect
+  );
 }
 
 /**

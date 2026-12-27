@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { MalformedSyncResponseError } from "./apiHelpers";
 import type { 
   AnalyzeLogResponse,
   NutritionEntry, 
@@ -51,9 +52,29 @@ export const getNutritionHistory = async (params?: {
   return response.data.data!;
 };
 
-export const createNutritionEntry = async (data: CreateNutritionEntryRequest): Promise<NutritionEntry> => {
-  const response = await api.post<ApiResponse<NutritionEntry>>("/api/nutrition", data);
-  return response.data.data!;
+export interface NutritionRequestOptions {
+  authTokenOverride?: string;
+  skipUnauthorizedRedirect?: boolean;
+  signal?: AbortSignal;
+}
+
+export const createNutritionEntry = async (
+  data: CreateNutritionEntryRequest,
+  options?: NutritionRequestOptions
+): Promise<NutritionEntry> => {
+  const response = await api.post<ApiResponse<NutritionEntry>>(
+    "/api/nutrition",
+    data,
+    options
+  );
+  const entry =
+    response?.data && typeof response.data === "object"
+      ? (response.data as ApiResponse<NutritionEntry>).data
+      : undefined;
+  if (!entry || typeof entry !== "object" || typeof entry._id !== "string" || !entry._id.trim()) {
+    throw new MalformedSyncResponseError("Server returned an invalid nutrition entry response.");
+  }
+  return entry;
 };
 
 export const updateNutritionEntry = async (id: string, data: UpdateNutritionEntryRequest): Promise<NutritionEntry> => {

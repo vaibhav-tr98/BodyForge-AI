@@ -14,6 +14,10 @@ import { getProfile } from "../services/user.service";
 import { registerUnauthorizedHandler } from "../services/api";
 import { queryClient } from "../lib/queryClient";
 import { clearBodyForgeCache } from "../lib/queryPersister";
+import {
+  prepareNutritionOutboxAccountTransition,
+  setNutritionSyncUserId,
+} from "../lib/nutritionOutbox";
 
 // ── Context shape ───────────────────────────────────────────────────────────────
 
@@ -68,12 +72,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(nextUser);
     const { setSyncUserId } = await import("../lib/syncQueue");
     setSyncUserId(nextUser?.id ?? null);
-    await import("../lib/nutritionOutbox")
-      .then((m) => m.setNutritionSyncUserId(nextUser?.id ?? null, { canSync: Boolean(nextUser?.id) }))
-      .catch(() => undefined);
+    await setNutritionSyncUserId(nextUser?.id ?? null, { canSync: Boolean(nextUser?.id) }).catch(
+      () => undefined
+    );
   }, []);
 
   const clearAuth = useCallback(async () => {
+    // Synchronously bump sessionEpoch, pause sync, abort in-flight User A requests, and wait
+    // for settlement BEFORE clearing the token so no request races across account state.
+    await prepareNutritionOutboxAccountTransition().catch(() => undefined);
     const prevUserId = currentUserIdRef.current;
     currentUserIdRef.current = null;
     if (typeof localStorage !== "undefined") {
@@ -89,10 +96,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await clearUserQueue(prevUserId).catch(() => undefined);
     }
     setSyncUserId(null);
-    // Pause and hide User A's nutrition outbox without deleting durable pending entries.
-    await import("../lib/nutritionOutbox")
-      .then((m) => m.setNutritionSyncUserId(null, { canSync: false }))
-      .catch(() => undefined);
   }, []);
 
   const resetCacheForNewSession = useCallback(async () => {
@@ -126,8 +129,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
+      await prepareNutritionOutboxAccountTransition().catch(() => undefined);
       await resetCacheForNewSession();
       const { user: userData, token } = await loginUser(email, password);
+      // Ensure no outbox flush started while loginUser() awaited the network before replacing JWT.
+      await prepareNutritionOutboxAccountTransition().catch(() => undefined);
       storeToken(token);
       setHasValidTokenFallback(false);
       await syncUser(userData);
@@ -137,12 +143,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(
     async (name: string, email: string, password: string) => {
+      await prepareNutritionOutboxAccountTransition().catch(() => undefined);
       await resetCacheForNewSession();
       const { user: userData, token } = await registerUser(
         name,
         email,
         password,
       );
+      await prepareNutritionOutboxAccountTransition().catch(() => undefined);
       storeToken(token);
       setHasValidTokenFallback(false);
       await syncUser(userData);
@@ -165,9 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       queryClient.clear();
       clearBodyForgeCache().catch(() => undefined);
       import("../lib/syncQueue").then((m) => m.setSyncUserId(null)).catch(() => undefined);
-      import("../lib/nutritionOutbox")
-        .then((m) => m.setNutritionSyncUserId(null, { canSync: false }))
-        .catch(() => undefined);
+      void setNutritionSyncUserId(null, { canSync: false }).catch(() => undefined);
       return;
     }
 
@@ -187,9 +193,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setHasValidTokenFallback(true);
           const lastUserId = getLastVerifiedUserId();
           if (lastUserId) {
-            await import("../lib/nutritionOutbox")
-              .then((m) => m.setNutritionSyncUserId(lastUserId, { canSync: false }))
-              .catch(() => undefined);
+            await setNutritionSyncUserId(lastUserId, { canSync: false }).catch(() => undefined);
           }
         }
       })
