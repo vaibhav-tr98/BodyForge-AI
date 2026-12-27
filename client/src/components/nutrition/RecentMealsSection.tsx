@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, BookmarkPlus, History, RotateCcw } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, History, RotateCcw, WifiOff } from "lucide-react";
 import { getRecentMeals } from "../../services/mealTemplate.service";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
+import { useNutritionOutbox, isTransientNutritionNetworkError } from "../../lib/nutritionOutbox";
+import {
+  cacheRecentMealsForUser,
+  loadNutritionOfflineCache,
+} from "../../lib/nutritionOfflineCache";
 import { formatFriendlyDateLabel } from "../../utils/date";
 import {
   MEAL_CATEGORY_LABELS,
@@ -18,13 +23,44 @@ export default function RecentMealsSection({
   onSaveAsTemplate,
 }: RecentMealsSectionProps) {
   const isOnline = useOnlineStatus();
+  const outbox = useNutritionOutbox();
+  const activeUserId = outbox.userId;
+
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["nutrition", "recent-meals"],
-    queryFn: () => getRecentMeals(8),
+    queryKey: ["nutrition", "recent-meals", activeUserId ?? "anon", isOnline ? "online" : "offline"],
+    networkMode: "always",
+    queryFn: async () => {
+      const readCached = async () => {
+        if (!activeUserId) return null;
+        const cached = await loadNutritionOfflineCache(activeUserId);
+        return cached.recentMeals.length > 0
+          ? { meals: cached.recentMeals, isCachedFallback: true }
+          : null;
+      };
+
+      if (!isOnline) {
+        const fallback = await readCached();
+        return fallback ?? { meals: [], isCachedFallback: true };
+      }
+
+      try {
+        const recent = await getRecentMeals(8);
+        if (activeUserId) {
+          void cacheRecentMealsForUser(activeUserId, recent);
+        }
+        return { meals: recent, isCachedFallback: false };
+      } catch (err) {
+        if (isTransientNutritionNetworkError(err)) {
+          const fallback = await readCached();
+          if (fallback) return fallback;
+        }
+        throw err;
+      }
+    },
     retry: 1,
   });
 
-  const meals = data ?? [];
+  const meals = data?.meals ?? [];
 
   return (
     <section
@@ -45,6 +81,12 @@ export default function RecentMealsSection({
         <p className="text-xs text-[#6B7280] mt-1 break-words leading-snug">
           Derived from your real logged entries. Reusing creates a new log without altering history.
         </p>
+        {(!isOnline || data?.isCachedFallback) && (
+          <p className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+            <WifiOff size={11} aria-hidden="true" />
+            Cached offline view
+          </p>
+        )}
       </div>
 
       {isLoading ? (
@@ -135,12 +177,11 @@ export default function RecentMealsSection({
                 <button
                   type="button"
                   data-testid={`reuse-recent-meal-${meal.id}`}
-                  disabled={!isOnline}
                   onClick={() => onReuseMeal(meal)}
-                  className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white border border-cyan-200 px-3 py-2 text-xs font-bold text-cyan-800 hover:bg-cyan-50 transition disabled:opacity-50"
+                  className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white border border-cyan-200 px-3 py-2 text-xs font-bold text-cyan-800 hover:bg-cyan-50 transition"
                 >
                   <RotateCcw size={14} aria-hidden="true" />
-                  Reuse Meal
+                  {isOnline ? "Reuse Meal" : "Reuse Offline"}
                 </button>
                 <button
                   type="button"

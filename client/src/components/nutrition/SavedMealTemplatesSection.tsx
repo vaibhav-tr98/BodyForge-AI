@@ -18,6 +18,11 @@ import {
 } from "../../services/mealTemplate.service";
 import { getErrorMessage } from "../../services/api";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
+import { useNutritionOutbox, isTransientNutritionNetworkError } from "../../lib/nutritionOutbox";
+import {
+  cacheTemplatesForUser,
+  loadNutritionOfflineCache,
+} from "../../lib/nutritionOfflineCache";
 import {
   MEAL_CATEGORY_LABELS,
   type MealTemplate,
@@ -38,14 +43,61 @@ export default function SavedMealTemplatesSection({
   const [togglingIds, setTogglingIds] = useState<Record<string, boolean>>({});
   const queryClient = useQueryClient();
   const isOnline = useOnlineStatus();
+  const outbox = useNutritionOutbox();
+  const activeUserId = outbox.userId;
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["nutrition", "meal-templates", filterMode],
-    queryFn: () =>
-      listMealTemplates({
-        favoritesOnly: filterMode === "favorites",
-        limit: 50,
-      }),
+    queryKey: ["nutrition", "meal-templates", activeUserId ?? "anon", filterMode, isOnline ? "online" : "offline"],
+    networkMode: "always",
+    queryFn: async () => {
+      const readCached = async () => {
+        if (!activeUserId) return null;
+        const cached = await loadNutritionOfflineCache(activeUserId);
+        if (cached.templates.length === 0) return null;
+        const filtered =
+          filterMode === "favorites"
+            ? cached.templates.filter((t) => t.isFavorite)
+            : cached.templates;
+        return {
+          templates: filtered,
+          total: filtered.length,
+          page: 1,
+          limit: 50,
+          totalPages: 1,
+          isCachedFallback: true,
+        };
+      };
+
+      if (!isOnline) {
+        const fallback = await readCached();
+        if (fallback) return fallback;
+        return {
+          templates: [],
+          total: 0,
+          page: 1,
+          limit: 50,
+          totalPages: 1,
+          isCachedFallback: true,
+        };
+      }
+
+      try {
+        const res = await listMealTemplates({
+          favoritesOnly: filterMode === "favorites",
+          limit: 50,
+        });
+        if (activeUserId && filterMode === "all") {
+          void cacheTemplatesForUser(activeUserId, res.templates);
+        }
+        return { ...res, isCachedFallback: false };
+      } catch (err) {
+        if (isTransientNutritionNetworkError(err)) {
+          const fallback = await readCached();
+          if (fallback) return fallback;
+        }
+        throw err;
+      }
+    },
     retry: 1,
   });
 
@@ -145,7 +197,7 @@ export default function SavedMealTemplatesSection({
         </button>
       </div>
 
-      {!isOnline && (
+      {(!isOnline || data?.isCachedFallback) && (
         <div
           data-testid="templates-offline-notice"
           role="status"
@@ -153,7 +205,7 @@ export default function SavedMealTemplatesSection({
         >
           <WifiOff size={15} className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
           <p className="min-w-0 break-words leading-snug">
-            Meal template editing and quick-logging require an internet connection to keep nutrition calculations accurate.
+            Showing cached templates offline. You can preview and queue meals locally to sync later; creating, editing, deleting, and favoriting require an internet connection.
           </p>
         </div>
       )}
@@ -331,12 +383,11 @@ export default function SavedMealTemplatesSection({
                 <button
                   type="button"
                   data-testid={`quick-log-template-${template.id}`}
-                  disabled={!isOnline}
                   onClick={() => onQuickLogTemplate(template)}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white border border-cyan-200 px-3 py-2 text-xs font-bold text-cyan-800 hover:bg-cyan-50 transition disabled:opacity-50"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white border border-cyan-200 px-3 py-2 text-xs font-bold text-cyan-800 hover:bg-cyan-50 transition"
                 >
                   <Zap size={14} aria-hidden="true" />
-                  Preview & Log
+                  {isOnline ? "Preview & Log" : "Preview & Save Offline"}
                 </button>
               </article>
             );

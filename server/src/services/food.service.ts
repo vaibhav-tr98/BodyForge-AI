@@ -3,6 +3,71 @@ import { foodRepository } from "../repositories/food.repository";
 import { catalogReadinessService } from "./catalogReadiness.service";
 import { IFood } from "../models/Food";
 
+function roundSnapshotNumber(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Computes a deterministic, cross-runtime catalog fingerprint over the food's
+ * nutritional and unit-conversion properties (no schema migration required).
+ */
+export function buildFoodCatalogFingerprint(food: {
+  baseQuantity: number;
+  baseUnit: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  servings?: Array<{ unit: string; quantity: number; equivalent: number }>;
+}): string {
+  const normalizedBaseUnit = (food.baseUnit || "").trim().toLowerCase();
+  const servingsKey = Array.isArray(food.servings)
+    ? food.servings
+        .map(
+          (s) =>
+            `${(s.unit || "").trim().toLowerCase()}:${roundSnapshotNumber(s.quantity)}:${roundSnapshotNumber(s.equivalent)}`
+        )
+        .sort()
+        .join(",")
+    : "";
+
+  return [
+    "v1",
+    roundSnapshotNumber(food.baseQuantity),
+    normalizedBaseUnit,
+    roundSnapshotNumber(food.calories),
+    roundSnapshotNumber(food.protein),
+    roundSnapshotNumber(food.carbs),
+    roundSnapshotNumber(food.fat),
+    servingsKey,
+  ].join("|");
+}
+
+export function toFoodCatalogSnapshotDTO(food: IFood) {
+  return {
+    _id: String(food._id),
+    name: food.name,
+    aliases: Array.isArray(food.aliases) ? food.aliases : [],
+    category: food.category || "",
+    baseQuantity: food.baseQuantity,
+    baseUnit: food.baseUnit,
+    servings: Array.isArray(food.servings)
+      ? food.servings.map((s) => ({
+          unit: s.unit,
+          quantity: s.quantity,
+          equivalent: s.equivalent,
+        }))
+      : [],
+    perBaseNutrition: {
+      calories: food.calories,
+      protein: food.protein,
+      carbs: food.carbs,
+      fat: food.fat,
+    },
+    fingerprint: buildFoodCatalogFingerprint(food),
+  };
+}
+
 function getStandardServingFallback(food: IFood, unit: string): number | undefined {
   const name = (food.name || "").toLowerCase();
   const aliases: string[] = ((food as any).aliases || []).map((a: string) => a.toLowerCase());

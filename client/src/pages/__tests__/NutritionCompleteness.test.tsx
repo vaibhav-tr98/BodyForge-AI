@@ -169,12 +169,14 @@ describe("Nutrition Completeness & Estimate Trust UI", () => {
     mockOverview = buildOverview({ trackingStatus: "unknown", isDayComplete: false });
     const origUseState = React.useState;
     const origUseId = React.useId;
+    const origUseRef = React.useRef;
     let idCount = 0;
     React.useState = (<T,>(init: T | (() => T)): [T, React.Dispatch<React.SetStateAction<T>>] => [
       typeof init === "function" ? (init as () => T)() : init,
       jest.fn() as React.Dispatch<React.SetStateAction<T>>,
     ]) as typeof React.useState;
     React.useId = () => `id-${++idCount}`;
+    React.useRef = (<T,>(init: T) => ({ current: init })) as typeof React.useRef;
 
     let tree: ReactNode;
     try {
@@ -182,6 +184,7 @@ describe("Nutrition Completeness & Estimate Trust UI", () => {
     } finally {
       React.useState = origUseState;
       React.useId = origUseId;
+      React.useRef = origUseRef;
     }
 
     const markCompleteBtn = findElements(

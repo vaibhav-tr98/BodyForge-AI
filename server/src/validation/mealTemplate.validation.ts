@@ -5,6 +5,7 @@ import {
   MAX_MEAL_TEMPLATE_QUANTITY,
   MEAL_CATEGORIES,
 } from "../models/MealTemplate";
+import { catalogSnapshotSchema } from "./nutrition.validation";
 
 const objectIdSchema = z
   .string({ message: "Invalid identifier" })
@@ -26,6 +27,7 @@ export const mealTemplateItemInputSchema = z
       .positive("Quantity must be greater than 0")
       .max(MAX_MEAL_TEMPLATE_QUANTITY, `Quantity cannot exceed ${MAX_MEAL_TEMPLATE_QUANTITY}`),
     unit: z.string().trim().min(1, "Unit is required").max(20, "Unit must be 20 characters or fewer"),
+    catalogSnapshot: catalogSnapshotSchema.optional(),
   })
   .strict()
   .refine((item) => Boolean(item.foodId || item.foodName), {

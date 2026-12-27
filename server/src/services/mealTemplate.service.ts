@@ -4,12 +4,22 @@ import { AppError } from "../errors/AppError";
 import { IFood } from "../models/Food";
 import { IMealTemplate, IMealTemplateItem, MealCategory } from "../models/MealTemplate";
 import { INutritionEntry } from "../models/NutritionEntry";
-import IdempotencyRecord from "../models/IdempotencyRecord";
 import { mealTemplateRepository } from "../repositories/mealTemplate.repository";
 import { nutritionRepository } from "../repositories/nutrition.repository";
 import { nutritionDayStatusRepository } from "../repositories/nutritionDayStatus.repository";
-import { foodService } from "./food.service";
-import { hashContext } from "../utils/hashContext";
+import {
+  buildFoodCatalogFingerprint,
+  foodService,
+  toFoodCatalogSnapshotDTO,
+} from "./food.service";
+import type { CatalogSnapshotInput } from "./nutrition.service";
+import {
+  acquireIdempotencyLease,
+  completeIdempotencyLease,
+  isUnknownTransactionCommitResult,
+  releaseIdempotencyLease,
+  type IdempotencyLease,
+} from "../utils/idempotency";
 
 export interface MacroValuesDTO {
   calories: number;
@@ -27,6 +37,17 @@ export interface FoodReferenceDTO {
   baseUnit: string;
   servings: Array<{ unit: string; quantity: number; equivalent: number }>;
   perBaseNutrition: MacroValuesDTO;
+  fingerprint: string;
+}
+
+export interface FoodCatalogConflictDTO {
+  itemIndex: number;
+  foodId: string | null;
+  foodName: string;
+  reason: "unavailable_food" | "catalog_changed" | "incompatible_unit";
+  message: string;
+  expectedSnapshot: CatalogSnapshotInput | null;
+  currentFood: FoodReferenceDTO | null;
 }
 
 export type MealItemAvailability =
@@ -79,6 +100,7 @@ export interface MealItemInput {
   foodName?: string;
   quantity: number;
   unit: string;
+  catalogSnapshot?: CatalogSnapshotInput;
 }
 
 export interface QuickLogResponseDTO {
@@ -87,255 +109,6 @@ export interface QuickLogResponseDTO {
   mealCategory: MealCategory | null;
   entries: INutritionEntry[];
   totals: MacroValuesDTO;
-}
-
-const IDEMPOTENCY_LEASE_MS = 30_000;
-const IDEMPOTENCY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_IDEMPOTENCY_ACQUIRE_ATTEMPTS = 3;
-
-interface QuickLogIdempotencyLease {
-  recordId: mongoose.Types.ObjectId;
-  idempotencyKey: string;
-  ownerToken: string;
-}
-
-type QuickLogLeaseAcquireResult =
-  | { replayed: true; body: QuickLogResponseDTO }
-  | { replayed: false; lease: QuickLogIdempotencyLease };
-
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
-
-function isUnknownTransactionCommitResult(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-  const candidate = error as {
-    errorLabels?: unknown;
-    hasErrorLabel?: (label: string) => boolean;
-  };
-  if (typeof candidate.hasErrorLabel === "function") {
-    try {
-      if (candidate.hasErrorLabel("UnknownTransactionCommitResult")) {
-        return true;
-      }
-    } catch {
-      // Fall through to errorLabels array check.
-    }
-  }
-  return (
-    Array.isArray(candidate.errorLabels) &&
-    candidate.errorLabels.includes("UnknownTransactionCommitResult")
-  );
-}
-
-function serializeQuickLogResponse(responseData: QuickLogResponseDTO): QuickLogResponseDTO {
-  return JSON.parse(JSON.stringify(responseData)) as QuickLogResponseDTO;
-}
-
-async function acquireQuickLogIdempotencyLease(
-  userId: string,
-  clientRequestId: string,
-  requestHash: string
-): Promise<QuickLogLeaseAcquireResult> {
-  const idempotencyKey = `meal-log:${clientRequestId}`;
-
-  for (let attempt = 0; attempt < MAX_IDEMPOTENCY_ACQUIRE_ATTEMPTS; attempt += 1) {
-    const now = new Date();
-    const ownerToken = crypto.randomBytes(32).toString("hex");
-    const lockedUntil = new Date(now.getTime() + IDEMPOTENCY_LEASE_MS);
-    const expiresAt = new Date(now.getTime() + IDEMPOTENCY_RETENTION_MS);
-
-    try {
-      const created = await IdempotencyRecord.create({
-        user: userId,
-        key: idempotencyKey,
-        requestHash,
-        ownerToken,
-        status: "in_progress",
-        lockedUntil,
-        expiresAt,
-      });
-      return {
-        replayed: false,
-        lease: {
-          recordId: created._id as mongoose.Types.ObjectId,
-          idempotencyKey,
-          ownerToken,
-        },
-      };
-    } catch (err: unknown) {
-      if (!isDuplicateKeyError(err)) {
-        throw err;
-      }
-
-      const existing = await IdempotencyRecord.findOne({
-        user: userId,
-        key: idempotencyKey,
-      });
-      if (!existing) {
-        // Record was deleted between duplicate-key error and lookup; retry acquisition cleanly.
-        continue;
-      }
-
-      // Always verify request hash BEFORE considering replay or expired-lock reclamation.
-      if (existing.requestHash !== requestHash) {
-        throw new AppError(
-          "Idempotency key reused for a different meal request",
-          409,
-          true,
-          "IDEMPOTENCY_KEY_REUSE"
-        );
-      }
-
-      if (existing.status === "completed") {
-        if (existing.response?.body?.data) {
-          return {
-            replayed: true,
-            body: existing.response.body.data as QuickLogResponseDTO,
-          };
-        }
-        throw new AppError(
-          "Stored idempotent meal response is missing",
-          500,
-          true,
-          "IDEMPOTENCY_RESPONSE_MISSING"
-        );
-      }
-
-      const isExpired = !existing.lockedUntil || existing.lockedUntil <= now;
-      if (!isExpired) {
-        throw new AppError(
-          "Meal quick-log request is already in progress",
-          409,
-          true,
-          "IDEMPOTENCY_REQUEST_IN_PROGRESS"
-        );
-      }
-
-      // Atomic compare-and-set reclaim assigning a fresh ownership token.
-      const reclaimed = await IdempotencyRecord.findOneAndUpdate(
-        {
-          _id: existing._id,
-          user: userId,
-          key: idempotencyKey,
-          status: "in_progress",
-          requestHash,
-          lockedUntil: existing.lockedUntil ?? null,
-          ownerToken: existing.ownerToken ?? null,
-        },
-        {
-          $set: {
-            lockedUntil,
-            ownerToken,
-            expiresAt,
-          },
-        },
-        { new: true }
-      );
-
-      if (reclaimed) {
-        return {
-          replayed: false,
-          lease: {
-            recordId: reclaimed._id as mongoose.Types.ObjectId,
-            idempotencyKey,
-            ownerToken,
-          },
-        };
-      }
-
-      // Re-check if the prior owner completed the request during our reclaim race.
-      const afterCas = await IdempotencyRecord.findOne({
-        user: userId,
-        key: idempotencyKey,
-      });
-      if (afterCas) {
-        if (afterCas.requestHash !== requestHash) {
-          throw new AppError(
-            "Idempotency key reused for a different meal request",
-            409,
-            true,
-            "IDEMPOTENCY_KEY_REUSE"
-          );
-        }
-        if (afterCas.status === "completed" && afterCas.response?.body?.data) {
-          return {
-            replayed: true,
-            body: afterCas.response.body.data as QuickLogResponseDTO,
-          };
-        }
-      }
-
-      throw new AppError(
-        "Meal quick-log request is already in progress",
-        409,
-        true,
-        "IDEMPOTENCY_REQUEST_IN_PROGRESS"
-      );
-    }
-  }
-
-  throw new AppError("Idempotency conflict while logging meal", 409, true, "IDEMPOTENCY_CONFLICT");
-}
-
-async function completeQuickLogIdempotencyLease(params: {
-  userId: string;
-  lease: QuickLogIdempotencyLease;
-  responseData: QuickLogResponseDTO;
-  session: mongoose.ClientSession;
-}): Promise<void> {
-  const result = await IdempotencyRecord.updateOne(
-    {
-      _id: params.lease.recordId,
-      user: params.userId,
-      key: params.lease.idempotencyKey,
-      status: "in_progress",
-      ownerToken: params.lease.ownerToken,
-    },
-    {
-      $set: {
-        status: "completed",
-        lockedUntil: null,
-        response: {
-          statusCode: 201,
-          body: {
-            success: true,
-            data: serializeQuickLogResponse(params.responseData),
-          },
-        },
-      },
-    },
-    { session: params.session }
-  );
-
-  if (result.matchedCount !== 1) {
-    throw new AppError(
-      "Idempotency ownership lost before meal quick-log could commit",
-      409,
-      true,
-      "IDEMPOTENCY_LEASE_LOST"
-    );
-  }
-}
-
-async function releaseQuickLogIdempotencyLease(
-  userId: string,
-  lease: QuickLogIdempotencyLease
-): Promise<void> {
-  await IdempotencyRecord.deleteOne({
-    _id: lease.recordId,
-    user: userId,
-    key: lease.idempotencyKey,
-    status: "in_progress",
-    ownerToken: lease.ownerToken,
-  }).catch(() => undefined);
 }
 
 const ZERO_MACROS = (): MacroValuesDTO => ({
@@ -355,27 +128,7 @@ function addMacros(target: MacroValuesDTO, add: MacroValuesDTO): MacroValuesDTO 
 }
 
 function toFoodReferenceDTO(food: IFood): FoodReferenceDTO {
-  return {
-    _id: (food._id as mongoose.Types.ObjectId).toString(),
-    name: food.name,
-    aliases: Array.isArray(food.aliases) ? food.aliases : [],
-    category: food.category || "",
-    baseQuantity: food.baseQuantity,
-    baseUnit: food.baseUnit,
-    servings: Array.isArray(food.servings)
-      ? food.servings.map((s) => ({
-          unit: s.unit,
-          quantity: s.quantity,
-          equivalent: s.equivalent,
-        }))
-      : [],
-    perBaseNutrition: {
-      calories: food.calories,
-      protein: food.protein,
-      carbs: food.carbs,
-      fat: food.fat,
-    },
-  };
+  return toFoodCatalogSnapshotDTO(food);
 }
 
 function buildFoodLookupMaps(foods: IFood[]): {
@@ -494,7 +247,10 @@ function buildTemplateDTO(
 }
 
 class MealTemplateService {
-  private async resolveStrictFoodItems(items: MealItemInput[]): Promise<
+  private async resolveStrictFoodItems(
+    items: MealItemInput[],
+    options: { checkFingerprints?: boolean } = {}
+  ): Promise<
     Array<{
       food: IFood;
       quantity: number;
@@ -523,8 +279,11 @@ class MealTemplateService {
       unit: string;
       macros: MacroValuesDTO;
     }> = [];
+    const conflicts: FoodCatalogConflictDTO[] = [];
+    let firstCalcError: { statusCode: number; code: string; message: string } | null = null;
 
-    for (const item of items) {
+    for (let itemIndex = 0; itemIndex < items.length; itemIndex += 1) {
+      const item = items[itemIndex];
       const unit = item.unit.trim();
       const food = item.foodId
         ? byId.get(item.foodId)
@@ -534,20 +293,100 @@ class MealTemplateService {
 
       if (!food) {
         const label = item.foodName || item.foodId || "item";
+        conflicts.push({
+          itemIndex,
+          foodId: item.foodId ?? null,
+          foodName: label,
+          reason: "unavailable_food",
+          message: `Food "${label}" is unavailable in the food catalog and cannot be saved or logged.`,
+          expectedSnapshot: item.catalogSnapshot ?? null,
+          currentFood: null,
+        });
+        continue;
+      }
+
+      if (options.checkFingerprints && item.catalogSnapshot?.fingerprint) {
+        const currentFingerprint = buildFoodCatalogFingerprint(food);
+        if (item.catalogSnapshot.fingerprint !== currentFingerprint) {
+          conflicts.push({
+            itemIndex,
+            foodId: String(food._id),
+            foodName: food.name,
+            reason: "catalog_changed",
+            message: `Catalog nutrition or unit metadata changed for "${food.name}".`,
+            expectedSnapshot: item.catalogSnapshot,
+            currentFood: toFoodReferenceDTO(food),
+          });
+          continue;
+        }
+      }
+
+      try {
+        const macros = foodService.calculateMacrosForFood(food, item.quantity, unit);
+        resolved.push({
+          food,
+          quantity: item.quantity,
+          unit,
+          macros,
+        });
+      } catch (calcErr) {
+        if (calcErr instanceof AppError) {
+          const code = calcErr.code || "INVALID_QUANTITY_OR_UNIT";
+          if (!firstCalcError) {
+            firstCalcError = {
+              statusCode: calcErr.statusCode,
+              code,
+              message: calcErr.message,
+            };
+          }
+          conflicts.push({
+            itemIndex,
+            foodId: String(food._id),
+            foodName: food.name,
+            reason:
+              code === "FOOD_NUTRITION_UNAVAILABLE"
+                ? "unavailable_food"
+                : "incompatible_unit",
+            message: calcErr.message,
+            expectedSnapshot: item.catalogSnapshot ?? null,
+            currentFood: toFoodReferenceDTO(food),
+          });
+        } else {
+          throw calcErr;
+        }
+      }
+    }
+
+    if (conflicts.length > 0) {
+      const missingFoodConflict = conflicts.find(
+        (c) => c.reason === "unavailable_food" && c.currentFood === null
+      );
+      const hasCatalogChanged = conflicts.some((c) => c.reason === "catalog_changed");
+
+      if (missingFoodConflict) {
+        throw new AppError(missingFoodConflict.message, 404, true, "FOOD_NOT_AVAILABLE", {
+          conflicts,
+        });
+      }
+
+      if (hasCatalogChanged) {
+        const firstChanged = conflicts.find((c) => c.reason === "catalog_changed")!;
         throw new AppError(
-          `Food "${label}" is unavailable in the food catalog and cannot be saved or logged.`,
-          404,
+          `Nutrition values for "${firstChanged.foodName}" changed in the catalog. Please review before logging.`,
+          409,
           true,
-          "FOOD_NOT_AVAILABLE"
+          "FOOD_CATALOG_CHANGED",
+          { conflicts }
         );
       }
 
-      const macros = foodService.calculateMacrosForFood(food, item.quantity, unit);
-      resolved.push({
-        food,
-        quantity: item.quantity,
-        unit,
-        macros,
+      const fallbackError = firstCalcError ?? {
+        statusCode: 400,
+        code: "INVALID_QUANTITY_OR_UNIT",
+        message: conflicts[0].message,
+      };
+      throw new AppError(fallbackError.message, fallbackError.statusCode, true, fallbackError.code, {
+        conflicts,
       });
     }
 
@@ -853,34 +692,47 @@ class MealTemplateService {
     }
   ): Promise<{ body: QuickLogResponseDTO; replayed: boolean }> {
     const trimmedRequestId = input.clientRequestId?.trim() || "";
-    const requestHash = trimmedRequestId
-      ? hashContext({
-          date: input.date,
-          mealCategory: input.mealCategory ?? null,
-          items: input.items,
+    const leaseResult = trimmedRequestId
+      ? await acquireIdempotencyLease<{ success: true; data: QuickLogResponseDTO }>({
+          userId,
+          keyPrefix: "meal-log",
+          clientRequestId: trimmedRequestId,
+          payloadForHash: {
+            date: input.date,
+            mealCategory: input.mealCategory ?? null,
+            items: input.items.map((item) => ({
+              foodId: item.foodId ?? null,
+              foodName: item.foodName ?? null,
+              quantity: item.quantity,
+              unit: item.unit,
+              catalogSnapshot: item.catalogSnapshot ?? null,
+            })),
+          },
+          messages: {
+            reuse: "Idempotency key reused for a different meal request",
+            inProgress: "Meal quick-log request is already in progress",
+            leaseLost: "Idempotency ownership lost before meal quick-log could commit",
+          },
         })
       : null;
 
-    let lease: QuickLogIdempotencyLease | null = null;
-    if (trimmedRequestId && requestHash) {
-      const acquireResult = await acquireQuickLogIdempotencyLease(
-        userId,
-        trimmedRequestId,
-        requestHash
-      );
-      if (acquireResult.replayed) {
-        return {
-          body: acquireResult.body,
-          replayed: true,
-        };
-      }
-      lease = acquireResult.lease;
+    if (leaseResult?.replayed) {
+      return {
+        body: leaseResult.body.data,
+        replayed: true,
+      };
     }
 
+    const lease: IdempotencyLease | null =
+      leaseResult && !leaseResult.replayed ? leaseResult.lease : null;
     let uncertainCommitOutcome = false;
+
     try {
-      // Keep catalog resolution and macro calculation outside the transaction to minimize duration.
-      const resolved = await this.resolveStrictFoodItems(input.items);
+      // Keep catalog resolution, fingerprint verification, and macro calculation outside the
+      // transaction to minimize transaction duration and collect all item conflicts atomically.
+      const resolved = await this.resolveStrictFoodItems(input.items, {
+        checkFingerprints: true,
+      });
 
       // Generate stable mealGroupId and document _ids before the transaction callback so retries
       // reuse identical operation identities.
@@ -926,11 +778,13 @@ class MealTemplateService {
           };
 
           if (lease) {
-            await completeQuickLogIdempotencyLease({
+            await completeIdempotencyLease({
               userId,
               lease,
-              responseData: candidateResponse,
+              statusCode: 201,
+              body: { success: true, data: candidateResponse },
               session,
+              leaseLostMessage: "Idempotency ownership lost before meal quick-log could commit",
             });
           }
 
@@ -952,7 +806,7 @@ class MealTemplateService {
       return { body: responseData, replayed: false };
     } catch (error) {
       if (lease && !uncertainCommitOutcome) {
-        await releaseQuickLogIdempotencyLease(userId, lease);
+        await releaseIdempotencyLease({ userId, lease });
       }
       throw error;
     }

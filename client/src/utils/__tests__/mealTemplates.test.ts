@@ -2,6 +2,7 @@ import {
   computeMealItemsPreview,
   scaleMealItemQuantity,
   buildEditorInitialFromEntry,
+  resolveSubmissionClientRequestId,
 } from "../mealTemplates";
 import type { EditableMealItem } from "../../types/mealTemplate.types";
 
@@ -114,5 +115,38 @@ describe("mealTemplates utilities — deterministic scaling & preview", () => {
     expect(init.items).toHaveLength(1);
     expect(init.items[0].quantity).toBe(200);
     expect(init.items[0].unit).toBe("g");
+  });
+
+  it("reuses clientRequestId on identical retry and rotates when payload changes after prior submit", () => {
+    const initial = resolveSubmissionClientRequestId({
+      currentId: "req-initial-001",
+      previousSignature: null,
+      nextSignature: '{"qty":100}',
+    });
+    expect(initial).toEqual({
+      clientRequestId: "req-initial-001",
+      nextSignature: '{"qty":100}',
+      rotated: false,
+    });
+
+    const retrySame = resolveSubmissionClientRequestId({
+      currentId: initial.clientRequestId,
+      previousSignature: initial.nextSignature,
+      nextSignature: '{"qty":100}',
+    });
+    expect(retrySame).toEqual({
+      clientRequestId: "req-initial-001",
+      nextSignature: '{"qty":100}',
+      rotated: false,
+    });
+
+    const edited = resolveSubmissionClientRequestId({
+      currentId: initial.clientRequestId,
+      previousSignature: initial.nextSignature,
+      nextSignature: '{"qty":200}',
+    });
+    expect(edited.rotated).toBe(true);
+    expect(edited.clientRequestId).not.toBe("req-initial-001");
+    expect(edited.nextSignature).toBe('{"qty":200}');
   });
 });

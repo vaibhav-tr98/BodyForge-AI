@@ -13,6 +13,7 @@ import NutritionDayStatus from "../../models/NutritionDayStatus";
 import IdempotencyRecord from "../../models/IdempotencyRecord";
 import { nutritionRepository } from "../../repositories/nutrition.repository";
 import { nutritionDayStatusRepository } from "../../repositories/nutritionDayStatus.repository";
+import { buildFoodCatalogFingerprint } from "../../services/food.service";
 import { hashContext } from "../../utils/hashContext";
 import { env } from "../../config/env";
 
@@ -661,7 +662,13 @@ describe("Meal Templates, Favorites, Recent Meals & Quick Log API (MongoDB Repli
       const requestHash = hashContext({
         date: payload.date,
         mealCategory: payload.mealCategory,
-        items: payload.items,
+        items: payload.items.map((item) => ({
+          foodId: item.foodId,
+          foodName: null,
+          quantity: item.quantity,
+          unit: item.unit,
+          catalogSnapshot: null,
+        })),
       });
 
       const staleOwnerToken = "stale-owner-token-0001";
@@ -726,7 +733,13 @@ describe("Meal Templates, Favorites, Recent Meals & Quick Log API (MongoDB Repli
         requestHash: hashContext({
           date: legacyPayload.date,
           mealCategory: legacyPayload.mealCategory,
-          items: legacyPayload.items,
+          items: legacyPayload.items.map((item) => ({
+            foodId: item.foodId,
+            foodName: null,
+            quantity: item.quantity,
+            unit: item.unit,
+            catalogSnapshot: null,
+          })),
         }),
         status: "in_progress",
         lockedUntil: new Date(Date.now() - 60_000),
@@ -1054,6 +1067,122 @@ describe("Meal Templates, Favorites, Recent Meals & Quick Log API (MongoDB Repli
       expect(replayRes.status).toBe(200);
       expect(replayRes.body.data.mealGroupId).toBe(capturedMealGroupId);
       expect(await NutritionEntry.countDocuments({ user: userId, date: committedDate })).toBe(1);
+    });
+
+    it("enforces catalog fingerprint validation, collects multiple conflicts atomically, and succeeds with valid snapshots", async () => {
+      const { userId, token } = await createIsolatedUser();
+      const date = "2026-12-10";
+      const riceDoc = await Food.findById(riceId);
+      const curdDoc = await Food.findById(curdId);
+      expect(riceDoc).not.toBeNull();
+      expect(curdDoc).not.toBeNull();
+
+      const validRiceSnapshot = {
+        fingerprint: buildFoodCatalogFingerprint(riceDoc!),
+        foodName: riceDoc!.name,
+        baseQuantity: riceDoc!.baseQuantity,
+        baseUnit: riceDoc!.baseUnit,
+        calories: riceDoc!.calories,
+        protein: riceDoc!.protein,
+        carbs: riceDoc!.carbs,
+        fat: riceDoc!.fat,
+        servings: riceDoc!.servings || [],
+      };
+      const staleCurdSnapshot = {
+        fingerprint: "v1|100|g|99|3.5|4.7|3.3|",
+        foodName: curdDoc!.name,
+        baseQuantity: curdDoc!.baseQuantity,
+        baseUnit: curdDoc!.baseUnit,
+        calories: 99,
+        protein: 3.5,
+        carbs: 4.7,
+        fat: 3.3,
+        servings: curdDoc!.servings || [],
+      };
+
+      // Single fingerprint mismatch -> 409 FOOD_CATALOG_CHANGED, zero entries written, lease released.
+      const mismatchRes = await request(app)
+        .post("/api/nutrition/quick-log")
+        .set("Authorization", `Bearer ${token}`)
+        .send({
+          date,
+          mealCategory: "snack",
+          clientRequestId: "ql-fp-mismatch-0001",
+          items: [
+            { foodId: riceId, quantity: 100, unit: "g", catalogSnapshot: validRiceSnapshot },
+            { foodId: curdId, quantity: 100, unit: "g", catalogSnapshot: staleCurdSnapshot },
+          ],
+        });
+      expect(mismatchRes.status).toBe(409);
+      expect(mismatchRes.body.code).toBe("FOOD_CATALOG_CHANGED");
+      expect(mismatchRes.body.details.conflicts).toHaveLength(1);
+      expect(mismatchRes.body.details.conflicts[0].reason).toBe("catalog_changed");
+      expect(mismatchRes.body.details.conflicts[0].currentFood.fingerprint).toBe(
+        buildFoodCatalogFingerprint(curdDoc!)
+      );
+      expect(await NutritionEntry.countDocuments({ user: userId, date })).toBe(0);
+      expect(
+        await IdempotencyRecord.countDocuments({
+          user: userId,
+          key: "meal-log:ql-fp-mismatch-0001",
+        })
+      ).toBe(0);
+
+      // Multiple conflicts (catalog_changed + unavailable_food) are collected together atomically.
+      const multiConflictRes = await request(app)
+        .post("/api/nutrition/quick-log")
+        .set("Authorization", `Bearer ${token}`)
+        .send({
+          date,
+          mealCategory: "lunch",
+          clientRequestId: "ql-multi-conflict-01",
+          items: [
+            { foodId: curdId, quantity: 100, unit: "g", catalogSnapshot: staleCurdSnapshot },
+            { foodId: deletedFoodId, foodName: "Temp Protein Bar", quantity: 50, unit: "g" },
+          ],
+        });
+      expect(multiConflictRes.status).toBe(404);
+      expect(multiConflictRes.body.code).toBe("FOOD_NOT_AVAILABLE");
+      expect(multiConflictRes.body.details.conflicts.map((c: { reason: string }) => c.reason)).toEqual([
+        "catalog_changed",
+        "unavailable_food",
+      ]);
+      expect(await NutritionEntry.countDocuments({ user: userId, date })).toBe(0);
+      expect(
+        await IdempotencyRecord.countDocuments({
+          user: userId,
+          key: "meal-log:ql-multi-conflict-01",
+        })
+      ).toBe(0);
+
+      // Quick log with valid snapshots succeeds transactionally and replays cleanly.
+      const validCurdSnapshot = {
+        ...staleCurdSnapshot,
+        calories: curdDoc!.calories,
+        fingerprint: buildFoodCatalogFingerprint(curdDoc!),
+      };
+      const okPayload = {
+        date,
+        mealCategory: "lunch",
+        clientRequestId: "ql-fp-valid-000001",
+        items: [
+          { foodId: riceId, quantity: 150, unit: "g", catalogSnapshot: validRiceSnapshot },
+          { foodId: curdId, quantity: 100, unit: "g", catalogSnapshot: validCurdSnapshot },
+        ],
+      };
+      const ok1 = await request(app)
+        .post("/api/nutrition/quick-log")
+        .set("Authorization", `Bearer ${token}`)
+        .send(okPayload);
+      expect(ok1.status).toBe(201);
+      expect(ok1.body.data.entries).toHaveLength(2);
+      const ok2 = await request(app)
+        .post("/api/nutrition/quick-log")
+        .set("Authorization", `Bearer ${token}`)
+        .send(okPayload);
+      expect(ok2.status).toBe(200);
+      expect(ok2.body.data).toEqual(ok1.body.data);
+      expect(await NutritionEntry.countDocuments({ user: userId, date })).toBe(2);
     });
   });
 });

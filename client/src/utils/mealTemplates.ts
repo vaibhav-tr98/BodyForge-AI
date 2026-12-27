@@ -208,3 +208,26 @@ export function generateClientRequestId(): string {
   }
   return `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
+
+/**
+ * Reuses the current idempotency key when retrying an identical payload, and
+ * rotates to a fresh key whenever the user edits the request after a prior attempt.
+ */
+export function resolveSubmissionClientRequestId(params: {
+  currentId: string;
+  previousSignature: string | null;
+  nextSignature: string;
+}): { clientRequestId: string; nextSignature: string; rotated: boolean } {
+  if (params.previousSignature !== null && params.previousSignature !== params.nextSignature) {
+    return {
+      clientRequestId: generateClientRequestId(),
+      nextSignature: params.nextSignature,
+      rotated: true,
+    };
+  }
+  return {
+    clientRequestId: params.currentId,
+    nextSignature: params.nextSignature,
+    rotated: false,
+  };
+}

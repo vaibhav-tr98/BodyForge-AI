@@ -60,9 +60,15 @@ export const errorMiddleware: ErrorRequestHandler = (err, req, res, next) => {
   }
 
   if (err instanceof AppError) {
+    const exposeDetails =
+      err.name === "AppError" &&
+      typeof err.details === "object" &&
+      err.details !== null;
     res.status(err.statusCode).json({
       success: false,
       message: err.message,
+      ...(err.code ? { code: err.code } : {}),
+      ...(exposeDetails ? { details: err.details } : {}),
     });
     return;
   }

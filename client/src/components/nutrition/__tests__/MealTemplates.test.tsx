@@ -42,7 +42,12 @@ jest.mock("@tanstack/react-query", () => ({
       return { data: mockTemplatesData, isLoading: false, isError: false, refetch: jest.fn() };
     }
     if (keyStr.includes("recent-meals")) {
-      return { data: mockRecentData, isLoading: false, isError: false, refetch: jest.fn() };
+      return {
+        data: mockRecentData ? { meals: mockRecentData, isCachedFallback: false } : undefined,
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      };
     }
     return { data: undefined, isLoading: false, isError: false, refetch: jest.fn() };
   },

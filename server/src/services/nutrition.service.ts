@@ -6,9 +6,22 @@ import { AppError } from "../errors/AppError";
 import { workoutRecommendationService } from "./workoutRecommendation.service";
 import { userRepository } from "../repositories/user.repository";
 
-import { foodService } from "./food.service";
+import {
+  buildFoodCatalogFingerprint,
+  foodService,
+  toFoodCatalogSnapshotDTO,
+} from "./food.service";
 import { catalogReadinessService } from "./catalogReadiness.service";
 import { nutritionTargetService } from "./nutritionTarget.service";
+import {
+  acquireIdempotencyLease,
+  completeIdempotencyLease,
+  isUnknownTransactionCommitResult,
+  releaseIdempotencyLease,
+  type IdempotencyLease,
+} from "../utils/idempotency";
+import { MealCategory } from "../models/MealTemplate";
+import mongoose from "mongoose";
 import { AIProvider, classifyGeminiError } from "./aiProvider.service";
 import { normalizeGeminiError } from "../utils/geminiError";
 import { DateEngine } from "../utils/dateEngine";
@@ -19,33 +32,243 @@ import { createFoodRecognitionTask } from "./prompts/foodRecognition.prompt";
 import { foodRecognitionMatchingService } from "./foodRecognitionMatching.service";
 import { MealImageAnalysisResponseDTO } from "../types/foodRecognition.types";
 
+export interface CatalogSnapshotInput {
+  fingerprint?: string;
+  foodName?: string;
+  baseQuantity?: number;
+  baseUnit?: string;
+  calories?: number;
+  protein?: number;
+  carbs?: number;
+  fat?: number;
+  servings?: Array<{ unit: string; quantity: number; equivalent: number }>;
+}
+
+export interface AddNutritionEntryInput extends Partial<INutritionEntry> {
+  clientRequestId?: string;
+  catalogSnapshot?: CatalogSnapshotInput;
+  mealCategory?: MealCategory;
+}
+
 class NutritionService {
-  async addEntry(userId: string, data: Partial<INutritionEntry>): Promise<INutritionEntry> {
+  async addEntryWithIdempotency(
+    userId: string,
+    data: AddNutritionEntryInput,
+    headerIdempotencyKey?: string
+  ): Promise<{ entry: INutritionEntry; replayed: boolean }> {
     if (!data.foodName || data.quantity === undefined || !data.unit) {
-      throw new AppError("foodName, quantity, and unit are required", 400);
+      throw new AppError(
+        "foodName, quantity, and unit are required",
+        400,
+        true,
+        "INVALID_QUANTITY_OR_UNIT"
+      );
     }
 
     if (typeof data.quantity !== "number" || !Number.isFinite(data.quantity) || data.quantity <= 0) {
-      throw new AppError("Quantity must be a positive finite number", 400);
+      throw new AppError(
+        "Quantity must be a positive finite number",
+        400,
+        true,
+        "INVALID_QUANTITY_OR_UNIT"
+      );
     }
 
-    const calculatedMacros = await foodService.calculateMacros(data.foodName, data.quantity, data.unit);
+    const effectiveRequestId =
+      (typeof data.clientRequestId === "string" && data.clientRequestId.trim()) ||
+      (typeof headerIdempotencyKey === "string" && headerIdempotencyKey.trim()) ||
+      undefined;
 
-    const createdEntry = await nutritionRepository.create({
-      ...data,
-      user: userId as any,
-      calories: calculatedMacros.calories,
-      protein: calculatedMacros.protein,
-      carbs: calculatedMacros.carbs,
-      fat: calculatedMacros.fat
-    });
+    const leaseResult = effectiveRequestId
+      ? await acquireIdempotencyLease<{ success: true; data: INutritionEntry }>({
+          userId,
+          keyPrefix: "nutrition-entry",
+          clientRequestId: effectiveRequestId,
+          payloadForHash: {
+            date: data.date,
+            foodId: data.foodId ? String(data.foodId) : null,
+            foodName: data.foodName,
+            quantity: data.quantity,
+            unit: data.unit,
+            mealCategory: data.mealCategory ?? null,
+            catalogSnapshot: data.catalogSnapshot ?? null,
+          },
+        })
+      : null;
 
-    const entryDate = createdEntry.date || data.date;
-    if (entryDate) {
-      await nutritionDayStatusRepository.downgradeCompleteToPartial(userId, entryDate);
+    if (leaseResult?.replayed) {
+      return { entry: leaseResult.body.data, replayed: true };
     }
 
-    return createdEntry;
+    const lease: IdempotencyLease | null =
+      leaseResult && !leaseResult.replayed ? leaseResult.lease : null;
+    let uncertainCommitOutcome = false;
+
+    try {
+      const requestedFoodId = data.foodId ? String(data.foodId) : undefined;
+      let calculatedMacros: { calories: number; protein: number; carbs: number; fat: number };
+      let canonicalFoodName = data.foodName;
+      let canonicalFoodId: mongoose.Types.ObjectId | undefined;
+
+      if (requestedFoodId || data.catalogSnapshot?.fingerprint) {
+        const food = requestedFoodId
+          ? await foodService.getFoodById(requestedFoodId)
+          : await foodService.getFoodByName(data.foodName);
+
+        if (!food) {
+          throw new AppError(
+            `Food "${data.foodName}" is no longer available in the food catalog.`,
+            404,
+            true,
+            "FOOD_NOT_AVAILABLE",
+            {
+              conflicts: [
+                {
+                  itemIndex: 0,
+                  foodId: requestedFoodId ?? null,
+                  foodName: data.foodName,
+                  reason: "unavailable_food",
+                  message: `Food "${data.foodName}" is no longer available in the catalog.`,
+                  expectedSnapshot: data.catalogSnapshot ?? null,
+                  currentFood: null,
+                },
+              ],
+            }
+          );
+        }
+
+        const currentFingerprint = buildFoodCatalogFingerprint(food);
+        if (
+          data.catalogSnapshot?.fingerprint &&
+          data.catalogSnapshot.fingerprint !== currentFingerprint
+        ) {
+          throw new AppError(
+            `Nutrition values for "${food.name}" changed in the catalog. Please review before saving.`,
+            409,
+            true,
+            "FOOD_CATALOG_CHANGED",
+            {
+              conflicts: [
+                {
+                  itemIndex: 0,
+                  foodId: String(food._id),
+                  foodName: food.name,
+                  reason: "catalog_changed",
+                  message: `Catalog nutrition or unit metadata changed for "${food.name}".`,
+                  expectedSnapshot: data.catalogSnapshot,
+                  currentFood: toFoodCatalogSnapshotDTO(food),
+                },
+              ],
+            }
+          );
+        }
+
+        try {
+          calculatedMacros = foodService.calculateMacrosForFood(food, data.quantity, data.unit);
+        } catch (calcErr) {
+          if (calcErr instanceof AppError) {
+            throw new AppError(
+              calcErr.message,
+              calcErr.statusCode,
+              true,
+              calcErr.code || "INVALID_QUANTITY_OR_UNIT",
+              {
+                conflicts: [
+                  {
+                    itemIndex: 0,
+                    foodId: String(food._id),
+                    foodName: food.name,
+                    reason:
+                      calcErr.code === "FOOD_NUTRITION_UNAVAILABLE"
+                        ? "unavailable_food"
+                        : "incompatible_unit",
+                    message: calcErr.message,
+                    expectedSnapshot: data.catalogSnapshot ?? null,
+                    currentFood: toFoodCatalogSnapshotDTO(food),
+                  },
+                ],
+              }
+            );
+          }
+          throw calcErr;
+        }
+
+        canonicalFoodName = food.name;
+        canonicalFoodId = new mongoose.Types.ObjectId(String(food._id));
+      } else {
+        calculatedMacros = await foodService.calculateMacros(data.foodName, data.quantity, data.unit);
+      }
+
+      // Pre-generate entry _id outside the transaction callback so retries keep stable identity.
+      // Explicitly ignore client-supplied macros, user, or internal fields.
+      const entryDoc: Partial<INutritionEntry> = {
+        _id: new mongoose.Types.ObjectId(),
+        user: userId as any,
+        date: data.date,
+        foodName: canonicalFoodName,
+        quantity: data.quantity,
+        unit: data.unit,
+        ...(canonicalFoodId ? { foodId: canonicalFoodId } : {}),
+        ...(data.mealCategory ? { mealCategory: data.mealCategory } : {}),
+        calories: calculatedMacros.calories,
+        protein: calculatedMacros.protein,
+        carbs: calculatedMacros.carbs,
+        fat: calculatedMacros.fat,
+      };
+
+      const session = await mongoose.startSession();
+      let createdEntry: INutritionEntry | null = null;
+      try {
+        await session.withTransaction(async () => {
+          const saved = await nutritionRepository.create(entryDoc, { session });
+
+          const entryDate = saved.date || data.date;
+          if (entryDate) {
+            await nutritionDayStatusRepository.downgradeCompleteToPartial(
+              userId,
+              entryDate,
+              { session }
+            );
+          }
+
+          if (lease) {
+            await completeIdempotencyLease({
+              userId,
+              lease,
+              statusCode: 201,
+              body: { success: true, data: saved },
+              session,
+              leaseLostMessage: "Idempotency ownership lost before nutrition entry could commit",
+            });
+          }
+
+          createdEntry = saved;
+        });
+      } catch (txError) {
+        if (isUnknownTransactionCommitResult(txError)) {
+          uncertainCommitOutcome = true;
+        }
+        throw txError;
+      } finally {
+        await session.endSession();
+      }
+
+      if (!createdEntry) {
+        throw new AppError("Failed to persist nutrition entry transaction", 500);
+      }
+
+      return { entry: createdEntry, replayed: false };
+    } catch (error) {
+      if (lease && !uncertainCommitOutcome) {
+        await releaseIdempotencyLease({ userId, lease });
+      }
+      throw error;
+    }
+  }
+
+  async addEntry(userId: string, data: Partial<INutritionEntry>): Promise<INutritionEntry> {
+    const { entry } = await this.addEntryWithIdempotency(userId, data);
+    return entry;
   }
 
   async getEntriesByDate(userId: string, date: string): Promise<INutritionEntry[]> {

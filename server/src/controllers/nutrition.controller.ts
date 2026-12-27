@@ -40,10 +40,14 @@ class NutritionController {
     try {
       const userId = getAuthenticatedUserId(req, res);
       if (!userId) return;
-      
-      const entry = await nutritionService.addEntry(userId, req.body);
-      
-      res.status(201).json({
+
+      const { entry, replayed } = await nutritionService.addEntryWithIdempotency(
+        userId,
+        req.body,
+        req.header("Idempotency-Key")
+      );
+
+      res.status(replayed ? 200 : 201).json({
         success: true,
         data: entry,
       });

@@ -1,7 +1,7 @@
-import React, { useState, useId } from "react";
+import React, { useState, useId, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import { ChevronLeft, ChevronRight, PieChart, Search, Edit2, Trash2, Plus, Info, AlertTriangle, Target, Activity, CheckCircle2, Clock, BookmarkPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, PieChart, Search, Edit2, Trash2, Plus, Info, AlertTriangle, Target, Activity, CheckCircle2, Clock, BookmarkPlus, WifiOff } from "lucide-react";
 import {
   getNutritionEntries,
   getTodayOverview,
@@ -20,7 +20,22 @@ import {
   buildEditorInitialFromEntry,
   buildEditorInitialFromRecentMeal,
   buildEditorInitialFromTemplate,
+  generateClientRequestId,
+  resolveSubmissionClientRequestId,
 } from "../utils/mealTemplates";
+import { nutritionFoodToCatalogSnapshot } from "../utils/foodCatalogFingerprint";
+import {
+  enqueueCreateNutritionEntry,
+  getNutritionOutboxSnapshot,
+  isTransientNutritionNetworkError,
+} from "../lib/nutritionOutbox";
+import {
+  cacheDayNutritionForUser,
+  cacheFoodsForUser,
+  loadNutritionOfflineCache,
+  searchCachedFoodsForUser,
+} from "../lib/nutritionOfflineCache";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import NaturalLanguageLogger from "../components/nutrition/NaturalLanguageLogger";
 import MealImageLogger from "../components/nutrition/MealImageLogger";
 import NutritionTrendsChart from "../components/nutrition/NutritionTrendsChart";
@@ -28,13 +43,66 @@ import SavedMealTemplatesSection from "../components/nutrition/SavedMealTemplate
 import RecentMealsSection from "../components/nutrition/RecentMealsSection";
 import MealTemplateEditor from "../components/nutrition/MealTemplateEditor";
 import MealQuickLogModal from "../components/nutrition/MealQuickLogModal";
+import NutritionOutboxPanel from "../components/nutrition/NutritionOutboxPanel";
+import NutritionConflictReviewModal from "../components/nutrition/NutritionConflictReviewModal";
 import { NutritionAnalysisSection } from "../components/dashboard/NutritionAnalysisSection";
-import type { NutritionEntry, NutritionFood, NutritionTrackingStatus, UpdateNutritionEntryRequest } from "../types";
-import type {
-  EditableMealItem,
-  MealCategory,
-  MealTemplateEditorInitial,
+import type { CreateNutritionEntryRequest, NutritionEntry, NutritionFood, NutritionTrackingStatus, UpdateNutritionEntryRequest } from "../types";
+import {
+  MEAL_CATEGORIES,
+  MEAL_CATEGORY_LABELS,
+  type EditableMealItem,
+  type MealCategory,
+  type MealTemplateEditorInitial,
 } from "../types/mealTemplate.types";
+import type { NutritionOutboxRecord } from "../types/nutritionOutbox.types";
+
+function isNavigatorOnline(): boolean {
+  return typeof navigator === "undefined" || typeof navigator.onLine !== "boolean"
+    ? true
+    : navigator.onLine;
+}
+
+function NutritionOfflineBanner() {
+  const isOnline = useOnlineStatus();
+  if (isOnline) return null;
+  return (
+    <div
+      data-testid="nutrition-offline-banner"
+      role="status"
+      className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-900"
+    >
+      <WifiOff size={16} className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
+      <p className="min-w-0 break-words leading-snug">
+        You are offline — showing cached data. Individual foods and cached meal templates can still be saved locally and will sync automatically when you reconnect.
+      </p>
+    </div>
+  );
+}
+
+function OfflineFoodSearchHint({ hasResults }: { hasResults: boolean }) {
+  const isOnline = useOnlineStatus();
+  if (isOnline) return null;
+  return (
+    <div className="border-b border-[#E5E7EB] bg-amber-50 px-4 py-2 text-[11px] font-semibold text-amber-900">
+      {hasResults
+        ? "Offline — searching cached foods only."
+        : "Food unavailable offline. Only previously cached foods can be selected without internet."}
+    </div>
+  );
+}
+
+function OfflineImageNote() {
+  const isOnline = useOnlineStatus();
+  if (isOnline) return null;
+  return (
+    <p
+      data-testid="meal-image-offline-note"
+      className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900"
+    >
+      AI meal image recognition requires an internet connection.
+    </p>
+  );
+}
 
 function MacroBar({ label, consumed, target, color }: { label: string, consumed: number, target?: number, color: string }) {
   const percentage = target && target > 0 ? Math.min(100, Math.round((consumed / target) * 100)) : 0;
@@ -69,16 +137,22 @@ export default function NutritionPage() {
     mealCategory?: MealCategory | null;
     items: EditableMealItem[];
   } | null>(null);
+  const [reviewingOutboxItem, setReviewingOutboxItem] = useState<NutritionOutboxRecord | null>(null);
+  const [isQueueingOffline, setIsQueueingOffline] = useState(false);
+  const [manualClientRequestId, setManualClientRequestId] = useState(() => generateClientRequestId());
+  const lastManualSignatureRef = useRef<string | null>(null);
 
   const foodNameId = useId();
   const quantityId = useId();
   const unitId = useId();
+  const mealCategoryId = useId();
 
   // Form state
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFood, setSelectedFood] = useState<NutritionFood | null>(null);
   const [quantity, setQuantity] = useState(100);
   const [unit, setUnit] = useState("g");
+  const [mealCategory, setMealCategory] = useState<MealCategory | "">("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [quantityError, setQuantityError] = useState("");
 
@@ -90,20 +164,113 @@ export default function NutritionPage() {
 
   const { data: overview, isLoading: loadingOverview, isError: errorOverview, refetch: refetchOverview } = useQuery({
     queryKey: ["nutrition", "today-overview", date],
-    queryFn: () => getTodayOverview(date),
+    networkMode: "always",
+    queryFn: async () => {
+      const userId = getNutritionOutboxSnapshot().userId;
+      if (!isNavigatorOnline() && userId) {
+        const cached = await loadNutritionOfflineCache(userId);
+        if (cached.days[date]?.overview) return cached.days[date].overview!;
+      }
+      try {
+        const res = await getTodayOverview(date);
+        if (userId) {
+          void cacheDayNutritionForUser(userId, date, { overview: res });
+        }
+        return res;
+      } catch (err) {
+        if (isTransientNutritionNetworkError(err) && userId) {
+          const cached = await loadNutritionOfflineCache(userId);
+          if (cached.days[date]?.overview) return cached.days[date].overview!;
+        }
+        throw err;
+      }
+    },
   });
 
   const { data: entries, isLoading: loadingEntries, isError: errorEntries, refetch: refetchEntries } = useQuery({
     queryKey: ["nutrition", "entries", date],
-    queryFn: () => getNutritionEntries(date),
+    networkMode: "always",
+    queryFn: async () => {
+      const userId = getNutritionOutboxSnapshot().userId;
+      if (!isNavigatorOnline() && userId) {
+        const cached = await loadNutritionOfflineCache(userId);
+        if (cached.days[date]?.entries) return cached.days[date].entries!;
+        return [];
+      }
+      try {
+        const res = await getNutritionEntries(date);
+        if (userId) {
+          void cacheDayNutritionForUser(userId, date, { entries: res });
+        }
+        return res;
+      } catch (err) {
+        if (isTransientNutritionNetworkError(err) && userId) {
+          const cached = await loadNutritionOfflineCache(userId);
+          if (cached.days[date]?.entries) return cached.days[date].entries!;
+        }
+        throw err;
+      }
+    },
   });
 
   const { data: foodResults, isError: foodSearchIsError, error: foodSearchError } = useQuery({
     queryKey: ["nutrition", "foods", "search", searchQuery],
-    queryFn: () => searchFoods(searchQuery),
+    networkMode: "always",
+    queryFn: async () => {
+      const userId = getNutritionOutboxSnapshot().userId;
+      if (!isNavigatorOnline()) {
+        return userId ? searchCachedFoodsForUser(userId, searchQuery) : [];
+      }
+      try {
+        const results = await searchFoods(searchQuery);
+        if (userId && results.length > 0) {
+          void cacheFoodsForUser(userId, results);
+        }
+        return results;
+      } catch (err) {
+        if (isTransientNutritionNetworkError(err) && userId) {
+          return searchCachedFoodsForUser(userId, searchQuery);
+        }
+        throw err;
+      }
+    },
     enabled: searchQuery.trim().length > 0 && isDropdownOpen,
     retry: 0,
   });
+
+  const enqueueManualOffline = async (
+    payload: CreateNutritionEntryRequest,
+    previewMacros: { calories: number; protein: number; carbs: number; fat: number } | null
+  ) => {
+    const userId = getNutritionOutboxSnapshot().userId;
+    if (!userId) {
+      toast.error("Sign in online once before saving entries offline.");
+      return;
+    }
+    setIsQueueingOffline(true);
+    try {
+      await enqueueCreateNutritionEntry({
+        userId,
+        date: payload.date,
+        ...(payload.clientRequestId ? { clientRequestId: payload.clientRequestId } : {}),
+        item: {
+          ...(payload.foodId ? { foodId: payload.foodId } : {}),
+          foodName: payload.foodName,
+          quantity: payload.quantity,
+          unit: payload.unit,
+          ...(payload.mealCategory ? { mealCategory: payload.mealCategory } : {}),
+          ...(payload.catalogSnapshot ? { catalogSnapshot: payload.catalogSnapshot } : {}),
+          previewMacros,
+        },
+      });
+      toast.success("Saved locally — waiting for network");
+      resetForm();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save entry offline.");
+    } finally {
+      setIsQueueingOffline(false);
+    }
+  };
 
   const addMutation = useMutation({
     mutationFn: createNutritionEntry,
@@ -112,7 +279,11 @@ export default function NutritionPage() {
       syncNutritionCachesAfterEntryMutation(queryClient, [created?.date || date]);
       resetForm();
     },
-    onError: (err) => {
+    onError: (err, variables) => {
+      if (isTransientNutritionNetworkError(err) && getNutritionOutboxSnapshot().userId) {
+        void enqueueManualOffline(variables, preview);
+        return;
+      }
       toast.error(getErrorMessage(err));
     },
   });
@@ -168,10 +339,13 @@ export default function NutritionPage() {
     setSelectedFood(null);
     setQuantity(100);
     setUnit("g");
+    setMealCategory("");
     setEditingEntry(null);
     setIsFormOpen(false);
     setIsDropdownOpen(false);
     setQuantityError("");
+    setManualClientRequestId(generateClientRequestId());
+    lastManualSignatureRef.current = null;
   };
 
   const handleEdit = (entry: NutritionEntry) => {
@@ -180,6 +354,7 @@ export default function NutritionPage() {
     setSelectedFood(null);
     setQuantity(entry.quantity);
     setUnit(entry.unit);
+    setMealCategory(entry.mealCategory ?? "");
     setIsFormOpen(true);
     setIsDropdownOpen(false);
     setQuantityError("");
@@ -220,17 +395,58 @@ export default function NutritionPage() {
     }
     setQuantityError("");
 
-    const data = {
+    const data: CreateNutritionEntryRequest = {
       date,
       foodName: searchQuery.trim(),
       quantity,
       unit: unit.trim(),
+      ...(mealCategory ? { mealCategory } : {}),
     };
 
     if (editingEntry) {
-      updateMutation.mutate({ id: editingEntry._id, data });
+      updateMutation.mutate({
+        id: editingEntry._id,
+        data: {
+          date: data.date,
+          foodName: data.foodName,
+          quantity: data.quantity,
+          unit: data.unit,
+        },
+      });
     } else {
-      addMutation.mutate(data);
+      const catalogSnapshot = selectedFood
+        ? nutritionFoodToCatalogSnapshot(selectedFood)
+        : undefined;
+      const nextSignature = JSON.stringify({
+        date: data.date,
+        foodId: selectedFood?._id ?? null,
+        foodName: data.foodName,
+        quantity: data.quantity,
+        unit: data.unit,
+        mealCategory: data.mealCategory ?? null,
+        fingerprint: catalogSnapshot?.fingerprint ?? null,
+      });
+      const resolvedId = resolveSubmissionClientRequestId({
+        currentId: manualClientRequestId,
+        previousSignature: lastManualSignatureRef.current,
+        nextSignature,
+      });
+      lastManualSignatureRef.current = resolvedId.nextSignature;
+      if (resolvedId.rotated) {
+        setManualClientRequestId(resolvedId.clientRequestId);
+      }
+
+      const createPayload: CreateNutritionEntryRequest = {
+        ...data,
+        ...(selectedFood?._id ? { foodId: selectedFood._id } : {}),
+        ...(catalogSnapshot ? { catalogSnapshot } : {}),
+        clientRequestId: resolvedId.clientRequestId,
+      };
+      if (!isNavigatorOnline()) {
+        void enqueueManualOffline(createPayload, preview);
+        return;
+      }
+      addMutation.mutate(createPayload);
     }
   };
 
@@ -310,6 +526,9 @@ export default function NutritionPage() {
           </button>
         </div>
       </header>
+
+      {/* Offline Status Banner */}
+      <NutritionOfflineBanner />
 
       {/* Global Errors */}
       {(errorOverview || errorEntries) && (
@@ -476,6 +695,14 @@ export default function NutritionPage() {
               </h2>
             </div>
 
+            {/* Pending & Conflict Offline Entries */}
+            <div className="mb-4">
+              <NutritionOutboxPanel
+                selectedDate={date}
+                onReviewItem={(record) => setReviewingOutboxItem(record)}
+              />
+            </div>
+
             {/* Manual Entry Form */}
             {isFormOpen && (
               <form onSubmit={handleSubmit} className="mb-6 bg-[#FFFFFF] p-5 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-visible z-20">
@@ -508,6 +735,7 @@ export default function NutritionPage() {
 
                     {isDropdownOpen && searchQuery.trim().length > 0 && (foodResults || foodSearchIsError) && (
                       <div className="absolute z-50 mt-1 w-full bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl shadow-xl overflow-hidden">
+                        <OfflineFoodSearchHint hasResults={Boolean(foodResults && foodResults.length > 0)} />
                         {foodSearchIsError ? (
                           <div className="px-4 py-3 text-xs text-red-600 font-medium" role="alert">
                             {getErrorMessage(foodSearchError)}
@@ -530,7 +758,9 @@ export default function NutritionPage() {
                             ))}
                           </ul>
                         ) : (
-                          <div className="px-4 py-4 text-sm text-[#6B7280] text-center font-medium">No foods found.</div>
+                          <div className="px-4 py-4 text-sm text-[#6B7280] text-center font-medium">
+                            {isNavigatorOnline() ? "No foods found." : "Food unavailable offline."}
+                          </div>
                         )}
                       </div>
                     )}
@@ -563,6 +793,27 @@ export default function NutritionPage() {
                       placeholder="e.g. g, piece"
                     />
                   </div>
+
+                  {!editingEntry && (
+                    <div className="sm:col-span-12">
+                      <label htmlFor={mealCategoryId} className="block text-sm font-bold text-[#111827] mb-1.5">
+                        Meal Category (Optional)
+                      </label>
+                      <select
+                        id={mealCategoryId}
+                        value={mealCategory}
+                        onChange={(e) => setMealCategory(e.target.value as MealCategory | "")}
+                        className="w-full sm:w-64 bg-[#F7F8FA] border border-[#E5E7EB] rounded-xl px-4 py-2.5 text-[#111827] font-medium focus:outline-none focus:border-cyan-500 focus:bg-[#FFFFFF] transition min-h-[44px]"
+                      >
+                        <option value="">Unspecified</option>
+                        {MEAL_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {MEAL_CATEGORY_LABELS[cat]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 {preview && (
@@ -596,11 +847,11 @@ export default function NutritionPage() {
                     Cancel
                   </button>
                   <button
-                    disabled={addMutation.isPending || updateMutation.isPending || !!quantityError}
+                    disabled={addMutation.isPending || updateMutation.isPending || isQueueingOffline || !!quantityError}
                     type="submit"
                     className="bg-cyan-600 hover:bg-cyan-700 text-white px-6 py-2.5 rounded-xl font-bold transition disabled:opacity-50 min-h-[44px] flex items-center justify-center min-w-[120px]"
                   >
-                    {(addMutation.isPending || updateMutation.isPending) ? (
+                    {(addMutation.isPending || updateMutation.isPending || isQueueingOffline) ? (
                       <div className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin" />
                     ) : (editingEntry ? "Save Changes" : "Save Entry")}
                   </button>
@@ -682,7 +933,10 @@ export default function NutritionPage() {
           {/* Right Column - Quick Log & Goals */}
         <div className="md:col-span-5 lg:col-span-4 space-y-6 md:sticky md:top-6 min-w-0">
           <NaturalLanguageLogger date={date} />
-          <MealImageLogger date={date} />
+          <div>
+            <OfflineImageNote />
+            <MealImageLogger date={date} />
+          </div>
 
           {!isFormOpen && (
             <button
@@ -724,6 +978,13 @@ export default function NutritionPage() {
           mealCategory={quickLogTarget.mealCategory}
           initialItems={quickLogTarget.items}
           onClose={() => setQuickLogTarget(null)}
+        />
+      )}
+
+      {reviewingOutboxItem && (
+        <NutritionConflictReviewModal
+          record={reviewingOutboxItem}
+          onClose={() => setReviewingOutboxItem(null)}
         />
       )}
     </div>

@@ -331,3 +331,24 @@ All endpoints require `Authorization: Bearer <token>` and `apiMethodLimiter`, en
 - `DELETE /api/nutrition/meal-templates/:id` — deletes an owned template without affecting historical logs.
 - `GET /api/nutrition/recent-meals` — bounded (`limit` `1`–`30`, default `10`) deduplicated list derived from real `NutritionEntry` records, preserving immutable logged totals and reporting live food availability/scaling metadata.
 - `POST /api/nutrition/quick-log` — logs `1`–`30` edited/scaled items for `date` (`YYYY-MM-DD`) and optional `mealCategory`. Supports optional `clientRequestId` (`IdempotencyRecord` replay returns `200` with original entries; mismatched payload returns `409`). Rejects unavailable/incompatible foods before writing, inserts new entries sharing a fresh `mealGroupId`, and downgrades a `complete` day status to `partial`.
+
+---
+
+## Offline-First Nutrition Sync & Idempotency Contract (M4.3)
+
+Both `POST /api/nutrition` and `POST /api/nutrition/quick-log` share the hardened [`server/src/utils/idempotency.ts`](../server/src/utils/idempotency.ts) (`ownerToken` fencing, pre-reclaim `requestHash` validation, 3-attempt CAS loop, `ClientSession` propagation, and `UnknownTransactionCommitResult` lease retention) and deterministic catalog fingerprinting (`v1|baseQuantity|baseUnit|calories|protein|carbs|fat|sortedServings`):
+
+- **`POST /api/nutrition`:** Accepts optional `foodId`, `mealCategory`, `clientRequestId` (8–100 chars; also accepts `Idempotency-Key` header as fallback), and `catalogSnapshot` (non-authoritative preview metadata with `fingerprint`). Client-submitted macros (`calories`, `protein`, `carbs`, `fat`) and user IDs are strictly ignored and recalculated via `FoodService.calculateMacrosForFood()`. Entry creation, day-status downgrade (`complete` → `partial`), and fenced idempotency completion execute inside one MongoDB transaction (`session.withTransaction()`). Returns `201` on fresh create and `200` with the canonical `NutritionEntry` on idempotent replay.
+- **`POST /api/nutrition/quick-log`:** Accepts optional `catalogSnapshot` per item in `items[]`. Validates **all** items and checks fingerprints **outside** the transaction prior to insertion, returning **all** detected conflicts together in `details.conflicts[]` (never inserting partial meal groups and releasing the fenced idempotency lease on failure). Inserts entries, downgrades day status, and completes the fenced idempotency lease inside one MongoDB transaction (`session.withTransaction()`), including when `clientRequestId` is omitted.
+- **Food reference DTOs:** `meal-templates` and `recent-meals` include deterministic `fingerprint` on each embedded `food` object so clients can detect catalog drift on offline sync.
+- **Machine-readable error codes & `details.conflicts[]`:**
+  - `404 FOOD_NOT_AVAILABLE` (`reason: "unavailable_food"`) — deleted or unavailable catalog food; client marks `needs_review`.
+  - `409 FOOD_CATALOG_CHANGED` (`reason: "catalog_changed"`) — `catalogSnapshot.fingerprint` differs from current catalog; `details.conflicts[]` includes `expectedSnapshot` and `currentFood` (with current `fingerprint`); client marks `needs_review`.
+  - `400 INVALID_QUANTITY_OR_UNIT` (`reason: "incompatible_unit"`) — invalid quantity or incompatible unit; client marks `needs_review`.
+  - `422 FOOD_NUTRITION_UNAVAILABLE` — catalog item lacks finite nutritional values; client marks `needs_review`.
+  - `409 IDEMPOTENCY_KEY_REUSE` — same `clientRequestId` reused with a different request payload (checked before replay or expired-lease reclamation); client marks `needs_review`.
+  - `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` — active 30s lease held by another concurrent request; client retries after short backoff.
+  - `409 IDEMPOTENCY_LEASE_LOST` — ownership token no longer matched at transaction commit; transaction rolls back completely without overwriting the newer owner's record.
+  - `408` / `429` (respects `Retry-After`) / `5xx` / network error — client enters `retry_wait` with bounded exponential backoff + jitter.
+  - `401` — client pauses synchronization (`authRequired = true`) while preserving pending entries.
+  - Plain `AppError` instances expose `code` and `details` in JSON error responses (`error.middleware.ts`); specialized subclasses such as `VisionError` keep internal `details` suppressed.

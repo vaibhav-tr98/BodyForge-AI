@@ -1,4 +1,5 @@
 import type { DeterministicMacroPreview, MealImageFoodCandidate, NutritionEntry } from "./index";
+import type { CatalogSnapshotPayload } from "./nutritionOutbox.types";
 
 export const MEAL_CATEGORIES = [
   "breakfast",
@@ -80,6 +81,7 @@ export interface MealItemInput {
   foodName?: string;
   quantity: number;
   unit: string;
+  catalogSnapshot?: CatalogSnapshotPayload;
 }
 
 export interface CreateMealTemplateRequest {

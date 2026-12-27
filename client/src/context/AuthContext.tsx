@@ -32,6 +32,13 @@ const AuthContext = createContext<AuthContextType | null>(null);
 // ── Provider ────────────────────────────────────────────────────────────────────
 
 const TOKEN_KEY = "token";
+const LAST_VERIFIED_USER_ID_KEY = "bodyforge:last-verified-user-id";
+
+function getLastVerifiedUserId(): string | null {
+  if (typeof localStorage === "undefined") return null;
+  const raw = localStorage.getItem(LAST_VERIFIED_USER_ID_KEY);
+  return raw && raw.trim() ? raw.trim() : null;
+}
 
 function shouldInvalidateSessionOnError(error: unknown): boolean {
   if (axios.isAxiosError(error) && error.response) {
@@ -51,9 +58,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const syncUser = useCallback(async (nextUser: User | null) => {
     currentUserIdRef.current = nextUser?.id ?? null;
+    if (typeof localStorage !== "undefined") {
+      if (nextUser?.id) {
+        localStorage.setItem(LAST_VERIFIED_USER_ID_KEY, nextUser.id);
+      } else {
+        localStorage.removeItem(LAST_VERIFIED_USER_ID_KEY);
+      }
+    }
     setUser(nextUser);
     const { setSyncUserId } = await import("../lib/syncQueue");
     setSyncUserId(nextUser?.id ?? null);
+    await import("../lib/nutritionOutbox")
+      .then((m) => m.setNutritionSyncUserId(nextUser?.id ?? null, { canSync: Boolean(nextUser?.id) }))
+      .catch(() => undefined);
   }, []);
 
   const clearAuth = useCallback(async () => {
@@ -61,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     currentUserIdRef.current = null;
     if (typeof localStorage !== "undefined") {
       localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(LAST_VERIFIED_USER_ID_KEY);
     }
     setUser(null);
     setHasValidTokenFallback(false);
@@ -71,6 +89,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await clearUserQueue(prevUserId).catch(() => undefined);
     }
     setSyncUserId(null);
+    // Pause and hide User A's nutrition outbox without deleting durable pending entries.
+    await import("../lib/nutritionOutbox")
+      .then((m) => m.setNutritionSyncUserId(null, { canSync: false }))
+      .catch(() => undefined);
   }, []);
 
   const resetCacheForNewSession = useCallback(async () => {
@@ -143,6 +165,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       queryClient.clear();
       clearBodyForgeCache().catch(() => undefined);
       import("../lib/syncQueue").then((m) => m.setSyncUserId(null)).catch(() => undefined);
+      import("../lib/nutritionOutbox")
+        .then((m) => m.setNutritionSyncUserId(null, { canSync: false }))
+        .catch(() => undefined);
       return;
     }
 
@@ -157,8 +182,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (shouldInvalidateSessionOnError(error)) {
           await clearAuth();
         } else {
-          // Only retain offline token session when unreachable/transient server error
+          // Only retain offline token session when unreachable/transient server error.
+          // Hydrate nutrition outbox/cache in read-only/queued mode (canSync: false) until verified online.
           setHasValidTokenFallback(true);
+          const lastUserId = getLastVerifiedUserId();
+          if (lastUserId) {
+            await import("../lib/nutritionOutbox")
+              .then((m) => m.setNutritionSyncUserId(lastUserId, { canSync: false }))
+              .catch(() => undefined);
+          }
         }
       })
       .finally(() => {

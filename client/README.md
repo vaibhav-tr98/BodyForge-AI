@@ -59,6 +59,16 @@ If you are developing a production application, we recommend updating the config
 - **Offline behavior:** `src/lib/syncQueue.ts` remains strictly workout-session-only. Template management and quick-logging display an explicit non-blocking online requirement when offline instead of silently failing or creating a second offline queue.
 - **Historical immutability:** Quick-logging always creates new `NutritionEntry` snapshots with fresh `mealGroupId`. Editing or deleting templates or updating catalog foods never alters past nutrition logs; unavailable foods display explicit unknown states instead of `0`.
 
+## Offline-First Nutrition Logging & Synchronization (M4.3)
+
+- **Durable typed outbox (`src/lib/nutritionOutbox.ts`):** Persists schema-v1 nutrition mutations (`create_entry`, `quick_log_meal`) under per-user IndexedDB keys (`bodyforge:nutrition-outbox:v1:<userId>`) via `idb-keyval` **before** reporting `"Saved locally — waiting for network"`. All read-modify-write mutations and lease claims are serialized per user via `withOutboxWriteLock`. No JWT tokens or secrets are stored in the outbox.
+- **Per-user offline cache (`src/lib/nutritionOfflineCache.ts`):** Bounded per-user IndexedDB cache (`bodyforge:nutrition-cache:v1:<userId>`, capped at `100` foods, `50` templates, `20` recent meals, and `7` days) with a per-user write lock (`withCacheWriteLock`) so concurrent queries cannot clobber each other. Offline-capable queries use `networkMode: "always"` so TanStack Query resolves cached fallbacks while offline.
+- **Account isolation & logout:** Logout and `401`/`403`/`404` clear `token` and `bodyforge:last-verified-user-id`, hide User A's records from memory, and pause sync **without** deleting User A's durable IndexedDB outbox. Re-login recovers User A's queue; switching to User B never displays or syncs User A's entries. Offline app startup hydrates `lastVerifiedUserId` in read-only/queued mode (`canSync: false`) until `/api/users/me` succeeds online.
+- **Synchronization engine & conflict resolution:** Single-flight FIFO processor with Web Locks multi-tab exclusivity (`bodyforge-nutrition-sync-lock`), durable 30s per-record leases (`leaseOwner`/`leaseExpiresAt`), exponential backoff with bounded jitter, `Retry-After` handling for `429`, `401` pause, and M3 `subscribeToAppLifecycle` resume triggers. `NutritionOutboxPanel` displays grouped pending meals as one logical unit; `NutritionConflictReviewModal` compares old snapshots vs. current catalog values and assigns a fresh `clientRequestId` on intentional resubmission.
+- **Idempotency key safety:** Retrying the exact same manual entry or quick-log payload reuses `clientRequestId` for safe replay; editing any payload field after a prior attempt rotates to a fresh `clientRequestId` (`resolveSubmissionClientRequestId`).
+- **Online-only boundaries:** Template CRUD (create/edit/delete/favorite), editing or deleting existing logged nutrition entries, and AI meal image recognition remain explicitly online-only; cached templates and recent meals remain previewable and queueable offline.
+- **Retention & cleanup:** Synced records are pruned after `24h` or beyond `50` completed items. `queued`, `syncing`, `retry_wait`, and `needs_review` items are never deleted automatically.
+
 ```js
 export default defineConfig([
   globalIgnores(['dist']),

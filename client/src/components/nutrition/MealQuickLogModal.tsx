@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { AlertTriangle, Trash2, X, Zap } from "lucide-react";
@@ -9,10 +9,17 @@ import { getSupportedUnitsForCandidate } from "../../utils/nutritionPreview";
 import {
   computeMealItemsPreview,
   generateClientRequestId,
+  resolveSubmissionClientRequestId,
   scaleMealItemQuantity,
 } from "../../utils/mealTemplates";
 import { useBackOverlay } from "../../hooks/useBackOverlay";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
+import {
+  enqueueQuickLogMeal,
+  getNutritionOutboxSnapshot,
+  isTransientNutritionNetworkError,
+} from "../../lib/nutritionOutbox";
+import { candidateFoodToCatalogSnapshot } from "../../utils/foodCatalogFingerprint";
 import {
   MEAL_CATEGORY_LABELS,
   type EditableMealItem,
@@ -39,20 +46,77 @@ export default function MealQuickLogModal({
   const [items, setItems] = useState<EditableMealItem[]>(initialItems);
   const [activeScale, setActiveScale] = useState<number>(1);
   const [scaleWarnings, setScaleWarnings] = useState<string[]>([]);
-  const [clientRequestId] = useState<string>(() => generateClientRequestId());
+  const [clientRequestId, setClientRequestId] = useState<string>(() => generateClientRequestId());
+  const lastSubmittedSignatureRef = useRef<string | null>(null);
+  const [isQueueing, setIsQueueing] = useState<boolean>(false);
   const queryClient = useQueryClient();
   const isOnline = useOnlineStatus();
 
+  const buildQuickLogSignature = (snapshotItems: EditableMealItem[]) =>
+    JSON.stringify({
+      date,
+      mealCategory: mealCategory ?? null,
+      items: snapshotItems.map((item) => ({
+        foodId: item.foodId ?? null,
+        foodName: item.foodName,
+        quantity: item.quantity,
+        unit: item.unit.trim(),
+        fingerprint: item.food ? candidateFoodToCatalogSnapshot(item.food).fingerprint : null,
+      })),
+    });
+
+  const enqueueOffline = async (
+    requestIdToUse: string,
+    snapshotItems: EditableMealItem[] = items
+  ) => {
+    const userId = getNutritionOutboxSnapshot().userId;
+    if (!userId) {
+      toast.error("Sign in online once before saving meals offline.");
+      return;
+    }
+    setIsQueueing(true);
+    try {
+      const currentPreview = computeMealItemsPreview(snapshotItems);
+      const outboxItems = snapshotItems.map((item) => {
+        const previewEntry = currentPreview.perItem.find((p) => p.localId === item.localId);
+        return {
+          ...(item.foodId ? { foodId: item.foodId } : {}),
+          foodName: item.foodName,
+          quantity: item.quantity,
+          unit: item.unit.trim(),
+          ...(item.food ? { catalogSnapshot: candidateFoodToCatalogSnapshot(item.food) } : {}),
+          previewMacros: previewEntry?.preview ?? null,
+        };
+      });
+      await enqueueQuickLogMeal({
+        userId,
+        date,
+        label: title,
+        ...(mealCategory ? { mealCategory } : {}),
+        items: outboxItems,
+        previewTotals: currentPreview.totals,
+        clientRequestId: requestIdToUse,
+      });
+      toast.success("Saved locally — waiting for network");
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save meal offline.");
+    } finally {
+      setIsQueueing(false);
+    }
+  };
+
   const logMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (vars: { requestId: string; snapshotItems: EditableMealItem[] }) =>
       quickLogMeal({
         date,
         ...(mealCategory ? { mealCategory } : {}),
-        clientRequestId,
-        items: items.map((item) => ({
+        clientRequestId: vars.requestId,
+        items: vars.snapshotItems.map((item) => ({
           ...(item.foodId ? { foodId: item.foodId } : { foodName: item.foodName }),
           quantity: item.quantity,
           unit: item.unit.trim(),
+          ...(item.food ? { catalogSnapshot: candidateFoodToCatalogSnapshot(item.food) } : {}),
         })),
       }),
     onSuccess: (res) => {
@@ -62,14 +126,18 @@ export default function MealQuickLogModal({
       );
       onClose();
     },
-    onError: (err) => {
+    onError: (err, vars) => {
+      if (isTransientNutritionNetworkError(err) && getNutritionOutboxSnapshot().userId) {
+        void enqueueOffline(vars.requestId, vars.snapshotItems);
+        return;
+      }
       toast.error(getErrorMessage(err));
     },
   });
 
   useBackOverlay(true, onClose, {
     id: "meal-quick-log-modal",
-    canDismiss: () => !logMutation.isPending,
+    canDismiss: () => !logMutation.isPending && !isQueueing,
   });
 
   const previewResult = computeMealItemsPreview(items);
@@ -121,16 +189,28 @@ export default function MealQuickLogModal({
   };
 
   const handleConfirmLog = () => {
-    if (logMutation.isPending) return;
-    if (!isOnline) {
-      toast.error("Connect to the internet to log saved or recent meals.");
-      return;
-    }
+    if (logMutation.isPending || isQueueing) return;
     if (!previewResult.canSubmit) {
       toast.error("Remove unavailable items or fix invalid quantities before logging.");
       return;
     }
-    logMutation.mutate();
+    const snapshotItems = items.map((item) => ({ ...item }));
+    const nextSignature = buildQuickLogSignature(snapshotItems);
+    const resolvedId = resolveSubmissionClientRequestId({
+      currentId: clientRequestId,
+      previousSignature: lastSubmittedSignatureRef.current,
+      nextSignature,
+    });
+    lastSubmittedSignatureRef.current = resolvedId.nextSignature;
+    if (resolvedId.rotated) {
+      setClientRequestId(resolvedId.clientRequestId);
+    }
+
+    if (!isOnline) {
+      void enqueueOffline(resolvedId.clientRequestId, snapshotItems);
+      return;
+    }
+    logMutation.mutate({ requestId: resolvedId.clientRequestId, snapshotItems });
   };
 
   return (
@@ -320,7 +400,7 @@ export default function MealQuickLogModal({
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1">
           <button
             type="button"
-            disabled={logMutation.isPending}
+            disabled={logMutation.isPending || isQueueing}
             onClick={onClose}
             className="min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-4 py-2 text-sm font-bold text-[#374151] hover:bg-[#F1F3F5]"
           >
@@ -329,12 +409,18 @@ export default function MealQuickLogModal({
           <button
             type="button"
             data-testid="confirm-quick-log-button"
-            disabled={!previewResult.canSubmit || logMutation.isPending || !isOnline}
+            disabled={!previewResult.canSubmit || logMutation.isPending || isQueueing}
             onClick={handleConfirmLog}
             className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-600 px-5 py-2 text-sm font-bold text-white hover:bg-cyan-700 transition disabled:opacity-50"
           >
             <Zap size={16} aria-hidden="true" />
-            {logMutation.isPending ? "Logging..." : `Add to Log (${date})`}
+            {logMutation.isPending || isQueueing
+              ? isOnline
+                ? "Logging..."
+                : "Saving offline..."
+              : isOnline
+                ? `Add to Log (${date})`
+                : `Save Offline (${date})`}
           </button>
         </div>
       </div>

@@ -271,9 +271,23 @@ export interface WorkoutRecommendationResponse {
 
 export interface CreateNutritionEntryRequest {
   date: string;
+  foodId?: string;
   foodName: string;
   quantity: number;
   unit: string;
+  mealCategory?: "breakfast" | "lunch" | "dinner" | "snack" | "pre_workout" | "post_workout" | "other";
+  clientRequestId?: string;
+  catalogSnapshot?: {
+    fingerprint: string;
+    foodName: string;
+    baseQuantity: number;
+    baseUnit: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+    servings?: NutritionFoodServing[];
+  };
 }
 
 export interface UpdateNutritionEntryRequest {
@@ -346,6 +360,7 @@ export interface MealImageFoodCandidate {
     baseUnit: string;
     servings: NutritionFoodServing[];
     perBaseNutrition: DeterministicMacroPreview;
+    fingerprint?: string;
   };
   matchScore: number;
   matchConfidence: "high" | "medium" | "low";
@@ -415,6 +430,9 @@ export interface NutritionEntry {
   _id: string;
   user: string;
   date: string;
+  foodId?: string;
+  mealGroupId?: string;
+  mealCategory?: "breakfast" | "lunch" | "dinner" | "snack" | "pre_workout" | "post_workout" | "other";
   foodName: string;
   quantity: number;
   unit: string;
