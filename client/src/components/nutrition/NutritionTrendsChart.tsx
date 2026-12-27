@@ -263,7 +263,7 @@ export default function NutritionTrendsChart() {
       )}
 
       {/* Chart Canvas */}
-      <div className="h-64 sm:h-72 w-full">
+      <div className="relative h-64 sm:h-72 w-full min-w-0 overflow-hidden">
         {isLoading ? (
           <div className="flex h-full items-center justify-center animate-pulse">
             <div className="h-8 w-8 rounded-full border-b-2 border-t-2 border-cyan-600 animate-spin"></div>

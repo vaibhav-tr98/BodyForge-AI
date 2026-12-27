@@ -316,3 +316,18 @@ Creates a completed historical record (`entryMode: "manual_log"`, `recordingSour
 
 - `GET /api/activity-sessions` — owner-scoped paginated history sorted by `startedAt` descending. Supports optional `activityType`, `activitySlug`, `status` (`in_progress` | `completed` | `abandoned`), `from`, `to` (`YYYY-MM-DD` or ISO datetime with offset), `page`, `limit` (`1`–`100`).
 - `GET /api/activity-sessions/:id` — retrieves an owned session DTO (`404` if missing or owned by another user; `_id` and `__v` omitted).
+
+---
+
+## Nutrition Meal Templates, Favorites, Recent Meals & Quick Log (`/api/nutrition`)
+
+All endpoints require `Authorization: Bearer <token>` and `apiMethodLimiter`, enforce per-user ownership (returning `404` for missing or unowned template IDs), reject mass assignment via strict Zod schemas, and compute macros deterministically from the `Food` catalog without LLMs.
+
+- `GET /api/nutrition/meal-templates` — paginated list (`page`, `limit` `1`–`50`), optional `favoritesOnly=true|false` and `category` (`breakfast` | `lunch` | `dinner` | `snack` | `pre_workout` | `post_workout` | `other`). Returns live `totals` (`null` if any item is unavailable/incompatible), `knownTotals`, and `unavailableCount`.
+- `GET /api/nutrition/meal-templates/:id` — retrieves one owned template with live deterministic item previews.
+- `POST /api/nutrition/meal-templates` — creates a template (`name`, `category`, optional `isFavorite`, `items[]` `1`–`30` with `foodId` or exact `foodName` lookup, positive finite `quantity <= 10000`, `unit`). Validates catalog existence and unit compatibility.
+- `PATCH /api/nutrition/meal-templates/:id` — updates `name`, `category`, `isFavorite`, and/or `items` on an owned template. Never alters historical `NutritionEntry` records.
+- `PATCH /api/nutrition/meal-templates/:id/favorite` — lightweight boolean toggle `{ isFavorite: boolean }`.
+- `DELETE /api/nutrition/meal-templates/:id` — deletes an owned template without affecting historical logs.
+- `GET /api/nutrition/recent-meals` — bounded (`limit` `1`–`30`, default `10`) deduplicated list derived from real `NutritionEntry` records, preserving immutable logged totals and reporting live food availability/scaling metadata.
+- `POST /api/nutrition/quick-log` — logs `1`–`30` edited/scaled items for `date` (`YYYY-MM-DD`) and optional `mealCategory`. Supports optional `clientRequestId` (`IdempotencyRecord` replay returns `200` with original entries; mismatched payload returns `409`). Rejects unavailable/incompatible foods before writing, inserts new entries sharing a fresh `mealGroupId`, and downgrades a `complete` day status to `partial`.

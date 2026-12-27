@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { nutritionController } from "../controllers/nutrition.controller";
+import { mealTemplateController } from "../controllers/mealTemplate.controller";
 import { validateRequest } from "../middleware/validation.middleware";
 import { authenticate } from "../middleware/auth.middleware";
 import {
@@ -12,6 +13,16 @@ import {
   updateDayTrackingStatusSchema
 } from "../validation/nutrition.validation";
 import {
+  createMealTemplateSchema,
+  getRecentMealsSchema,
+  listMealTemplatesSchema,
+  mealTemplateIdParamSchema,
+  quickLogMealSchema,
+  toggleMealTemplateFavoriteSchema,
+  updateMealTemplateSchema,
+} from "../validation/mealTemplate.validation";
+import {
+  apiMethodLimiter,
   nutritionNlpLimiter,
   uploadLimiter,
 } from "../middleware/rateLimit.middleware";
@@ -37,6 +48,57 @@ router.post(
   handleImageSanitization,
   nutritionController.analyzeMealImage
 );
+
+// Reusable meal templates, favorites, recent meals & deterministic quick-log
+router.get(
+  "/meal-templates",
+  apiMethodLimiter,
+  validateRequest(listMealTemplatesSchema),
+  mealTemplateController.listTemplates
+);
+router.post(
+  "/meal-templates",
+  apiMethodLimiter,
+  validateRequest(createMealTemplateSchema),
+  mealTemplateController.createTemplate
+);
+router.get(
+  "/meal-templates/:id",
+  apiMethodLimiter,
+  validateRequest(mealTemplateIdParamSchema),
+  mealTemplateController.getTemplateById
+);
+router.patch(
+  "/meal-templates/:id",
+  apiMethodLimiter,
+  validateRequest(updateMealTemplateSchema),
+  mealTemplateController.updateTemplate
+);
+router.patch(
+  "/meal-templates/:id/favorite",
+  apiMethodLimiter,
+  validateRequest(toggleMealTemplateFavoriteSchema),
+  mealTemplateController.setFavorite
+);
+router.delete(
+  "/meal-templates/:id",
+  apiMethodLimiter,
+  validateRequest(mealTemplateIdParamSchema),
+  mealTemplateController.deleteTemplate
+);
+router.get(
+  "/recent-meals",
+  apiMethodLimiter,
+  validateRequest(getRecentMealsSchema),
+  mealTemplateController.getRecentMeals
+);
+router.post(
+  "/quick-log",
+  apiMethodLimiter,
+  validateRequest(quickLogMealSchema),
+  mealTemplateController.quickLogMeal
+);
+
 router.post("/", validateRequest(createNutritionEntrySchema), nutritionController.addEntry);
 router.get("/today-overview", validateRequest(getNutritionByDateSchema), nutritionController.getTodayOverview);
 router.put("/day-status", validateRequest(updateDayTrackingStatusSchema), nutritionController.setDayTrackingStatus);

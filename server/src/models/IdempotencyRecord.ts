@@ -4,6 +4,7 @@ export interface IIdempotencyRecord extends Document {
   user: Types.ObjectId;
   key: string;
   requestHash: string;
+  ownerToken?: string;
   status: "in_progress" | "completed";
   response?: {
     statusCode: number;
@@ -18,6 +19,7 @@ const idempotencyRecordSchema = new Schema<IIdempotencyRecord>({
   user: { type: Schema.Types.ObjectId, ref: "User", required: true },
   key: { type: String, required: true },
   requestHash: { type: String, required: true },
+  ownerToken: { type: String, required: false },
   status: { type: String, enum: ["in_progress", "completed"], required: true },
   response: {
     statusCode: { type: Number },
