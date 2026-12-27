@@ -2786,28 +2786,25 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
     await page.goto("/nutrition", { waitUntil: "domcontentloaded" });
     await waitForPageSettled(page);
 
-    // 1. Online 429 Retry-After: 60 enqueues into retry_wait with NO immediate second burst POST.
+    // 1. Online 429 Retry-After: 60 enqueues into retry_wait with disabled cooldown controls and NO burst POST.
     await page.getByRole("button", { name: "Log Manually" }).click();
     await page.getByLabel("Food Name").fill("rice");
     await page.getByRole("button", { name: /White Rice, cooked/i }).click();
     await page.getByRole("button", { name: "Save Entry" }).click();
     await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Retry scheduled");
+    const retryBtn = page.locator('[data-testid^="outbox-retry-"]');
+    await expect(retryBtn).toBeDisabled();
+    await expect(retryBtn).toContainText(/Retry in \d+/);
+    await expect(page.getByTestId("outbox-sync-now-button")).toBeDisabled();
     await page.waitForTimeout(300);
     expect(postCount).toBe(1);
 
-    // 2. Manual retry hitting malformed 200 HTML transitions cleanly to needs_review (no infinite retry loop).
-    postMode = "malformed";
-    await page.getByRole("button", { name: "Retry" }).click();
-    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Needs your attention");
-    await expect(page.getByTestId("nutrition-outbox-panel")).not.toContainText("proxy error");
-    expect(postCount).toBe(2);
-
-    // 3. Discard inside conflict modal blocked by an active syncing lease keeps modal open & shows honest error.
-    await page.getByRole("button", { name: "Review & Fix" }).click();
-    await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeVisible();
-    await page.evaluate(async () => {
-      const updateOutbox = (mutate: (record: Record<string, unknown>) => void) =>
-        new Promise<void>((resolve, reject) => {
+    // 2. After cooldown deadline expires, Retry re-enables; malformed 200 HTML transitions cleanly to needs_review
+    //    with an error/attention toast (NOT "Saved locally — waiting for network").
+    const mutateOutboxInIdb = async (fn: (record: Record<string, unknown>) => void) => {
+      await page.evaluate(async (source) => {
+        const updater = new Function("record", source) as (record: Record<string, unknown>) => void;
+        await new Promise<void>((resolve, reject) => {
           const req = indexedDB.open("keyval-store");
           req.onerror = () => reject(req.error ?? new Error("Failed to open IDB"));
           req.onblocked = () => reject(new Error("IDB open blocked"));
@@ -2827,7 +2824,7 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
                     reject(new Error("Outbox record missing in IDB"));
                     return;
                   }
-                  mutate(val.records[0]);
+                  updater(val.records[0]);
                   store.put(val, "bodyforge:nutrition-outbox:v1:user-e2e-rem");
                 } catch (err) {
                   reject(err);
@@ -2851,65 +2848,67 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
             }
           };
         });
-      await updateOutbox((rec) => {
-        rec.status = "syncing";
-        rec.leaseOwner = "other-tab";
-        rec.leaseExpiresAt = Date.now() + 60_000;
-      });
+      }, `return (${fn.toString()})(record);`);
+    };
+
+    postMode = "malformed";
+    await mutateOutboxInIdb((rec) => {
+      rec.nextRetryAt = Date.now() - 1000;
     });
-    page.once("dialog", (dialog) => void dialog.accept());
-    await page.getByTestId("nutrition-conflict-review-modal").getByRole("button", { name: "Discard" }).click();
-    await expect(page.getByText(/currently syncing/i)).toBeVisible();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Needs your attention");
+    await expect(page.getByTestId("nutrition-outbox-panel")).not.toContainText("proxy error");
+    expect(postCount).toBe(2);
+
+    // 2b. Online malformed 200 HTML response shows invalid-response error toast (never waiting-for-network success).
+    await page.getByRole("button", { name: "Log Manually" }).click();
+    await page.getByLabel("Food Name").fill("rice");
+    await page.getByRole("button", { name: /White Rice, cooked/i }).click();
+    await page.getByRole("button", { name: "Save Entry" }).click();
+    await expect(
+      page.getByText("Server returned an invalid response. Please review this entry before retrying.")
+    ).toBeVisible();
+    await expect(page.getByText("Saved locally — waiting for network")).toHaveCount(0);
+    expect(postCount).toBe(3);
+
+    // 3. Discard AND Resubmit inside conflict modal blocked by an active syncing lease keep modal open with honest error.
+    await page.getByRole("button", { name: "Review & Fix" }).first().click();
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeVisible();
+    await mutateOutboxInIdb((rec) => {
+      rec.status = "syncing";
+      rec.leaseOwner = "other-tab";
+      rec.leaseExpiresAt = Date.now() + 60_000;
+    });
+    await page.getByTestId("conflict-resubmit-button").click();
+    await expect(page.getByText(/currently syncing/i).first()).toBeVisible();
     await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeVisible();
 
-    // 4. Outbox sync receiving 401 opts out of hard redirect, stays on /nutrition, and shows auth banner.
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByTestId("nutrition-conflict-review-modal").getByRole("button", { name: "Discard" }).click();
+    await expect(page.getByText(/currently syncing/i).first()).toBeVisible();
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeVisible();
+
+    // 4. Outbox sync receiving 401 opts out of hard redirect, shows auth banner with accessible Sign In Again link,
+    //    navigates to /login?reauth=1 WITHOUT bouncing to /dashboard, and preserves pending outbox entries.
     postMode = "401";
-    await page.evaluate(async () => {
-      await new Promise<void>((resolve, reject) => {
-        const req = indexedDB.open("keyval-store");
-        req.onerror = () => reject(req.error ?? new Error("Failed to open IDB"));
-        req.onsuccess = () => {
-          const db = req.result;
-          try {
-            const tx = db.transaction("keyval", "readwrite");
-            const store = tx.objectStore("keyval");
-            const getReq = store.get("bodyforge:nutrition-outbox:v1:user-e2e-rem");
-            getReq.onsuccess = () => {
-              try {
-                const val = getReq.result as
-                  | { version: number; userId: string; records: Array<Record<string, unknown>> }
-                  | undefined;
-                if (!val?.records?.length) {
-                  reject(new Error("Outbox record missing in IDB"));
-                  return;
-                }
-                val.records[0].status = "queued";
-                val.records[0].leaseOwner = null;
-                val.records[0].leaseExpiresAt = null;
-                store.put(val, "bodyforge:nutrition-outbox:v1:user-e2e-rem");
-              } catch (err) {
-                reject(err);
-              }
-            };
-            tx.oncomplete = () => {
-              db.close();
-              resolve();
-            };
-            tx.onerror = () => {
-              db.close();
-              reject(tx.error ?? new Error("IDB tx failed"));
-            };
-          } catch (err) {
-            db.close();
-            reject(err);
-          }
-        };
-      });
+    await mutateOutboxInIdb((rec) => {
+      rec.status = "queued";
+      rec.leaseOwner = null;
+      rec.leaseToken = null;
+      rec.leaseExpiresAt = null;
     });
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForPageSettled(page);
     await expect(page.getByTestId("outbox-auth-required-banner")).toBeVisible();
     expect(page.url()).toContain("/nutrition");
-    expect(postCount).toBe(3);
+    expect(postCount).toBe(4);
+
+    const reauthLink = page.getByTestId("outbox-reauth-button");
+    await expect(reauthLink).toBeVisible();
+    await expect(reauthLink).toHaveAttribute("href", "/login?reauth=1");
+    await reauthLink.click();
+    await expect(page).toHaveURL(/\/login\?reauth=1$/);
+    await expect(page.locator("#login-form")).toBeVisible();
   });
 });

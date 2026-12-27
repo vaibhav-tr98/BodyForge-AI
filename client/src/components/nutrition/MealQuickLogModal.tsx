@@ -99,11 +99,15 @@ export default function MealQuickLogModal({
         clientRequestId: requestIdToUse,
         ...(initialError !== undefined ? { initialError } : {}),
       });
-      toast.success(
-        queued.status === "retry_wait"
-          ? "Saved locally — retry scheduled automatically"
-          : "Saved locally — waiting for network"
-      );
+      if (queued.status === "needs_review") {
+        toast.error(
+          "Server returned an invalid response. Please review this entry before retrying."
+        );
+      } else if (queued.status === "retry_wait") {
+        toast.success("Saved locally — retry scheduled automatically");
+      } else {
+        toast.success("Saved locally — waiting for network");
+      }
       onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save meal offline.");

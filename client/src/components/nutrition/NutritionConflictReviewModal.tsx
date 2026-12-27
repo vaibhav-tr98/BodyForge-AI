@@ -236,12 +236,13 @@ export default function NutritionConflictReviewModal({
     if (isSubmitting || hasUnresolvedConflict) return;
     setIsSubmitting(true);
     try {
+      let submitted = false;
       if (record.operation === "create_entry") {
         const first = items[0];
         const preview = first.currentFood
           ? computeCandidateMacroPreview(first.currentFood, first.quantity, first.unit).preview
           : record.payload.item.previewMacros ?? null;
-        await resolveAndResubmitOutboxItem(record.id, {
+        submitted = await resolveAndResubmitOutboxItem(record.id, {
           operation: "create_entry",
           date: record.date,
           payload: {
@@ -287,7 +288,7 @@ export default function NutritionConflictReviewModal({
           };
         });
 
-        await resolveAndResubmitOutboxItem(record.id, {
+        submitted = await resolveAndResubmitOutboxItem(record.id, {
           operation: "quick_log_meal",
           date: record.date,
           payload: {
@@ -306,6 +307,11 @@ export default function NutritionConflictReviewModal({
               : null,
           },
         });
+      }
+
+      if (!submitted) {
+        toast.error("This entry is currently syncing. Wait for sync to finish and try again.");
+        return;
       }
 
       toast.success(

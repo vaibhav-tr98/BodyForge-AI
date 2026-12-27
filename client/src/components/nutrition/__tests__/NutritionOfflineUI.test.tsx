@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import NutritionOutboxPanel from "../NutritionOutboxPanel";
 import NutritionConflictReviewModal from "../NutritionConflictReviewModal";
 import type { NutritionOutboxRecord, NutritionOutboxSnapshot } from "../../../types/nutritionOutbox.types";
@@ -145,18 +146,71 @@ describe("NutritionOutboxPanel & NutritionConflictReviewModal", () => {
     };
   });
 
-  it("renders grouped pending meal, auth paused banner, and conflict actions clearly", () => {
+  it("renders grouped pending meal, auth paused banner with re-auth link, and conflict actions clearly", () => {
     const html = renderToStaticMarkup(
-      <NutritionOutboxPanel selectedDate="2026-12-20" onReviewItem={jest.fn()} />
+      <MemoryRouter>
+        <NutritionOutboxPanel selectedDate="2026-12-20" onReviewItem={jest.fn()} />
+      </MemoryRouter>
     );
 
     expect(html).toContain("Authentication required");
+    expect(html).toContain("Sign In Again");
+    expect(html).toContain('href="/login?reauth=1"');
     expect(html).toContain("Meal Group · 2 items");
     expect(html).toContain("Saved locally — waiting for network");
     expect(html).toContain("Post-workout meal");
     expect(html).toContain("Needs your attention");
     expect(html).toContain("Review &amp; Fix");
     expect(html).toContain("~525 kcal");
+  });
+
+  it("shows disabled cooldown countdown during active retry_wait and re-enables after expiry", () => {
+    mockIsOnline = true;
+    mockSnapshot = {
+      userId: "user-a",
+      canSync: true,
+      isSyncing: false,
+      authRequired: false,
+      records: [
+        {
+          ...groupedMealRecord,
+          id: "ob-retry-active",
+          status: "retry_wait",
+          attemptCount: 1,
+          nextRetryAt: Date.now() + 30_000,
+          lastErrorMessage: "Too many requests",
+        },
+      ],
+      pendingCount: 1,
+      retryWaitCount: 1,
+      needsReviewCount: 0,
+    };
+
+    const waitingHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <NutritionOutboxPanel selectedDate="2026-12-20" onReviewItem={jest.fn()} />
+      </MemoryRouter>
+    );
+    expect(waitingHtml).toMatch(/Retry in \d+s/);
+    expect(waitingHtml).toMatch(/data-testid="outbox-retry-ob-retry-active"[^>]*disabled=""/);
+    expect(waitingHtml).toMatch(/data-testid="outbox-sync-now-button"[^>]*disabled=""/);
+
+    mockSnapshot = {
+      ...mockSnapshot,
+      records: [
+        {
+          ...mockSnapshot.records[0],
+          nextRetryAt: Date.now() - 1_000,
+        },
+      ],
+    };
+    const readyHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <NutritionOutboxPanel selectedDate="2026-12-20" onReviewItem={jest.fn()} />
+      </MemoryRouter>
+    );
+    expect(readyHtml).not.toContain("Retry in ");
+    expect(readyHtml).toContain("Sync Now");
   });
 
   it("renders old vs current catalog values and blocks submit until conflict is resolved", () => {

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
   AlertTriangle,
@@ -46,6 +47,19 @@ const STATUS_BADGE_MAP: Record<
   },
 };
 
+function formatRetryRemaining(nextRetryAt: number | null, nowMs: number): string | null {
+  if (typeof nextRetryAt !== "number" || nextRetryAt <= nowMs) {
+    return null;
+  }
+  const totalSeconds = Math.ceil((nextRetryAt - nowMs) / 1000);
+  if (totalSeconds >= 60) {
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+  }
+  return `${totalSeconds}s`;
+}
+
 export default function NutritionOutboxPanel({
   selectedDate,
   onReviewItem,
@@ -53,6 +67,7 @@ export default function NutritionOutboxPanel({
   const outbox = useNutritionOutbox();
   const isOnline = useOnlineStatus();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const visibleRecords = outbox.records.filter(
     (r) => r.status !== "synced" && (r.date === selectedDate || r.status === "needs_review")
@@ -61,14 +76,45 @@ export default function NutritionOutboxPanel({
     (r) => r.status !== "synced" && r.date !== selectedDate && r.status !== "needs_review"
   ).length;
 
+  const nextActiveRetryAt = visibleRecords.reduce<number | null>((earliest, r) => {
+    if (r.status === "retry_wait" && typeof r.nextRetryAt === "number" && r.nextRetryAt > nowMs) {
+      return earliest === null || r.nextRetryAt < earliest ? r.nextRetryAt : earliest;
+    }
+    return earliest;
+  }, null);
+
+  useEffect(() => {
+    if (nextActiveRetryAt === null) return;
+    const delay = Math.min(1000, Math.max(50, nextActiveRetryAt - Date.now()));
+    const timer = setTimeout(() => {
+      setNowMs(Date.now());
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [nextActiveRetryAt, nowMs]);
+
   if (!outbox.authRequired && visibleRecords.length === 0 && otherDatePendingCount === 0) {
     return null;
   }
 
+  const hasRetryableItems = visibleRecords.some(
+    (r) => r.status === "queued" || r.status === "retry_wait"
+  );
+  const hasEligibleItems = visibleRecords.some(
+    (r) => r.status === "queued" || (r.status === "retry_wait" && (r.nextRetryAt ?? 0) <= nowMs)
+  );
+  const syncNowCooldownLabel =
+    !hasEligibleItems && nextActiveRetryAt !== null
+      ? formatRetryRemaining(nextActiveRetryAt, nowMs)
+      : null;
+
   const handleRetry = async (record: NutritionOutboxRecord) => {
     setBusyId(record.id);
     try {
-      await retryOutboxItem(record.id);
+      const started = await retryOutboxItem(record.id);
+      if (!started) {
+        setNowMs(Date.now());
+        toast.error("Retry is waiting for cooldown or active sync to finish.");
+      }
     } finally {
       setBusyId(null);
     }
@@ -99,7 +145,9 @@ export default function NutritionOutboxPanel({
   };
 
   const handleSyncAll = () => {
-    if (!isOnline || !outbox.canSync || outbox.authRequired || outbox.isSyncing) return;
+    if (!isOnline || !outbox.canSync || outbox.authRequired || outbox.isSyncing || !hasEligibleItems) {
+      return;
+    }
     void flushNutritionOutbox({ manual: true });
   };
 
@@ -113,12 +161,21 @@ export default function NutritionOutboxPanel({
         <div
           data-testid="outbox-auth-required-banner"
           role="alert"
-          className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900"
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900"
         >
-          <ShieldAlert size={16} className="mt-0.5 shrink-0 text-red-600" aria-hidden="true" />
-          <p className="min-w-0 break-words leading-snug">
-            Authentication required — pending nutrition entries are saved safely on this device. Sign in again to sync them.
-          </p>
+          <div className="flex min-w-0 flex-1 items-start gap-2">
+            <ShieldAlert size={16} className="mt-0.5 shrink-0 text-red-600" aria-hidden="true" />
+            <p className="min-w-0 break-words leading-snug">
+              Authentication required — pending nutrition entries are saved safely on this device. Sign in again to sync them.
+            </p>
+          </div>
+          <Link
+            to="/login?reauth=1"
+            data-testid="outbox-reauth-button"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-red-300 bg-white px-3.5 py-2 text-xs font-bold text-red-800 hover:bg-red-100 transition"
+          >
+            Sign In Again
+          </Link>
         </div>
       )}
 
@@ -137,11 +194,11 @@ export default function NutritionOutboxPanel({
             )}
           </div>
 
-          {isOnline && outbox.canSync && !outbox.authRequired && visibleRecords.some((r) => r.status === "queued" || r.status === "retry_wait") && (
+          {isOnline && outbox.canSync && !outbox.authRequired && hasRetryableItems && (
             <button
               type="button"
               data-testid="outbox-sync-now-button"
-              disabled={outbox.isSyncing}
+              disabled={outbox.isSyncing || !hasEligibleItems}
               onClick={handleSyncAll}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-bold text-cyan-800 hover:bg-cyan-100 transition disabled:opacity-50"
             >
@@ -150,7 +207,11 @@ export default function NutritionOutboxPanel({
                 className={outbox.isSyncing ? "animate-spin" : ""}
                 aria-hidden="true"
               />
-              {outbox.isSyncing ? "Syncing..." : "Sync Now"}
+              {outbox.isSyncing
+                ? "Syncing..."
+                : syncNowCooldownLabel
+                  ? `Retry in ${syncNowCooldownLabel}`
+                  : "Sync Now"}
             </button>
           )}
         </div>
@@ -159,6 +220,11 @@ export default function NutritionOutboxPanel({
       {visibleRecords.map((record) => {
         const badge = STATUS_BADGE_MAP[record.status === "synced" ? "queued" : record.status];
         const isBusy = busyId === record.id || record.status === "syncing";
+        const retryRemainingLabel =
+          record.status === "retry_wait"
+            ? formatRetryRemaining(record.nextRetryAt, nowMs)
+            : null;
+        const isRetryWaiting = retryRemainingLabel !== null;
         const isMealGroup = record.operation === "quick_log_meal";
         const title = isMealGroup ? record.payload.label : record.payload.item.foodName;
         const preview = isMealGroup
@@ -240,6 +306,7 @@ export default function NutritionOutboxPanel({
                   {record.status === "retry_wait" && record.attemptCount > 0
                     ? ` (Attempt ${record.attemptCount})`
                     : ""}
+                  {retryRemainingLabel ? ` · Eligible in ${retryRemainingLabel}.` : ""}
                 </p>
               </div>
             )}
@@ -262,12 +329,18 @@ export default function NutritionOutboxPanel({
                 <button
                   type="button"
                   data-testid={`outbox-retry-${record.id}`}
-                  disabled={isBusy || !isOnline || !outbox.canSync || outbox.authRequired}
+                  disabled={
+                    isBusy ||
+                    isRetryWaiting ||
+                    !isOnline ||
+                    !outbox.canSync ||
+                    outbox.authRequired
+                  }
                   onClick={() => void handleRetry(record)}
                   className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-cyan-200 bg-white px-3.5 py-2 text-xs font-bold text-cyan-800 hover:bg-cyan-50 transition disabled:opacity-50"
                 >
                   <RefreshCw size={14} aria-hidden="true" />
-                  Retry
+                  {retryRemainingLabel ? `Retry in ${retryRemainingLabel}` : "Retry"}
                 </button>
               )}
 
