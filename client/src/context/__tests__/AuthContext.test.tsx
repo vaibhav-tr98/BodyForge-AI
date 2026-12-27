@@ -44,6 +44,11 @@ jest.mock("../../lib/syncQueue", () => ({
 }));
 
 jest.mock("../../lib/nutritionOutbox", () => ({
+  getNutritionOutboxSnapshot: jest.fn(() => ({
+    userId: null,
+    canSync: false,
+    authRequired: false,
+  })),
   prepareNutritionOutboxAccountTransition: jest.fn(async () => undefined),
   setNutritionSyncUserId: jest.fn(async () => undefined),
 }));

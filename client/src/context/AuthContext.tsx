@@ -15,6 +15,7 @@ import { registerUnauthorizedHandler } from "../services/api";
 import { queryClient } from "../lib/queryClient";
 import { clearBodyForgeCache } from "../lib/queryPersister";
 import {
+  getNutritionOutboxSnapshot,
   prepareNutritionOutboxAccountTransition,
   setNutritionSyncUserId,
 } from "../lib/nutritionOutbox";
@@ -127,35 +128,105 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [clearAuth, syncUser]);
 
+  const restorePreviousNutritionSyncIfUnchanged = useCallback(
+    async (
+      prevUserId: string | null,
+      prevToken: string | null,
+      prevCanSync: boolean,
+      prevAuthRequired: boolean
+    ) => {
+      if (!prevUserId || !prevToken) return;
+      const activeToken =
+        typeof localStorage !== "undefined" ? localStorage.getItem(TOKEN_KEY) : null;
+      if (currentUserIdRef.current !== prevUserId || activeToken !== prevToken) {
+        return;
+      }
+      await setNutritionSyncUserId(prevUserId, {
+        canSync: prevCanSync,
+        ...(prevAuthRequired ? { authRequired: true } : {}),
+      }).catch(() => undefined);
+      const stillUnchangedToken =
+        typeof localStorage !== "undefined" ? localStorage.getItem(TOKEN_KEY) : null;
+      if (
+        currentUserIdRef.current === prevUserId &&
+        stillUnchangedToken === prevToken &&
+        typeof queryClient.invalidateQueries === "function"
+      ) {
+        await queryClient.invalidateQueries().catch(() => undefined);
+      }
+    },
+    []
+  );
+
   const login = useCallback(
     async (email: string, password: string) => {
+      const prevUserId = currentUserIdRef.current;
+      const prevToken =
+        typeof localStorage !== "undefined" ? localStorage.getItem(TOKEN_KEY) : null;
+      const prevSnapshot = getNutritionOutboxSnapshot();
+      const prevCanSync = prevSnapshot.userId === prevUserId ? prevSnapshot.canSync : false;
+      const prevAuthRequired =
+        prevSnapshot.userId === prevUserId ? prevSnapshot.authRequired : false;
+
       await prepareNutritionOutboxAccountTransition().catch(() => undefined);
       await resetCacheForNewSession();
-      const { user: userData, token } = await loginUser(email, password);
+      let userData: User;
+      let token: string;
+      try {
+        ({ user: userData, token } = await loginUser(email, password));
+      } catch (error) {
+        await restorePreviousNutritionSyncIfUnchanged(
+          prevUserId,
+          prevToken,
+          prevCanSync,
+          prevAuthRequired
+        );
+        throw error;
+      }
       // Ensure no outbox flush started while loginUser() awaited the network before replacing JWT.
       await prepareNutritionOutboxAccountTransition().catch(() => undefined);
       storeToken(token);
       setHasValidTokenFallback(false);
       await syncUser(userData);
     },
-    [resetCacheForNewSession, syncUser],
+    [resetCacheForNewSession, restorePreviousNutritionSyncIfUnchanged, syncUser],
   );
 
   const register = useCallback(
     async (name: string, email: string, password: string) => {
+      const prevUserId = currentUserIdRef.current;
+      const prevToken =
+        typeof localStorage !== "undefined" ? localStorage.getItem(TOKEN_KEY) : null;
+      const prevSnapshot = getNutritionOutboxSnapshot();
+      const prevCanSync = prevSnapshot.userId === prevUserId ? prevSnapshot.canSync : false;
+      const prevAuthRequired =
+        prevSnapshot.userId === prevUserId ? prevSnapshot.authRequired : false;
+
       await prepareNutritionOutboxAccountTransition().catch(() => undefined);
       await resetCacheForNewSession();
-      const { user: userData, token } = await registerUser(
-        name,
-        email,
-        password,
-      );
+      let userData: User;
+      let token: string;
+      try {
+        ({ user: userData, token } = await registerUser(
+          name,
+          email,
+          password,
+        ));
+      } catch (error) {
+        await restorePreviousNutritionSyncIfUnchanged(
+          prevUserId,
+          prevToken,
+          prevCanSync,
+          prevAuthRequired
+        );
+        throw error;
+      }
       await prepareNutritionOutboxAccountTransition().catch(() => undefined);
       storeToken(token);
       setHasValidTokenFallback(false);
       await syncUser(userData);
     },
-    [resetCacheForNewSession, syncUser],
+    [resetCacheForNewSession, restorePreviousNutritionSyncIfUnchanged, syncUser],
   );
 
   // Register global 401 handler so api interceptor triggers deterministic cache eviction

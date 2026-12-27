@@ -75,7 +75,10 @@ jest.mock("../../services/user.service", () => ({
 }));
 
 jest.mock("../../lib/queryClient", () => ({
-  queryClient: { clear: jest.fn() },
+  queryClient: {
+    clear: jest.fn(),
+    invalidateQueries: jest.fn(async () => undefined),
+  },
 }));
 
 jest.mock("../../lib/queryPersister", () => ({
@@ -500,6 +503,65 @@ describe("AuthContext + nutritionOutbox — Cross-Account JWT Race & 401 Isolati
     await expect(api.get("/api/nutrition?date=2026-12-25")).rejects.toThrow();
     await flushMicrotasks();
     expect(memoryStorage.getItem("token")).toBeNull();
+    harness.unmount();
+  });
+
+  it("restores User A's nutrition outbox and query cache when direct login() or register() fails", async () => {
+    memoryStorage.setItem("token", "jwt-user-a");
+    (getProfile as jest.Mock).mockResolvedValueOnce({
+      id: "user-a",
+      name: "User A",
+      email: "a@example.com",
+    });
+
+    const harness = createAuthHarness();
+    harness.render();
+    await flushMicrotasks();
+
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    const queued = await enqueueCreateNutritionEntry({
+      userId: "user-a",
+      date: "2026-12-28",
+      item: { foodName: "Oats", quantity: 50, unit: "g" },
+    });
+
+    // Failed login() restores User A cleanly without losing token or queued record.
+    (loginUser as jest.Mock).mockRejectedValueOnce(new Error("Invalid credentials"));
+    const auth = harness.render();
+    await expect(auth.login("b@example.com", "wrong")).rejects.toThrow("Invalid credentials");
+    expect(memoryStorage.getItem("token")).toBe("jwt-user-a");
+    expect(getNutritionOutboxSnapshot().userId).toBe("user-a");
+    expect(getNutritionOutboxSnapshot().canSync).toBe(true);
+    expect(getNutritionOutboxSnapshot().records.map((r) => r.id)).toEqual([queued.id]);
+
+    // Failed register() also restores User A cleanly.
+    (registerUser as jest.Mock).mockRejectedValueOnce(new Error("Email already in use"));
+    await expect(auth.register("User B", "b@example.com", "pw-b")).rejects.toThrow(
+      "Email already in use"
+    );
+    expect(memoryStorage.getItem("token")).toBe("jwt-user-a");
+    expect(getNutritionOutboxSnapshot().userId).toBe("user-a");
+    expect(getNutritionOutboxSnapshot().canSync).toBe(true);
+    expect(getNutritionOutboxSnapshot().records.map((r) => r.id)).toEqual([queued.id]);
+
+    // If authRequired was true before a failed re-auth attempt, authRequired stays true (never prematurely cleared).
+    api.defaults.adapter = (async (config: InternalAxiosRequestConfig) => {
+      throw Object.assign(new Error("Unauthorized"), {
+        isAxiosError: true,
+        config,
+        response: { status: 401, statusText: "Unauthorized", headers: {}, config, data: {} },
+      });
+    }) as AxiosAdapter;
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+    await flushNutritionOutbox();
+    expect(getNutritionOutboxSnapshot().authRequired).toBe(true);
+
+    (loginUser as jest.Mock).mockRejectedValueOnce(new Error("Wrong password"));
+    await expect(auth.login("a@example.com", "wrong")).rejects.toThrow("Wrong password");
+    expect(memoryStorage.getItem("token")).toBe("jwt-user-a");
+    expect(getNutritionOutboxSnapshot().userId).toBe("user-a");
+    expect(getNutritionOutboxSnapshot().authRequired).toBe(true);
+    expect(getNutritionOutboxSnapshot().records.map((r) => r.id)).toEqual([queued.id]);
     harness.unmount();
   });
 });
