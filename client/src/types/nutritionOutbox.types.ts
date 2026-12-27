@@ -79,6 +79,7 @@ export type NutritionOutboxRecord = {
   lastAttemptAt: number | null;
   nextRetryAt: number | null;
   leaseOwner: string | null;
+  leaseToken?: string | null;
   leaseExpiresAt: number | null;
   lastErrorCode: string | null;
   lastErrorMessage: string | null;

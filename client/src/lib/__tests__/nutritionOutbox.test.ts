@@ -53,6 +53,7 @@ import {
   mountNutritionSyncListeners,
   resetNutritionOutboxForTesting,
   resolveAndResubmitOutboxItem,
+  retryOutboxItem,
   setNutritionOutboxJitterForTesting,
   setNutritionSyncUserId,
   setOnNutritionSyncedCallback,
@@ -291,56 +292,78 @@ describe("nutritionOutbox & synchronization engine", () => {
     expect(getNutritionOutboxSnapshot().records.find((r) => r.id === first.id)?.status).toBe("synced");
   });
 
-  it("handles 429 Retry-After, 5xx backoff, 401 auth pause, and never auto-deletes active records", async () => {
-    const now = Date.now();
-    await setNutritionSyncUserId("user-a", { canSync: false });
-    const item429 = await enqueueCreateNutritionEntry({
-      date: "2026-12-22",
-      item: { foodName: "Oats", quantity: 50, unit: "g" },
-    });
+  it("handles 429 Retry-After, 5xx backoff, 401 auth pause, and enforces deadlines on manual flush and retry", async () => {
+    const dateSpy = jest.spyOn(Date, "now");
+    let fakeNow = 1_700_000_000_000;
+    dateSpy.mockImplementation(() => fakeNow);
 
-    setOnline(true);
-    mockCreateNutritionEntry.mockRejectedValueOnce({
-      response: {
-        status: 429,
-        headers: { "Retry-After": "12" },
-        data: { message: "Too many requests" },
-      },
-    });
-    await setNutritionSyncUserId("user-a", { canSync: true });
-    await flushNutritionOutbox();
+    try {
+      await setNutritionSyncUserId("user-a", { canSync: false });
+      const item429 = await enqueueCreateNutritionEntry({
+        date: "2026-12-22",
+        item: { foodName: "Oats", quantity: 50, unit: "g" },
+      });
 
-    const after429 = getNutritionOutboxSnapshot().records.find((r) => r.id === item429.id)!;
-    expect(after429.status).toBe("retry_wait");
-    expect(after429.attemptCount).toBe(1);
-    expect((after429.nextRetryAt ?? 0) - now).toBeGreaterThanOrEqual(11_000);
+      setOnline(true);
+      mockCreateNutritionEntry.mockRejectedValueOnce({
+        response: {
+          status: 429,
+          headers: { "Retry-After": "12" },
+          data: { message: "Too many requests" },
+        },
+      });
+      await setNutritionSyncUserId("user-a", { canSync: true });
+      await flushNutritionOutbox();
 
-    // 5xx retry with exponential backoff (attempt 2 => 4000ms at jitter 1.0)
-    mockCreateNutritionEntry.mockRejectedValueOnce({
-      response: { status: 503, data: { message: "Unavailable" } },
-    });
-    await flushNutritionOutbox({ manual: true });
-    const after503 = getNutritionOutboxSnapshot().records.find((r) => r.id === item429.id)!;
-    expect(after503.status).toBe("retry_wait");
-    expect(after503.attemptCount).toBe(2);
-    expect(after503.lastErrorCode).toBe("HTTP_503");
+      const after429 = getNutritionOutboxSnapshot().records.find((r) => r.id === item429.id)!;
+      expect(after429.status).toBe("retry_wait");
+      expect(after429.attemptCount).toBe(1);
+      expect(after429.nextRetryAt).toBe(fakeNow + 12_000);
 
-    // 401 pauses queue until re-authentication without losing data
-    mockCreateNutritionEntry.mockRejectedValueOnce({
-      response: { status: 401, data: { message: "Unauthorized" } },
-    });
-    await flushNutritionOutbox({ manual: true });
-    expect(getNutritionOutboxSnapshot().authRequired).toBe(true);
-    const after401 = getNutritionOutboxSnapshot().records.find((r) => r.id === item429.id)!;
-    expect(after401.status).toBe("queued");
+      // Manual flush, per-item retry, and reconnect MUST NOT bypass active Retry-After deadline.
+      await flushNutritionOutbox({ manual: true });
+      expect(await retryOutboxItem(item429.id)).toBe(false);
+      await flushNutritionOutbox();
+      expect(mockCreateNutritionEntry).toHaveBeenCalledTimes(1);
+      const stillDeferred = getNutritionOutboxSnapshot().records.find((r) => r.id === item429.id)!;
+      expect(stillDeferred.nextRetryAt).toBe(fakeNow + 12_000);
 
-    // Calling flush while authRequired does not hammer server
-    await flushNutritionOutbox({ manual: true });
-    expect(mockCreateNutritionEntry).toHaveBeenCalledTimes(3);
+      // Advance past 12s deadline -> 5xx triggers exponential backoff (attempt 2 => 4000ms at jitter 1.0).
+      fakeNow += 12_001;
+      mockCreateNutritionEntry.mockRejectedValueOnce({
+        response: { status: 503, data: { message: "Unavailable" } },
+      });
+      await flushNutritionOutbox({ manual: true });
+      const after503 = getNutritionOutboxSnapshot().records.find((r) => r.id === item429.id)!;
+      expect(after503.status).toBe("retry_wait");
+      expect(after503.attemptCount).toBe(2);
+      expect(after503.lastErrorCode).toBe("HTTP_503");
+      expect(after503.nextRetryAt).toBe(fakeNow + 4_000);
 
-    // Can still explicitly discard
-    expect(await discardOutboxItem(item429.id)).toBe(true);
-    expect(getNutritionOutboxSnapshot().records).toHaveLength(0);
+      // Manual flush before 503 backoff expires is also blocked.
+      await flushNutritionOutbox({ manual: true });
+      expect(mockCreateNutritionEntry).toHaveBeenCalledTimes(2);
+
+      // Advance past 503 backoff -> 401 pauses queue until re-authentication without losing data.
+      fakeNow += 4_001;
+      mockCreateNutritionEntry.mockRejectedValueOnce({
+        response: { status: 401, data: { message: "Unauthorized" } },
+      });
+      await flushNutritionOutbox();
+      expect(getNutritionOutboxSnapshot().authRequired).toBe(true);
+      const after401 = getNutritionOutboxSnapshot().records.find((r) => r.id === item429.id)!;
+      expect(after401.status).toBe("queued");
+
+      // Calling flush while authRequired does not hammer server.
+      await flushNutritionOutbox({ manual: true });
+      expect(mockCreateNutritionEntry).toHaveBeenCalledTimes(3);
+
+      // Can still explicitly discard.
+      expect(await discardOutboxItem(item429.id)).toBe(true);
+      expect(getNutritionOutboxSnapshot().records).toHaveLength(0);
+    } finally {
+      dateSpy.mockRestore();
+    }
   });
 
   it("prunes old completed entries while never pruning pending or needs_review records", async () => {
@@ -671,87 +694,290 @@ describe("nutritionOutbox & synchronization engine", () => {
     expect(mockQuickLogMeal).toHaveBeenCalledTimes(3);
   });
 
-  it("respects Retry-After on 429 and backoff on 503 during online fallback enqueue without immediate burst flush", async () => {
+  it("respects Retry-After on 429 and backoff on 503 during online fallback enqueue without bypass on manual flush or reconnect", async () => {
+    const dateSpy = jest.spyOn(Date, "now");
+    let fakeNow = 1_700_000_100_000;
+    dateSpy.mockImplementation(() => fakeNow);
+
+    try {
+      setOnline(true);
+      await setNutritionSyncUserId("user-a", { canSync: true });
+
+      const rateLimited = await enqueueCreateNutritionEntry({
+        date: "2026-12-27",
+        clientRequestId: "retry-after-req-0001",
+        item: { foodName: "Banana", quantity: 1, unit: "piece" },
+        initialError: {
+          response: {
+            status: 429,
+            headers: { "Retry-After": "60" },
+            data: { message: "Too many requests" },
+          },
+        },
+      });
+
+      expect(rateLimited.status).toBe("retry_wait");
+      expect(rateLimited.nextRetryAt).toBe(fakeNow + 60_000);
+      expect(rateLimited.clientRequestId).toBe("retry-after-req-0001");
+      expect(mockCreateNutritionEntry).not.toHaveBeenCalled();
+
+      const serverErr = await enqueueQuickLogMeal({
+        date: "2026-12-27",
+        clientRequestId: "backoff-503-req-0001",
+        label: "Post-workout",
+        items: [{ foodName: "Chicken", quantity: 100, unit: "g" }],
+        initialError: {
+          response: {
+            status: 503,
+            data: { message: "Service unavailable" },
+          },
+        },
+      });
+
+      expect(serverErr.status).toBe("retry_wait");
+      expect(serverErr.nextRetryAt).toBe(fakeNow + 2_000);
+      expect(mockQuickLogMeal).not.toHaveBeenCalled();
+
+      // Auto flush, manual flush, and per-item retry all skip deferred items before deadline expires.
+      await flushNutritionOutbox();
+      await flushNutritionOutbox({ manual: true });
+      expect(await retryOutboxItem(rateLimited.id)).toBe(false);
+      expect(await retryOutboxItem(serverErr.id)).toBe(false);
+      expect(mockCreateNutritionEntry).not.toHaveBeenCalled();
+      expect(mockQuickLogMeal).not.toHaveBeenCalled();
+
+      // Advance past 503 deadline (2s) while 429 (60s) is still active -> ONLY 503 item syncs!
+      fakeNow += 2_001;
+      mockQuickLogMeal.mockResolvedValueOnce({
+        mealGroupId: "mg-503",
+        date: "2026-12-27",
+        entries: [{ _id: "srv-ch-1" }],
+      });
+      await flushNutritionOutbox();
+      expect(mockQuickLogMeal).toHaveBeenCalledTimes(1);
+      expect(mockQuickLogMeal.mock.calls[0][0].clientRequestId).toBe("backoff-503-req-0001");
+      expect(mockCreateNutritionEntry).not.toHaveBeenCalled();
+
+      // Advance past 429 deadline (60s) -> per-item retry succeeds and preserves original clientRequestId.
+      fakeNow += 58_000;
+      mockCreateNutritionEntry.mockResolvedValueOnce({
+        _id: "srv-banana-1",
+        date: "2026-12-27",
+        foodName: "Banana",
+      });
+      expect(await retryOutboxItem(rateLimited.id)).toBe(true);
+      expect(mockCreateNutritionEntry).toHaveBeenCalledTimes(1);
+      expect(mockCreateNutritionEntry.mock.calls[0][0].clientRequestId).toBe("retry-after-req-0001");
+
+      // Genuine offline enqueue (no initialError) remains immediately eligible when online.
+      setOnline(false);
+      const offlineItem = await enqueueCreateNutritionEntry({
+        date: "2026-12-27",
+        item: { foodName: "Egg", quantity: 2, unit: "piece" },
+      });
+      expect(offlineItem.status).toBe("queued");
+      expect(offlineItem.nextRetryAt).toBeNull();
+
+      // discardOutboxItem returns false and keeps the record when an unexpired syncing lease exists.
+      const raw = memoryStore.get(getNutritionOutboxKey("user-a")) as {
+        version: number;
+        userId: string;
+        records: Array<Record<string, unknown>>;
+      };
+      const target = raw.records.find((r) => r.id === offlineItem.id)!;
+      target.status = "syncing";
+      target.leaseOwner = "other-tab";
+      target.leaseExpiresAt = fakeNow + 60_000;
+      memoryStore.set(getNutritionOutboxKey("user-a"), raw);
+      expect(await discardOutboxItem(offlineItem.id)).toBe(false);
+      expect(getNutritionOutboxSnapshot().records.some((r) => r.id === offlineItem.id)).toBe(true);
+    } finally {
+      dateSpy.mockRestore();
+    }
+  });
+
+  it("fences late completion, retry, needs_review, and 401 writebacks behind leaseOwner and leaseToken", async () => {
     setOnline(true);
-    await setNutritionSyncUserId("user-a", { canSync: true });
-
-    const beforeMs = Date.now();
-    const rateLimited = await enqueueCreateNutritionEntry({
-      date: "2026-12-27",
-      clientRequestId: "retry-after-req-0001",
-      item: { foodName: "Banana", quantity: 1, unit: "piece" },
-      initialError: {
-        response: {
-          status: 429,
-          headers: { "Retry-After": "60" },
-          data: { message: "Too many requests" },
-        },
-      },
+    await setNutritionSyncUserId("user-a", { canSync: false });
+    const rec = await enqueueCreateNutritionEntry({
+      date: "2026-12-28",
+      item: { foodName: "Paneer", quantity: 100, unit: "g" },
     });
 
-    expect(rateLimited.status).toBe("retry_wait");
-    expect((rateLimited.nextRetryAt ?? 0) - beforeMs).toBeGreaterThanOrEqual(59_000);
-    expect(rateLimited.clientRequestId).toBe("retry-after-req-0001");
-    expect(mockCreateNutritionEntry).not.toHaveBeenCalled();
+    const onSynced = jest.fn();
+    setOnNutritionSyncedCallback(onSynced);
 
-    const serverErr = await enqueueQuickLogMeal({
-      date: "2026-12-27",
-      clientRequestId: "backoff-503-req-0001",
-      label: "Post-workout",
-      items: [{ foodName: "Chicken", quantity: 100, unit: "g" }],
-      initialError: {
-        response: {
-          status: 503,
-          data: { message: "Service unavailable" },
-        },
-      },
-    });
-
-    expect(serverErr.status).toBe("retry_wait");
-    expect((serverErr.nextRetryAt ?? 0) - beforeMs).toBeGreaterThanOrEqual(1_900);
-    expect(mockQuickLogMeal).not.toHaveBeenCalled();
-
-    // Auto flush (e.g. reconnect event) skips both deferred items until nextRetryAt elapses.
-    await flushNutritionOutbox();
-    expect(mockCreateNutritionEntry).not.toHaveBeenCalled();
-    expect(mockQuickLogMeal).not.toHaveBeenCalled();
-
-    // Manual retry preserves original clientRequestId.
-    mockCreateNutritionEntry.mockResolvedValueOnce({
-      _id: "srv-banana-1",
-      date: "2026-12-27",
-      foodName: "Banana",
-    });
-    mockQuickLogMeal.mockResolvedValueOnce({
-      mealGroupId: "mg-503",
-      date: "2026-12-27",
-      entries: [{ _id: "srv-ch-1" }],
-    });
-    await flushNutritionOutbox({ manual: true });
-    expect(mockCreateNutritionEntry.mock.calls[0][0].clientRequestId).toBe("retry-after-req-0001");
-    expect(mockQuickLogMeal.mock.calls[0][0].clientRequestId).toBe("backoff-503-req-0001");
-
-    // Genuine offline enqueue (no initialError) remains queued for immediate sync once online.
-    setOnline(false);
-    const offlineItem = await enqueueCreateNutritionEntry({
-      date: "2026-12-27",
-      item: { foodName: "Egg", quantity: 2, unit: "piece" },
-    });
-    expect(offlineItem.status).toBe("queued");
-    expect(offlineItem.nextRetryAt).toBeNull();
-
-    // discardOutboxItem returns false and keeps the record when an unexpired syncing lease exists.
-    const raw = memoryStore.get(getNutritionOutboxKey("user-a")) as {
-      version: number;
-      userId: string;
-      records: Array<Record<string, unknown>>;
+    const replaceInIdb = (patch: Record<string, unknown>) => {
+      const raw = memoryStore.get(getNutritionOutboxKey("user-a")) as {
+        version: number;
+        userId: string;
+        records: Array<Record<string, unknown>>;
+      };
+      const target = raw.records.find((r) => r.id === rec.id)!;
+      Object.assign(target, patch);
+      memoryStore.set(getNutritionOutboxKey("user-a"), raw);
     };
-    const target = raw.records.find((r) => r.id === offlineItem.id)!;
-    target.status = "syncing";
-    target.leaseOwner = "other-tab";
-    target.leaseExpiresAt = Date.now() + 60_000;
-    memoryStore.set(getNutritionOutboxKey("user-a"), raw);
-    expect(await discardOutboxItem(offlineItem.id)).toBe(false);
-    expect(getNutritionOutboxSnapshot().records.some((r) => r.id === offlineItem.id)).toBe(true);
+
+    const readFromIdb = () => {
+      const raw = memoryStore.get(getNutritionOutboxKey("user-a")) as {
+        records: Array<Record<string, unknown>>;
+      };
+      return raw.records.find((r) => r.id === rec.id)!;
+    };
+
+    // Case 1: Tab A completes late after Tab B reclaimed with new leaseOwner/leaseToken.
+    let resolveLateOk!: (v: unknown) => void;
+    let markOkStarted!: () => void;
+    const okStarted = new Promise<void>((res) => {
+      markOkStarted = res;
+    });
+    mockCreateNutritionEntry.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveLateOk = res;
+          markOkStarted();
+        })
+    );
+    await setNutritionSyncUserId("user-a", { canSync: true });
+    await okStarted;
+    const tabBExpiresAt = Date.now() + 60_000;
+    replaceInIdb({
+      status: "syncing",
+      leaseOwner: "tab-b",
+      leaseToken: "tab-b-token-1",
+      leaseExpiresAt: tabBExpiresAt,
+    });
+    resolveLateOk({ _id: "stale-srv-1", date: "2026-12-28", foodName: "Paneer" });
+    await flushNutritionOutbox();
+    expect(readFromIdb().leaseOwner).toBe("tab-b");
+    expect(readFromIdb().leaseToken).toBe("tab-b-token-1");
+    expect(readFromIdb().status).toBe("syncing");
+    expect(onSynced).not.toHaveBeenCalled();
+
+    // Case 2: Tab A fails late with 401 after Tab B reclaimed & synced -> never regresses or sets authRequired.
+    replaceInIdb({ status: "queued", leaseOwner: null, leaseToken: null, leaseExpiresAt: null });
+    let rejectLate401!: (err: unknown) => void;
+    let mark401Started!: () => void;
+    const started401 = new Promise<void>((res) => {
+      mark401Started = res;
+    });
+    mockCreateNutritionEntry.mockImplementationOnce(
+      () =>
+        new Promise((_res, rej) => {
+          rejectLate401 = rej;
+          mark401Started();
+        })
+    );
+    const flush401 = flushNutritionOutbox();
+    await started401;
+    replaceInIdb({
+      status: "synced",
+      syncedAt: Date.now(),
+      serverEntryIds: ["tab-b-srv"],
+      leaseOwner: null,
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    rejectLate401({ response: { status: 401, data: { message: "Expired" } } });
+    await flush401;
+    expect(readFromIdb().status).toBe("synced");
+    expect(readFromIdb().serverEntryIds).toEqual(["tab-b-srv"]);
+    expect(getNutritionOutboxSnapshot().authRequired).toBe(false);
+
+    // Case 3: Tab A fails late with 503 after Tab B reclaimed -> Tab B's claim remains intact.
+    replaceInIdb({
+      status: "queued",
+      syncedAt: null,
+      serverEntryIds: [],
+      leaseOwner: null,
+      leaseToken: null,
+      leaseExpiresAt: null,
+    });
+    let rejectLate503!: (err: unknown) => void;
+    let mark503Started!: () => void;
+    const started503 = new Promise<void>((res) => {
+      mark503Started = res;
+    });
+    mockCreateNutritionEntry.mockImplementationOnce(
+      () =>
+        new Promise((_res, rej) => {
+          rejectLate503 = rej;
+          mark503Started();
+        })
+    );
+    const flush503 = flushNutritionOutbox();
+    await started503;
+    replaceInIdb({
+      status: "syncing",
+      leaseOwner: "tab-b",
+      leaseToken: "tab-b-token-2",
+      leaseExpiresAt: Date.now() + 60_000,
+    });
+    rejectLate503({ response: { status: 503, data: { message: "Down" } } });
+    await flush503;
+    expect(readFromIdb().status).toBe("syncing");
+    expect(readFromIdb().leaseToken).toBe("tab-b-token-2");
+    expect(readFromIdb().attemptCount).toBe(0);
+  });
+
+  it("blocks resolveAndResubmitOutboxItem during active unexpired lease and allows after expiry or release", async () => {
+    setOnline(true);
+    await setNutritionSyncUserId("user-a", { canSync: false });
+    const rec = await enqueueCreateNutritionEntry({
+      date: "2026-12-28",
+      item: { foodName: "Curd", quantity: 100, unit: "g" },
+    });
+
+    const updateRaw = (patch: Record<string, unknown>) => {
+      const raw = memoryStore.get(getNutritionOutboxKey("user-a")) as {
+        version: number;
+        userId: string;
+        records: Array<Record<string, unknown>>;
+      };
+      Object.assign(raw.records[0], patch);
+      memoryStore.set(getNutritionOutboxKey("user-a"), raw);
+    };
+
+    // Active unexpired lease -> refused, original clientRequestId and lease preserved.
+    updateRaw({
+      status: "syncing",
+      leaseOwner: "other-tab",
+      leaseToken: "active-tok",
+      leaseExpiresAt: Date.now() + 60_000,
+    });
+    const blocked = await resolveAndResubmitOutboxItem(rec.id, {
+      operation: "create_entry",
+      payload: { item: { foodName: "Curd Updated", quantity: 150, unit: "g" } },
+    });
+    expect(blocked).toBe(false);
+    expect(getNutritionOutboxSnapshot().records[0].clientRequestId).toBe(rec.clientRequestId);
+    expect(getNutritionOutboxSnapshot().records[0].leaseOwner).toBe("other-tab");
+
+    // Expired lease -> allowed, assigns fresh clientRequestId and queues cleanly.
+    updateRaw({
+      leaseExpiresAt: Date.now() - 1_000,
+    });
+    mockCreateNutritionEntry.mockResolvedValueOnce({
+      _id: "srv-curd-resub",
+      date: "2026-12-28",
+      foodName: "Curd Updated",
+    });
+    const allowed = await resolveAndResubmitOutboxItem(rec.id, {
+      operation: "create_entry",
+      payload: { item: { foodName: "Curd Updated", quantity: 150, unit: "g" } },
+    });
+    expect(allowed).toBe(true);
+    expect(getNutritionOutboxSnapshot().records[0].clientRequestId).not.toBe(rec.clientRequestId);
+    await setNutritionSyncUserId("user-a", { canSync: true });
+    await flushNutritionOutbox();
+    expect(getNutritionOutboxSnapshot().records[0].status).toBe("synced");
+
+    // Cross-user isolation: User B cannot resubmit User A's mutation ID.
+    await setNutritionSyncUserId("user-b", { canSync: false });
+    const crossUser = await resolveAndResubmitOutboxItem(rec.id, {
+      operation: "create_entry",
+      payload: { item: { foodName: "Hijack", quantity: 1, unit: "g" } },
+    });
+    expect(crossUser).toBe(false);
   });
 });

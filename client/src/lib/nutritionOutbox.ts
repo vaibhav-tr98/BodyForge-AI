@@ -246,12 +246,23 @@ function recoverStaleLeases(
         ...record,
         status: "queued" as const,
         leaseOwner: null,
+        leaseToken: null,
         leaseExpiresAt: null,
       };
     }
     return record;
   });
   return { records: next, changed };
+}
+
+function ownsClaim(record: NutritionOutboxRecord, claimed: NutritionOutboxRecord): boolean {
+  if (record.id !== claimed.id) return false;
+  if (record.status === "synced") return false;
+  if (record.leaseOwner !== TAB_OWNER_ID) return false;
+  if (claimed.leaseToken !== undefined && claimed.leaseToken !== null) {
+    return record.leaseToken === claimed.leaseToken;
+  }
+  return true;
 }
 
 function clearRetryTimer(): void {
@@ -528,8 +539,9 @@ export async function prepareNutritionOutboxAccountTransition(): Promise<void> {
 
 export async function setNutritionSyncUserId(
   userId: string | null,
-  options: { canSync?: boolean } = {}
+  options: { canSync?: boolean; authRequired?: boolean } = {}
 ): Promise<void> {
+  const nextAuthRequired = Boolean(userId && options.authRequired);
   const nextCanSync = Boolean(userId && (options.canSync ?? true));
   const sameUser = currentUserId === userId;
   sessionEpoch += 1;
@@ -537,7 +549,7 @@ export async function setNutritionSyncUserId(
 
   clearRetryTimer();
 
-  if (!userId || !sameUser || !nextCanSync) {
+  if (!userId || !sameUser || !nextCanSync || nextAuthRequired) {
     const abortToCancel = activeFlushAbortController;
     activeFlushAbortController = null;
     abortToCancel?.abort();
@@ -556,7 +568,9 @@ export async function setNutritionSyncUserId(
 
   currentUserId = userId;
   canSync = nextCanSync;
-  if (nextCanSync) {
+  if (nextAuthRequired) {
+    authRequired = true;
+  } else if (nextCanSync) {
     authRequired = false;
   }
   if (!sameUser) {
@@ -580,7 +594,7 @@ export async function setNutritionSyncUserId(
   records = pruned;
   notify();
 
-  if (canSync && isNavigatorOnline()) {
+  if (canSync && !authRequired && isNavigatorOnline()) {
     void flushNutritionOutbox();
   } else {
     scheduleNextRetryTimer();
@@ -606,7 +620,6 @@ async function persistRecordMutation(
 async function claimNextOutboxRecord(params: {
   userId: string;
   attemptedThisPass: Set<string>;
-  manual: boolean;
 }): Promise<{ leased: NutritionOutboxRecord | null; snapshot: NutritionOutboxRecord[] }> {
   return withOutboxWriteLock(params.userId, async () => {
     const now = Date.now();
@@ -618,7 +631,8 @@ async function claimNextOutboxRecord(params: {
       if (params.attemptedThisPass.has(item.id)) return false;
       if (item.status === "queued") return true;
       if (item.status === "retry_wait") {
-        return params.manual || (item.nextRetryAt ?? 0) <= now;
+        // Retry deadlines are strictly enforced for automatic, reconnect, and manual flushes alike.
+        return (item.nextRetryAt ?? 0) <= now;
       }
       return false;
     });
@@ -633,6 +647,7 @@ async function claimNextOutboxRecord(params: {
       status: "syncing",
       lastAttemptAt: attemptTime,
       leaseOwner: TAB_OWNER_ID,
+      leaseToken: generateClientRequestId(),
       leaseExpiresAt: attemptTime + LEASE_MS,
     };
 
@@ -748,6 +763,7 @@ export async function enqueueCreateNutritionEntry(input: {
     lastAttemptAt: null,
     nextRetryAt: null,
     leaseOwner: null,
+    leaseToken: null,
     leaseExpiresAt: null,
     lastErrorCode: null,
     lastErrorMessage: null,
@@ -817,6 +833,7 @@ export async function enqueueQuickLogMeal(input: {
     lastAttemptAt: null,
     nextRetryAt: null,
     leaseOwner: null,
+    leaseToken: null,
     leaseExpiresAt: null,
     lastErrorCode: null,
     lastErrorMessage: null,
@@ -988,6 +1005,7 @@ async function dispatchOutboxRecord(
 export async function flushNutritionOutbox(
   options: { manual?: boolean } = {}
 ): Promise<void> {
+  void options; // Manual flushes obey the same nextRetryAt eligibility rules as automatic flushes.
   const targetUserId = currentUserId;
   const epoch = sessionEpoch;
 
@@ -1037,7 +1055,6 @@ export async function flushNutritionOutbox(
           const claimed = await claimNextOutboxRecord({
             userId: targetUserId,
             attemptedThisPass,
-            manual: Boolean(options.manual),
           });
           if (!claimed.leased) {
             if (epoch === sessionEpoch && currentUserId === targetUserId) {
@@ -1057,42 +1074,47 @@ export async function flushNutritionOutbox(
               signal: flushAbort.signal,
             });
             const completedAt = Date.now();
+            let wroteSynced = false;
 
-            // Write completion into the ORIGINAL owner's outbox even if the user switched accounts mid-flight.
+            // Write completion into the ORIGINAL owner's outbox only if this tab still holds the claim.
             await persistRecordMutation(targetUserId, (list) =>
               pruneCompletedRecords(
-                list.map((r) =>
-                  r.id === leasedRecord.id
-                    ? {
-                        ...r,
-                        status: "synced" as const,
-                        syncedAt: completedAt,
-                        serverMealGroupId: result.serverMealGroupId,
-                        serverEntryIds: result.serverEntryIds,
-                        leaseOwner: null,
-                        leaseExpiresAt: null,
-                        nextRetryAt: null,
-                        lastErrorCode: null,
-                        lastErrorMessage: null,
-                        conflicts: [],
-                      }
-                    : r
-                ),
+                list.map((r) => {
+                  if (!ownsClaim(r, leasedRecord)) return r;
+                  wroteSynced = true;
+                  return {
+                    ...r,
+                    status: "synced" as const,
+                    syncedAt: completedAt,
+                    serverMealGroupId: result.serverMealGroupId,
+                    serverEntryIds: result.serverEntryIds,
+                    leaseOwner: null,
+                    leaseToken: null,
+                    leaseExpiresAt: null,
+                    nextRetryAt: null,
+                    lastErrorCode: null,
+                    lastErrorMessage: null,
+                    conflicts: [],
+                  };
+                }),
                 completedAt
               )
             );
-            syncedDates.add(result.syncedDate);
+            if (wroteSynced) {
+              syncedDates.add(result.syncedDate);
+            }
           } catch (error) {
             if (isAbortError(error, flushAbort.signal) && epoch !== sessionEpoch) {
-              // Aborted due to account transition/logout: immediately release this tab's lease in the
+              // Aborted due to account transition/logout: immediately release this tab's claim in the
               // original owner's store without penalizing attemptCount or showing a failure state.
               await persistRecordMutation(targetUserId, (list) =>
                 list.map((r) =>
-                  r.id === leasedRecord.id && r.leaseOwner === TAB_OWNER_ID
+                  ownsClaim(r, leasedRecord)
                     ? {
                         ...r,
                         status: "queued" as const,
                         leaseOwner: null,
+                        leaseToken: null,
                         leaseExpiresAt: null,
                       }
                     : r
@@ -1105,37 +1127,41 @@ export async function flushNutritionOutbox(
             const classification = classifySyncError(error, leasedRecord, nextAttemptCount);
 
             if (classification.kind === "auth_required") {
+              let wroteAuthRequired = false;
               await persistRecordMutation(targetUserId, (list) =>
-                list.map((r) =>
-                  r.id === leasedRecord.id
-                    ? {
-                        ...r,
-                        status: "queued" as const,
-                        leaseOwner: null,
-                        leaseExpiresAt: null,
-                        lastErrorCode: "AUTH_REQUIRED",
-                        lastErrorMessage: "Sign in again to sync pending nutrition entries.",
-                      }
-                    : r
-                )
+                list.map((r) => {
+                  if (!ownsClaim(r, leasedRecord)) return r;
+                  wroteAuthRequired = true;
+                  return {
+                    ...r,
+                    status: "queued" as const,
+                    leaseOwner: null,
+                    leaseToken: null,
+                    leaseExpiresAt: null,
+                    lastErrorCode: "AUTH_REQUIRED",
+                    lastErrorMessage: "Sign in again to sync pending nutrition entries.",
+                  };
+                })
               );
-              if (epoch === sessionEpoch && currentUserId === targetUserId) {
+              if (wroteAuthRequired && epoch === sessionEpoch && currentUserId === targetUserId) {
                 authRequired = true;
+                break;
               }
-              break;
+              continue;
             }
 
             if (classification.kind === "retry") {
               const retryAt = Date.now() + classification.delayMs;
               await persistRecordMutation(targetUserId, (list) =>
                 list.map((r) =>
-                  r.id === leasedRecord.id
+                  ownsClaim(r, leasedRecord)
                     ? {
                         ...r,
                         status: "retry_wait" as const,
                         attemptCount: nextAttemptCount,
                         nextRetryAt: retryAt,
                         leaseOwner: null,
+                        leaseToken: null,
                         leaseExpiresAt: null,
                         lastErrorCode: classification.code,
                         lastErrorMessage: classification.message,
@@ -1146,13 +1172,14 @@ export async function flushNutritionOutbox(
             } else {
               await persistRecordMutation(targetUserId, (list) =>
                 list.map((r) =>
-                  r.id === leasedRecord.id
+                  ownsClaim(r, leasedRecord)
                     ? {
                         ...r,
                         status: "needs_review" as const,
                         attemptCount: nextAttemptCount,
                         nextRetryAt: null,
                         leaseOwner: null,
+                        leaseToken: null,
                         leaseExpiresAt: null,
                         lastErrorCode: classification.code,
                         lastErrorMessage: classification.message,
@@ -1195,27 +1222,52 @@ export async function flushNutritionOutbox(
   return flushPromise;
 }
 
-export async function retryOutboxItem(mutationId: string): Promise<void> {
+export async function retryOutboxItem(mutationId: string): Promise<boolean> {
   const userId = currentUserId;
-  if (!userId) return;
+  if (!userId) return false;
+  const now = Date.now();
+  let eligible = false;
 
   await persistRecordMutation(userId, (list) =>
-    list.map((r) =>
-      r.id === mutationId && (r.status === "retry_wait" || r.status === "queued")
-        ? {
-            ...r,
-            status: "queued" as const,
-            nextRetryAt: null,
-            leaseOwner: null,
-            leaseExpiresAt: null,
-          }
-        : r
-    )
+    list.map((r) => {
+      if (r.id !== mutationId || r.userId !== userId) return r;
+      if (r.status === "syncing" && r.leaseExpiresAt && r.leaseExpiresAt > now) {
+        return r;
+      }
+      if (r.status === "retry_wait") {
+        // Never clear an unexpired retry_wait / Retry-After deadline.
+        if ((r.nextRetryAt ?? 0) > now) {
+          return r;
+        }
+        eligible = true;
+        return {
+          ...r,
+          status: "queued" as const,
+          nextRetryAt: null,
+          leaseOwner: null,
+          leaseToken: null,
+          leaseExpiresAt: null,
+        };
+      }
+      if (r.status === "queued") {
+        eligible = true;
+        return {
+          ...r,
+          leaseOwner: null,
+          leaseToken: null,
+          leaseExpiresAt: null,
+        };
+      }
+      return r;
+    })
   );
 
-  if (canSync && !authRequired && isNavigatorOnline()) {
-    await flushNutritionOutbox({ manual: true });
+  if (eligible && canSync && !authRequired && isNavigatorOnline()) {
+    await flushNutritionOutbox();
+  } else {
+    scheduleNextRetryTimer();
   }
+  return eligible;
 }
 
 export async function resolveAndResubmitOutboxItem(
@@ -1231,16 +1283,23 @@ export async function resolveAndResubmitOutboxItem(
         date?: string;
         payload: NutritionOutboxQuickLogPayload;
       }
-): Promise<void> {
+): Promise<boolean> {
   const userId = currentUserId;
-  if (!userId) return;
+  if (!userId) return false;
+  const now = Date.now();
+  let updated = false;
 
   // Fresh clientRequestId guarantees an intentional edited resubmission never replays the old request ID.
   const freshRequestId = generateClientRequestId();
 
   await persistRecordMutation(userId, (list) =>
     list.map((r) => {
-      if (r.id !== mutationId) return r;
+      if (r.id !== mutationId || r.userId !== userId) return r;
+      // Refuse resubmission while another claim holds an active unexpired lease.
+      if (r.status === "syncing" && r.leaseExpiresAt && r.leaseExpiresAt > now) {
+        return r;
+      }
+      updated = true;
       const base = {
         id: r.id,
         userId: r.userId,
@@ -1254,6 +1313,7 @@ export async function resolveAndResubmitOutboxItem(
         lastAttemptAt: null,
         nextRetryAt: null,
         leaseOwner: null,
+        leaseToken: null,
         leaseExpiresAt: null,
         lastErrorCode: null,
         lastErrorMessage: null,
@@ -1269,9 +1329,10 @@ export async function resolveAndResubmitOutboxItem(
     })
   );
 
-  if (canSync && !authRequired && isNavigatorOnline()) {
-    await flushNutritionOutbox({ manual: true });
+  if (updated && canSync && !authRequired && isNavigatorOnline()) {
+    await flushNutritionOutbox();
   }
+  return updated;
 }
 
 export async function discardOutboxItem(mutationId: string): Promise<boolean> {
