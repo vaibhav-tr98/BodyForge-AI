@@ -905,4 +905,128 @@ describe("Offline-First Nutrition Sync & Idempotency API (MongoDB Replica Set In
 
     await Food.updateOne({ _id: chickenDoc._id }, { $set: { calories: 165 } });
   });
+
+  it("validates Idempotency-Key header strictly without creating leases for invalid values and preserves body precedence", async () => {
+    const { userId, token } = await createIsolatedUser();
+    const baseBody = {
+      date: "2026-12-31",
+      foodId: String(riceDoc._id),
+      foodName: riceDoc.name,
+      quantity: 100,
+      unit: "g",
+    };
+
+    // Short (<8) and oversized (>100) headers reject with 400 and create zero IdempotencyRecords.
+    const shortRes = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "short")
+      .send(baseBody);
+    expect(shortRes.status).toBe(400);
+    expect(shortRes.body.code).toBe("INVALID_IDEMPOTENCY_KEY");
+
+    const longRes = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "k".repeat(101))
+      .send(baseBody);
+    expect(longRes.status).toBe(400);
+    expect(longRes.body.code).toBe("INVALID_IDEMPOTENCY_KEY");
+
+    // Invalid header fails even when body.clientRequestId is valid.
+    const invalidWithBodyRes = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "bad")
+      .send({ ...baseBody, clientRequestId: "valid-body-key-0001" });
+    expect(invalidWithBodyRes.status).toBe(400);
+    expect(invalidWithBodyRes.body.code).toBe("INVALID_IDEMPOTENCY_KEY");
+    expect(await IdempotencyRecord.countDocuments({ user: userId })).toBe(0);
+
+    // Empty and whitespace-only headers are treated as absent.
+    const emptyHeaderRes = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "")
+      .send(baseBody);
+    expect(emptyHeaderRes.status).toBe(201);
+
+    const wsHeaderRes = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "     ")
+      .send(baseBody);
+    expect(wsHeaderRes.status).toBe(201);
+
+    // Valid trimmed header (8..100 chars) works and replays identically.
+    const validHeader = `  ${"h".repeat(8)}  `;
+    const h1 = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", validHeader)
+      .send(baseBody);
+    expect(h1.status).toBe(201);
+    const h2 = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "h".repeat(8))
+      .send(baseBody);
+    expect(h2.status).toBe(200);
+    expect(String(h2.body.data._id)).toBe(String(h1.body.data._id));
+
+    // When both valid body.clientRequestId and valid header are provided, body key takes precedence.
+    const prec1 = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", "header-key-0000001")
+      .send({ ...baseBody, clientRequestId: "body-key-precedence-1" });
+    expect(prec1.status).toBe(201);
+    expect(
+      await IdempotencyRecord.findOne({
+        user: userId,
+        key: "nutrition-entry:body-key-precedence-1",
+      })
+    ).not.toBeNull();
+    expect(
+      await IdempotencyRecord.findOne({
+        user: userId,
+        key: "nutrition-entry:header-key-0000001",
+      })
+    ).toBeNull();
+
+    // Boundary 100-char header succeeds cleanly.
+    const max100 = "m".repeat(100);
+    const mRes = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", max100)
+      .send(baseBody);
+    expect(mRes.status).toBe(201);
+  });
+
+  it("applies apiMethodLimiter rate limiting to POST /api/nutrition", async () => {
+    const { token } = await createIsolatedUser();
+    const baseBody = {
+      date: "2026-12-31",
+      foodId: String(riceDoc._id),
+      foodName: riceDoc.name,
+      quantity: 50,
+      unit: "g",
+    };
+
+    const responses = [];
+    for (let i = 0; i < 31; i += 1) {
+      // Sequential sends avoid spurious parallel write conflicts while exercising the 30/min limiter.
+      responses.push(
+        await request(app)
+          .post("/api/nutrition")
+          .set("Authorization", `Bearer ${token}`)
+          .send(baseBody)
+      );
+    }
+
+    expect(responses.slice(0, 30).every((r) => r.status === 201)).toBe(true);
+    expect(responses[30].status).toBe(429);
+    expect(responses[30].body.code).toBe("ERR_RATE_LIMITED");
+  });
 });

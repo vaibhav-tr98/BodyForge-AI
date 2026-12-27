@@ -74,10 +74,22 @@ class NutritionService {
       );
     }
 
+    const trimmedHeaderKey =
+      typeof headerIdempotencyKey === "string" ? headerIdempotencyKey.trim() : "";
+    if (trimmedHeaderKey.length > 0 && (trimmedHeaderKey.length < 8 || trimmedHeaderKey.length > 100)) {
+      throw new AppError(
+        trimmedHeaderKey.length < 8
+          ? "Idempotency key must be at least 8 characters"
+          : "Idempotency key must be 100 characters or fewer",
+        400,
+        true,
+        "INVALID_IDEMPOTENCY_KEY"
+      );
+    }
+
     const effectiveRequestId =
       (typeof data.clientRequestId === "string" && data.clientRequestId.trim()) ||
-      (typeof headerIdempotencyKey === "string" && headerIdempotencyKey.trim()) ||
-      undefined;
+      (trimmedHeaderKey.length > 0 ? trimmedHeaderKey : undefined);
 
     const leaseResult = effectiveRequestId
       ? await acquireIdempotencyLease<{ success: true; data: INutritionEntry }>({

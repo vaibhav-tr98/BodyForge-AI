@@ -39,11 +39,17 @@ export const nutritionEntrySchema = z.object({
   unit: z.string().trim().min(1).max(20),
 });
 
+export const idempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(8, "Idempotency key must be at least 8 characters")
+  .max(100, "Idempotency key must be 100 characters or fewer");
+
 export const createNutritionEntrySchema = {
   body: nutritionEntrySchema.extend({
     foodId: optionalObjectIdSchema,
     mealCategory: z.enum(MEAL_CATEGORIES).optional(),
-    clientRequestId: z.string().trim().min(8).max(100).optional(),
+    clientRequestId: idempotencyKeySchema.optional(),
     catalogSnapshot: catalogSnapshotSchema.optional(),
   }),
 };
