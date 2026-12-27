@@ -2,9 +2,13 @@ name: BodyForge AI CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/staging-gemini-flash-lite]
   pull_request:
-    branches: [main]
+    branches: [main, feat/staging-gemini-flash-lite]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
