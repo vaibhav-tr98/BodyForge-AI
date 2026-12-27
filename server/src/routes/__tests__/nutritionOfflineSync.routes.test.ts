@@ -1029,4 +1029,74 @@ describe("Offline-First Nutrition Sync & Idempotency API (MongoDB Replica Set In
     expect(responses[30].status).toBe(429);
     expect(responses[30].body.code).toBe("ERR_RATE_LIMITED");
   });
+
+  it("retries bounded acquisition loop cleanly when an expired lease is deleted before CAS reclaim", async () => {
+    const { userId, token } = await createIsolatedUser();
+    const key = "cas-deleted-race-001";
+    const body = {
+      date: "2026-12-31",
+      foodId: String(riceDoc._id),
+      foodName: riceDoc.name,
+      quantity: 100,
+      unit: "g",
+      clientRequestId: key,
+    };
+    const expiredDoc = await IdempotencyRecord.create({
+      user: userId,
+      key: `nutrition-entry:${key}`,
+      requestHash: hashContext(makeEntryHashPayload(body)),
+      ownerToken: "old-expired-tok",
+      status: "in_progress",
+      lockedUntil: new Date(Date.now() - 5_000),
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
+
+    // Simulate another process deleting the expired record between initial lookup and CAS reclaim.
+    jest.spyOn(IdempotencyRecord, "findOneAndUpdate").mockImplementationOnce((async () => {
+      await IdempotencyRecord.deleteOne({ _id: expiredDoc._id });
+      return null;
+    }) as any);
+
+    const res = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .send(body);
+
+    expect(res.status).toBe(201);
+    expect(await NutritionEntry.countDocuments({ user: userId, date: "2026-12-31" })).toBe(1);
+
+    // If deletion repeats past MAX_IDEMPOTENCY_ACQUIRE_ATTEMPTS (3), acquisition stops with 409.
+    const boundedKey = "cas-deleted-bound-01";
+    const boundedBody = { ...body, clientRequestId: boundedKey };
+    let createCalls = 0;
+    let casLookups = 0;
+    jest.spyOn(IdempotencyRecord, "create").mockImplementation(async () => {
+      createCalls += 1;
+      throw Object.assign(new Error("E11000 dup"), { code: 11000 });
+    });
+    jest.spyOn(IdempotencyRecord, "findOne").mockImplementation((async () => {
+      casLookups += 1;
+      if (casLookups % 2 === 1) {
+        return {
+          _id: new mongoose.Types.ObjectId(),
+          user: userId,
+          key: `nutrition-entry:${boundedKey}`,
+          requestHash: hashContext(makeEntryHashPayload(boundedBody)),
+          ownerToken: "vanishing-tok",
+          status: "in_progress",
+          lockedUntil: new Date(Date.now() - 5_000),
+        };
+      }
+      return null;
+    }) as any);
+    jest.spyOn(IdempotencyRecord, "findOneAndUpdate").mockResolvedValue(null as any);
+
+    const boundedRes = await request(app)
+      .post("/api/nutrition")
+      .set("Authorization", `Bearer ${token}`)
+      .send(boundedBody);
+    expect(boundedRes.status).toBe(409);
+    expect(boundedRes.body.code).toBe("IDEMPOTENCY_CONFLICT");
+    expect(createCalls).toBe(3);
+  });
 });

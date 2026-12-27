@@ -200,22 +200,24 @@ export async function acquireIdempotencyLease<T>(params: {
         };
       }
 
-      // Re-check if the prior owner completed the request during our reclaim race.
+      // Re-check if the prior owner completed or deleted the request during our reclaim race.
       const afterCas = await IdempotencyRecord.findOne({
         user: params.userId,
         key: leaseKey,
       });
-      if (afterCas) {
-        if (afterCas.requestHash !== requestHash) {
-          throw new AppError(reuseMessage, 409, true, "IDEMPOTENCY_KEY_REUSE");
-        }
-        if (afterCas.status === "completed" && afterCas.response?.body !== undefined) {
-          return {
-            replayed: true,
-            statusCode: afterCas.response.statusCode || 200,
-            body: afterCas.response.body as T,
-          };
-        }
+      if (!afterCas) {
+        // Record was deleted between CAS failure and lookup; retry acquisition cleanly within bounds.
+        continue;
+      }
+      if (afterCas.requestHash !== requestHash) {
+        throw new AppError(reuseMessage, 409, true, "IDEMPOTENCY_KEY_REUSE");
+      }
+      if (afterCas.status === "completed" && afterCas.response?.body !== undefined) {
+        return {
+          replayed: true,
+          statusCode: afterCas.response.statusCode || 200,
+          body: afterCas.response.body as T,
+        };
       }
 
       throw new AppError(inProgressMessage, 409, true, "IDEMPOTENCY_REQUEST_IN_PROGRESS");
