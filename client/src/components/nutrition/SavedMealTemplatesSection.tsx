@@ -87,7 +87,7 @@ export default function SavedMealTemplatesSection({
           limit: 50,
         });
         if (activeUserId && filterMode === "all") {
-          void cacheTemplatesForUser(activeUserId, res.templates);
+          await cacheTemplatesForUser(activeUserId, res.templates).catch(() => undefined);
         }
         return { ...res, isCachedFallback: false };
       } catch (err) {

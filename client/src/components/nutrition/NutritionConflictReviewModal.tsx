@@ -328,9 +328,13 @@ export default function NutritionConflictReviewModal({
     }
     setIsSubmitting(true);
     try {
-      await discardOutboxItem(record.id);
-      toast.success("Pending entry discarded.");
-      onClose();
+      const removed = await discardOutboxItem(record.id);
+      if (removed) {
+        toast.success("Pending entry discarded.");
+        onClose();
+      } else {
+        toast.error("This entry is currently syncing. Wait for sync to finish and try again.");
+      }
     } finally {
       setIsSubmitting(false);
     }

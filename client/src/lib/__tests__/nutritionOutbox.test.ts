@@ -611,4 +611,147 @@ describe("nutritionOutbox & synchronization engine", () => {
     expect(mockCreateNutritionEntry).toHaveBeenCalledTimes(1);
     expect(getNutritionOutboxSnapshot().records[0].status).toBe("synced");
   });
+
+  it("classifies malformed 200/201 responses as needs_review instead of infinite retries", async () => {
+    setOnline(true);
+    await setNutritionSyncUserId("user-a", { canSync: false });
+
+    const singleMissing = await enqueueCreateNutritionEntry({
+      date: "2026-12-26",
+      item: { foodName: "Single Missing", quantity: 100, unit: "g" },
+    });
+    const singleNoId = await enqueueCreateNutritionEntry({
+      date: "2026-12-26",
+      item: { foodName: "Single No ID", quantity: 100, unit: "g" },
+    });
+    const qlMissingEntries = await enqueueQuickLogMeal({
+      date: "2026-12-26",
+      label: "Meal Missing Entries",
+      items: [{ foodName: "Rice", quantity: 100, unit: "g" }],
+    });
+    const qlNonArray = await enqueueQuickLogMeal({
+      date: "2026-12-26",
+      label: "Meal Non Array",
+      items: [{ foodName: "Rice", quantity: 100, unit: "g" }],
+    });
+    const qlMissingEntryId = await enqueueQuickLogMeal({
+      date: "2026-12-26",
+      label: "Meal Missing Entry ID",
+      items: [{ foodName: "Rice", quantity: 100, unit: "g" }],
+    });
+
+    mockCreateNutritionEntry
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ date: "2026-12-26", foodName: "Single No ID" });
+    mockQuickLogMeal
+      .mockResolvedValueOnce({ mealGroupId: "mg-1", date: "2026-12-26" })
+      .mockResolvedValueOnce({ mealGroupId: "mg-2", date: "2026-12-26", entries: "not-an-array" })
+      .mockResolvedValueOnce({ mealGroupId: "mg-3", date: "2026-12-26", entries: [{ date: "2026-12-26" }] });
+
+    await setNutritionSyncUserId("user-a", { canSync: true });
+    await flushNutritionOutbox();
+
+    const recs = getNutritionOutboxSnapshot().records;
+    for (const id of [
+      singleMissing.id,
+      singleNoId.id,
+      qlMissingEntries.id,
+      qlNonArray.id,
+      qlMissingEntryId.id,
+    ]) {
+      const found = recs.find((r) => r.id === id)!;
+      expect(found.status).toBe("needs_review");
+      expect(found.lastErrorCode).toBe("MALFORMED_SERVER_RESPONSE");
+      expect(found.nextRetryAt).toBeNull();
+    }
+
+    // Subsequent flush does not infinitely retry malformed items.
+    await flushNutritionOutbox({ manual: true });
+    expect(mockCreateNutritionEntry).toHaveBeenCalledTimes(2);
+    expect(mockQuickLogMeal).toHaveBeenCalledTimes(3);
+  });
+
+  it("respects Retry-After on 429 and backoff on 503 during online fallback enqueue without immediate burst flush", async () => {
+    setOnline(true);
+    await setNutritionSyncUserId("user-a", { canSync: true });
+
+    const beforeMs = Date.now();
+    const rateLimited = await enqueueCreateNutritionEntry({
+      date: "2026-12-27",
+      clientRequestId: "retry-after-req-0001",
+      item: { foodName: "Banana", quantity: 1, unit: "piece" },
+      initialError: {
+        response: {
+          status: 429,
+          headers: { "Retry-After": "60" },
+          data: { message: "Too many requests" },
+        },
+      },
+    });
+
+    expect(rateLimited.status).toBe("retry_wait");
+    expect((rateLimited.nextRetryAt ?? 0) - beforeMs).toBeGreaterThanOrEqual(59_000);
+    expect(rateLimited.clientRequestId).toBe("retry-after-req-0001");
+    expect(mockCreateNutritionEntry).not.toHaveBeenCalled();
+
+    const serverErr = await enqueueQuickLogMeal({
+      date: "2026-12-27",
+      clientRequestId: "backoff-503-req-0001",
+      label: "Post-workout",
+      items: [{ foodName: "Chicken", quantity: 100, unit: "g" }],
+      initialError: {
+        response: {
+          status: 503,
+          data: { message: "Service unavailable" },
+        },
+      },
+    });
+
+    expect(serverErr.status).toBe("retry_wait");
+    expect((serverErr.nextRetryAt ?? 0) - beforeMs).toBeGreaterThanOrEqual(1_900);
+    expect(mockQuickLogMeal).not.toHaveBeenCalled();
+
+    // Auto flush (e.g. reconnect event) skips both deferred items until nextRetryAt elapses.
+    await flushNutritionOutbox();
+    expect(mockCreateNutritionEntry).not.toHaveBeenCalled();
+    expect(mockQuickLogMeal).not.toHaveBeenCalled();
+
+    // Manual retry preserves original clientRequestId.
+    mockCreateNutritionEntry.mockResolvedValueOnce({
+      _id: "srv-banana-1",
+      date: "2026-12-27",
+      foodName: "Banana",
+    });
+    mockQuickLogMeal.mockResolvedValueOnce({
+      mealGroupId: "mg-503",
+      date: "2026-12-27",
+      entries: [{ _id: "srv-ch-1" }],
+    });
+    await flushNutritionOutbox({ manual: true });
+    expect(mockCreateNutritionEntry.mock.calls[0][0].clientRequestId).toBe("retry-after-req-0001");
+    expect(mockQuickLogMeal.mock.calls[0][0].clientRequestId).toBe("backoff-503-req-0001");
+
+    // Genuine offline enqueue (no initialError) remains queued for immediate sync once online.
+    setOnline(false);
+    const offlineItem = await enqueueCreateNutritionEntry({
+      date: "2026-12-27",
+      item: { foodName: "Egg", quantity: 2, unit: "piece" },
+    });
+    expect(offlineItem.status).toBe("queued");
+    expect(offlineItem.nextRetryAt).toBeNull();
+
+    // discardOutboxItem returns false and keeps the record when an unexpired syncing lease exists.
+    const raw = memoryStore.get(getNutritionOutboxKey("user-a")) as {
+      version: number;
+      userId: string;
+      records: Array<Record<string, unknown>>;
+    };
+    const target = raw.records.find((r) => r.id === offlineItem.id)!;
+    target.status = "syncing";
+    target.leaseOwner = "other-tab";
+    target.leaseExpiresAt = Date.now() + 60_000;
+    memoryStore.set(getNutritionOutboxKey("user-a"), raw);
+    expect(await discardOutboxItem(offlineItem.id)).toBe(false);
+    expect(getNutritionOutboxSnapshot().records.some((r) => r.id === offlineItem.id)).toBe(true);
+  });
 });

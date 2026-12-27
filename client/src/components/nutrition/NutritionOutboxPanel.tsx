@@ -1,4 +1,5 @@
 import { useState } from "react";
+import toast from "react-hot-toast";
 import {
   AlertTriangle,
   Clock,
@@ -86,7 +87,12 @@ export default function NutritionOutboxPanel({
     }
     setBusyId(record.id);
     try {
-      await discardOutboxItem(record.id);
+      const removed = await discardOutboxItem(record.id);
+      if (removed) {
+        toast.success("Pending entry discarded.");
+      } else {
+        toast.error("This entry is currently syncing. Wait for sync to finish and try again.");
+      }
     } finally {
       setBusyId(null);
     }

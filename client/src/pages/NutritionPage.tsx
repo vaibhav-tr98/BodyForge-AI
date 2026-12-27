@@ -240,7 +240,8 @@ export default function NutritionPage() {
 
   const enqueueManualOffline = async (
     payload: CreateNutritionEntryRequest,
-    previewMacros: { calories: number; protein: number; carbs: number; fat: number } | null
+    previewMacros: { calories: number; protein: number; carbs: number; fat: number } | null,
+    initialError?: unknown
   ) => {
     const userId = getNutritionOutboxSnapshot().userId;
     if (!userId) {
@@ -249,10 +250,11 @@ export default function NutritionPage() {
     }
     setIsQueueingOffline(true);
     try {
-      await enqueueCreateNutritionEntry({
+      const queued = await enqueueCreateNutritionEntry({
         userId,
         date: payload.date,
         ...(payload.clientRequestId ? { clientRequestId: payload.clientRequestId } : {}),
+        ...(initialError !== undefined ? { initialError } : {}),
         item: {
           ...(payload.foodId ? { foodId: payload.foodId } : {}),
           foodName: payload.foodName,
@@ -263,7 +265,11 @@ export default function NutritionPage() {
           previewMacros,
         },
       });
-      toast.success("Saved locally — waiting for network");
+      toast.success(
+        queued.status === "retry_wait"
+          ? "Saved locally — retry scheduled automatically"
+          : "Saved locally — waiting for network"
+      );
       resetForm();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save entry offline.");
@@ -273,7 +279,7 @@ export default function NutritionPage() {
   };
 
   const addMutation = useMutation({
-    mutationFn: createNutritionEntry,
+    mutationFn: (payload: CreateNutritionEntryRequest) => createNutritionEntry(payload),
     onSuccess: (created) => {
       toast.success("Entry logged!");
       syncNutritionCachesAfterEntryMutation(queryClient, [created?.date || date]);
@@ -281,7 +287,7 @@ export default function NutritionPage() {
     },
     onError: (err, variables) => {
       if (isTransientNutritionNetworkError(err) && getNutritionOutboxSnapshot().userId) {
-        void enqueueManualOffline(variables, preview);
+        void enqueueManualOffline(variables, preview, err);
         return;
       }
       toast.error(getErrorMessage(err));

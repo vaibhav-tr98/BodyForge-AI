@@ -2262,7 +2262,7 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
       });
     });
 
-    await page.route("**/api/users/me", async (route) => {
+    await page.route("**/api/users/me/profile", async (route) => {
       if (apiOffline) return route.abort("failed");
       return route.fulfill({
         status: 200,
@@ -2461,6 +2461,31 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
     await page.goto("/nutrition", { waitUntil: "domcontentloaded" });
     await waitForPageSettled(page);
     await expect(page.getByTestId("meal-template-card-tpl-off-1")).toBeVisible();
+    await page.waitForFunction(async () => {
+      return await new Promise<boolean>((resolve) => {
+        const req = indexedDB.open("keyval-store");
+        req.onerror = () => resolve(false);
+        req.onsuccess = () => {
+          const db = req.result;
+          try {
+            const tx = db.transaction("keyval", "readonly");
+            const getReq = tx.objectStore("keyval").get("bodyforge:nutrition-cache:v1:user-e2e-1");
+            getReq.onsuccess = () => {
+              const cached = getReq.result as { templates?: Array<{ id?: string }> } | undefined;
+              db.close();
+              resolve(Boolean(cached?.templates?.some((t) => t.id === "tpl-off-1")));
+            };
+            getReq.onerror = () => {
+              db.close();
+              resolve(false);
+            };
+          } catch {
+            db.close();
+            resolve(false);
+          }
+        };
+      });
+    });
 
     // 2. Switch offline
     apiOffline = true;
@@ -2532,7 +2557,7 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
     const requestLog: Array<{ clientRequestId?: string; quantity: number }> = [];
     let attempt = 0;
 
-    await page.route("**/api/users/me", async (route) =>
+    await page.route("**/api/users/me/profile", async (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -2675,5 +2700,216 @@ test.describe("Adaptive Font-Scale & Mobile Width Matrix (100%-200% across 320px
     await page.getByRole("button", { name: /White Rice, cooked/i }).click();
     await page.getByRole("button", { name: "Save Entry" }).click();
     await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("White Rice, cooked");
+  });
+
+  test("M4.3 remediation: Retry-After deferral, malformed 200 handling, 401 auth banner, and active-lease discard feedback", async ({
+    page,
+  }) => {
+    await installMockApi(page);
+    await seedAuthenticatedSession(page);
+
+    let postCount = 0;
+    let postMode: "429" | "malformed" | "401" = "429";
+
+    await page.route("**/api/users/me/profile", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: { user: { id: "user-e2e-rem", name: "Rem User", email: "rem@example.com" } },
+        }),
+      })
+    );
+
+    await page.route("**/api/nutrition/foods/search**", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: [
+            {
+              _id: "f-rem-rice",
+              name: "White Rice, cooked",
+              aliases: ["rice"],
+              category: "grain",
+              baseQuantity: 100,
+              baseUnit: "g",
+              calories: 130,
+              protein: 2.7,
+              carbs: 28,
+              fat: 0.3,
+              servings: [],
+            },
+          ],
+        }),
+      })
+    );
+
+    await page.route(/\/api\/nutrition(\?.*)?$/, async (route) => {
+      const req = route.request();
+      if (req.method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: [] }),
+        });
+      }
+      if (req.method() === "POST") {
+        postCount += 1;
+        if (postMode === "429") {
+          return route.fulfill({
+            status: 429,
+            headers: { "Retry-After": "60" },
+            contentType: "application/json",
+            body: JSON.stringify({ success: false, message: "Rate limit exceeded" }),
+          });
+        }
+        if (postMode === "malformed") {
+          return route.fulfill({
+            status: 200,
+            contentType: "text/html",
+            body: "<!doctype html><html><body>proxy error</body></html>",
+          });
+        }
+        return route.fulfill({
+          status: 401,
+          contentType: "application/json",
+          body: JSON.stringify({ success: false, message: "Token expired" }),
+        });
+      }
+      return route.continue();
+    });
+
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto("/nutrition", { waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+
+    // 1. Online 429 Retry-After: 60 enqueues into retry_wait with NO immediate second burst POST.
+    await page.getByRole("button", { name: "Log Manually" }).click();
+    await page.getByLabel("Food Name").fill("rice");
+    await page.getByRole("button", { name: /White Rice, cooked/i }).click();
+    await page.getByRole("button", { name: "Save Entry" }).click();
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Retry scheduled");
+    await page.waitForTimeout(300);
+    expect(postCount).toBe(1);
+
+    // 2. Manual retry hitting malformed 200 HTML transitions cleanly to needs_review (no infinite retry loop).
+    postMode = "malformed";
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByTestId("nutrition-outbox-panel")).toContainText("Needs your attention");
+    await expect(page.getByTestId("nutrition-outbox-panel")).not.toContainText("proxy error");
+    expect(postCount).toBe(2);
+
+    // 3. Discard inside conflict modal blocked by an active syncing lease keeps modal open & shows honest error.
+    await page.getByRole("button", { name: "Review & Fix" }).click();
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeVisible();
+    await page.evaluate(async () => {
+      const updateOutbox = (mutate: (record: Record<string, unknown>) => void) =>
+        new Promise<void>((resolve, reject) => {
+          const req = indexedDB.open("keyval-store");
+          req.onerror = () => reject(req.error ?? new Error("Failed to open IDB"));
+          req.onblocked = () => reject(new Error("IDB open blocked"));
+          req.onsuccess = () => {
+            const db = req.result;
+            try {
+              const tx = db.transaction("keyval", "readwrite");
+              const store = tx.objectStore("keyval");
+              const getReq = store.get("bodyforge:nutrition-outbox:v1:user-e2e-rem");
+              getReq.onerror = () => reject(getReq.error ?? new Error("IDB get failed"));
+              getReq.onsuccess = () => {
+                try {
+                  const val = getReq.result as
+                    | { version: number; userId: string; records: Array<Record<string, unknown>> }
+                    | undefined;
+                  if (!val?.records?.length) {
+                    reject(new Error("Outbox record missing in IDB"));
+                    return;
+                  }
+                  mutate(val.records[0]);
+                  store.put(val, "bodyforge:nutrition-outbox:v1:user-e2e-rem");
+                } catch (err) {
+                  reject(err);
+                }
+              };
+              tx.oncomplete = () => {
+                db.close();
+                resolve();
+              };
+              tx.onerror = () => {
+                db.close();
+                reject(tx.error ?? new Error("IDB tx failed"));
+              };
+              tx.onabort = () => {
+                db.close();
+                reject(tx.error ?? new Error("IDB tx aborted"));
+              };
+            } catch (err) {
+              db.close();
+              reject(err);
+            }
+          };
+        });
+      await updateOutbox((rec) => {
+        rec.status = "syncing";
+        rec.leaseOwner = "other-tab";
+        rec.leaseExpiresAt = Date.now() + 60_000;
+      });
+    });
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByTestId("nutrition-conflict-review-modal").getByRole("button", { name: "Discard" }).click();
+    await expect(page.getByText(/currently syncing/i)).toBeVisible();
+    await expect(page.getByTestId("nutrition-conflict-review-modal")).toBeVisible();
+
+    // 4. Outbox sync receiving 401 opts out of hard redirect, stays on /nutrition, and shows auth banner.
+    postMode = "401";
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open("keyval-store");
+        req.onerror = () => reject(req.error ?? new Error("Failed to open IDB"));
+        req.onsuccess = () => {
+          const db = req.result;
+          try {
+            const tx = db.transaction("keyval", "readwrite");
+            const store = tx.objectStore("keyval");
+            const getReq = store.get("bodyforge:nutrition-outbox:v1:user-e2e-rem");
+            getReq.onsuccess = () => {
+              try {
+                const val = getReq.result as
+                  | { version: number; userId: string; records: Array<Record<string, unknown>> }
+                  | undefined;
+                if (!val?.records?.length) {
+                  reject(new Error("Outbox record missing in IDB"));
+                  return;
+                }
+                val.records[0].status = "queued";
+                val.records[0].leaseOwner = null;
+                val.records[0].leaseExpiresAt = null;
+                store.put(val, "bodyforge:nutrition-outbox:v1:user-e2e-rem");
+              } catch (err) {
+                reject(err);
+              }
+            };
+            tx.oncomplete = () => {
+              db.close();
+              resolve();
+            };
+            tx.onerror = () => {
+              db.close();
+              reject(tx.error ?? new Error("IDB tx failed"));
+            };
+          } catch (err) {
+            db.close();
+            reject(err);
+          }
+        };
+      });
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForPageSettled(page);
+    await expect(page.getByTestId("outbox-auth-required-banner")).toBeVisible();
+    expect(page.url()).toContain("/nutrition");
+    expect(postCount).toBe(3);
   });
 });

@@ -67,7 +67,8 @@ export default function MealQuickLogModal({
 
   const enqueueOffline = async (
     requestIdToUse: string,
-    snapshotItems: EditableMealItem[] = items
+    snapshotItems: EditableMealItem[] = items,
+    initialError?: unknown
   ) => {
     const userId = getNutritionOutboxSnapshot().userId;
     if (!userId) {
@@ -88,7 +89,7 @@ export default function MealQuickLogModal({
           previewMacros: previewEntry?.preview ?? null,
         };
       });
-      await enqueueQuickLogMeal({
+      const queued = await enqueueQuickLogMeal({
         userId,
         date,
         label: title,
@@ -96,8 +97,13 @@ export default function MealQuickLogModal({
         items: outboxItems,
         previewTotals: currentPreview.totals,
         clientRequestId: requestIdToUse,
+        ...(initialError !== undefined ? { initialError } : {}),
       });
-      toast.success("Saved locally — waiting for network");
+      toast.success(
+        queued.status === "retry_wait"
+          ? "Saved locally — retry scheduled automatically"
+          : "Saved locally — waiting for network"
+      );
       onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save meal offline.");
@@ -128,7 +134,7 @@ export default function MealQuickLogModal({
     },
     onError: (err, vars) => {
       if (isTransientNutritionNetworkError(err) && getNutritionOutboxSnapshot().userId) {
-        void enqueueOffline(vars.requestId, vars.snapshotItems);
+        void enqueueOffline(vars.requestId, vars.snapshotItems, err);
         return;
       }
       toast.error(getErrorMessage(err));
