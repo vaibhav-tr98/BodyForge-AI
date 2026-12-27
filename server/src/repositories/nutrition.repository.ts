@@ -1,5 +1,5 @@
 import NutritionEntry, { INutritionEntry } from "../models/NutritionEntry";
-import { FilterQuery, UpdateQuery } from "mongoose";
+import { ClientSession, FilterQuery, UpdateQuery } from "mongoose";
 
 class NutritionRepository {
   async create(data: Partial<INutritionEntry>): Promise<INutritionEntry> {
@@ -7,8 +7,15 @@ class NutritionRepository {
     return await entry.save();
   }
 
-  async createMany(docs: Array<Partial<INutritionEntry>>): Promise<INutritionEntry[]> {
-    return (await NutritionEntry.insertMany(docs, { ordered: true })) as unknown as INutritionEntry[];
+  async createMany(
+    docs: Array<Partial<INutritionEntry>>,
+    options?: { session?: ClientSession }
+  ): Promise<INutritionEntry[]> {
+    const insertOptions = {
+      ordered: true,
+      ...(options?.session ? { session: options.session } : {}),
+    };
+    return (await NutritionEntry.insertMany(docs, insertOptions)) as unknown as INutritionEntry[];
   }
 
   async findById(id: string): Promise<INutritionEntry | null> {

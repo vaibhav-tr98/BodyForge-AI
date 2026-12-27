@@ -1,3 +1,4 @@
+import { ClientSession } from "mongoose";
 import NutritionDayStatus, {
   INutritionDayStatus,
   NutritionTrackingStatus,
@@ -57,7 +58,8 @@ class NutritionDayStatusRepository {
 
   async downgradeCompleteToPartial(
     userId: string,
-    date: string
+    date: string,
+    options?: { session?: ClientSession }
   ): Promise<INutritionDayStatus | null> {
     return await NutritionDayStatus.findOneAndUpdate(
       { user: userId, date, trackingStatus: "complete" },
@@ -67,7 +69,11 @@ class NutritionDayStatusRepository {
           confirmedAt: null,
         },
       },
-      { new: true, runValidators: true }
+      {
+        new: true,
+        runValidators: true,
+        ...(options?.session ? { session: options.session } : {}),
+      }
     );
   }
 }
